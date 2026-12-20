@@ -49,6 +49,40 @@ console.log('\n=== 2. Live Bundle Patching, Dynamic Symbol Extraction & ES Modul
 const oldIndexPath = bundleDir ? path.join(bundleDir, 'index.js') : '';
 const newIndexPath = bundleDir ? path.join(bundleDir, 'index-new.js') : '';
 const newGamePath = bundleDir ? path.join(bundleDir, 'game-new.js') : '';
+const v3IndexPath = bundleDir ? path.join(bundleDir, 'index-v3.js') : '';
+const v3GamePath = bundleDir ? path.join(bundleDir, 'game-v3.js') : '';
+
+if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-Aoa5eUoL.js';
+  const entryCode = fs.readFileSync(v3IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v3 index-Aoa5eUoL.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-BWoYfcxx.js', 'resolved v3 game chunk URL');
+  assert.deepEqual(
+    [...split.cssUrls],
+    ['https://cubk.cn/rust-adventure/js/game-C9Dy0gUs.css'],
+    'resolved v3 split CSS URL'
+  );
+
+  const rawV3 = fs.readFileSync(v3GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV3, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 31 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
+  assert.equal(symbols.BattleEngine, 'EI');
+  assert.equal(symbols.BattleView, 'Ql');
+  assert.equal(symbols.World, '_P');
+  assert.equal(symbols.CARDS, 'sI');
+  assert.equal(symbols.addCard, 'cR');
+  assert.equal(symbols.KEY_HARD, '$h');
+  assert.ok(
+    patched.startsWith('import{i as e,n as t,o as n,r,s as i,t as a}from"https://cubk.cn/rust-adventure/js/phone-CIwpVJtE.js";'),
+    'v3 static phone helper import rewritten to absolute URL'
+  );
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v3');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v3.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v3 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log(`  [PASS] V3 game-BWoYfcxx.js (Hard Mode): 31/31 symbols extracted, static imports absolute, 0 syntax errors`);
+}
 
 if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-DIplcjlx.js';
@@ -66,7 +100,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const rawGame = fs.readFileSync(newGamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawGame, 'https://cubk.cn/rust-adventure/js/');
 
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD').map(([k]) => k);
   assert.deepEqual(missing, [], `all 30 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'dI');
   assert.equal(symbols.BattleView, 'Jc');
@@ -110,7 +144,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
   assert.equal(resolveSplitEntry(entryUrl, rawOld), null, 'monolithic bundle returns null from resolveSplitEntry');
 
   const { code: patched, symbols } = patchGameCode(rawOld, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD').map(([k]) => k);
   assert.deepEqual(missing, [], `all 30 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'tI');
   assert.equal(symbols.BattleView, 'zc');
@@ -288,13 +322,21 @@ assert.equal(boundApi.instantWin(), true, 'instantWin');
 assert.equal(battle.over, 'win', 'battle marked win');
 assert.equal(bv.pumps, 1, 'bv.pump() triggered');
 
-// Check seamless auto-resume for Console/Bookmarklet mode
+// Check seamless auto-resume for Console/Bookmarklet mode (normal + hard mode)
 sandbox.localStorage.setItem('crab-save', JSON.stringify({ run: { hp: 66, flags: {} }, world: { x: 12 } }));
 await boundApi.resumeRun('normal');
 assert.deepEqual(
   resumedSteps,
   [['audioUnlock'], ['adopt', 66, 12], ['openMap'], ['arrive']],
   'resumeRun unlocks audio, adopts saved run, opens map, and arrives seamlessly'
+);
+resumedSteps = [];
+sandbox.localStorage.setItem('crab-hard', JSON.stringify({ run: { hp: 55, hard: { left: 10 }, flags: {} }, world: { x: 7 } }));
+await boundApi.resumeRun('hard');
+assert.deepEqual(
+  resumedSteps,
+  [['audioUnlock'], ['adopt', 55, 7], ['openMap'], ['arrive']],
+  'resumeRun supports Hard Mode crab-hard save seamlessly'
 );
 
 console.log('  [PASS] all 26 functional bridge & auto-resume assertions passed!');
@@ -440,6 +482,12 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     fearless: { id: 'fearless', type: 'attack', target: 'all', cost: 'X', rarity: 'epic', school: 'own', kw: [], n: { dmg: 8 }, up: { dmg: 11 } },
     leak: { id: 'leak', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'unsafe', kw: ['unsafe'], n: { hp: 3, en: 2 } },
     nightly: { id: 'nightly', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'unsafe', kw: [], n: { v: 1 } },
+    x_hit: { id: 'x_hit', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'ai', ai: true, kw: [], n: { dmg: 8 } },
+    x_ship: { id: 'x_ship', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'ai', ai: true, kw: [], n: { dmg: 8, times: 0 } },
+    x_short: { id: 'x_short', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: {} },
+    x_idle: { id: 'x_idle', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { dmg: 10 } },
+    x_paste: { id: 'x_paste', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], pick: true, pickOf: c => autoCards[c.id].type === 'attack', n: {} },
+    ai_sorry: { id: 'ai_sorry', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', ai: true, kw: ['stay'], n: {} },
     leakmem: { id: 'leakmem', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
   };
 
@@ -468,8 +516,8 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     }
     canPlay(c) {
       const d = autoCards[c.id];
-      if (!d || d.kw.includes('unplayable')) return false;
-      if (d.pick && this.hand.length < 2) return false;
+      if (!d || this.flags.halt || d.kw.includes('unplayable')) return false;
+      if (d.pick && !this.hand.some(x => x !== c && (!d.pickOf || d.pickOf(x)))) return false;
       const cst = this.cost(c);
       return cst === 'X' ? this.energy > 0 : this.energy >= cst;
     }
@@ -661,14 +709,67 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(abv.ended, 10, 'blocks unsafe card when hp <= unsafe hp cost even if attack would kill enemy');
   ab.enemies[1].alive = true;
 
-  // 5l. Ends turn cleanly when out of energy
+  // 5l. Hard Mode new cards & AI bugs (`x_ship`, `x_short`, `x_idle`, `x_paste`, `blood`, `halt`, `ai_sorry`)
+  ab.energy = 2;
+  ab.player.hp = 40;
+  ab.enemies[0].hp = 50; ab.enemies[0].move = { dmg: 10, times: 1 };
+  ab.enemies[1].hp = 50; ab.enemies[1].alive = true; ab.enemies[1].move = { block: 8 };
+  // x_ship skips when 0 junk in hand, plays when ai_sorry is in hand
+  ab.hand = [{ uid: 70, id: 'x_ship' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 11, 'skips x_ship when 0 junk cards in hand');
+  ab.hand = [{ uid: 71, id: 'x_ship' }, { uid: 72, id: 'ai_sorry' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'x_ship', 'plays x_ship when ai_sorry junk is in hand (does not waste ai_sorry first)');
+
+  // x_short skips when hand.length > 3, plays when hand.length <= 3
+  ab.energy = 2;
+  ab.hand = [
+    { uid: 73, id: 'x_short' },
+    { uid: 74, id: 'ai_sorry' },
+    { uid: 75, id: 'ai_sorry' },
+    { uid: 76, id: 'ai_sorry' },
+  ];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 12, 'skips x_short when hand has > 3 cards (would do nothing)');
+  ab.hand = [{ uid: 77, id: 'x_short' }, { uid: 78, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'x_short', 'plays x_short before attack when hand.length <= 3');
+
+  // x_idle targets non-attacking enemy (e1) for 3x damage
+  ab.energy = 2;
+  ab.hand = [{ uid: 79, id: 'x_idle' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).target, 1, 'x_idle targets non-attacking enemy for 3x damage');
+
+  // x_paste respects pickOf (only attacks, skips borrowck)
+  ab.energy = 2;
+  ab.hand = [{ uid: 80, id: 'x_paste' }, { uid: 81, id: 'borrowck' }, { uid: 82, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'x_paste', 'plays x_paste setup card');
+  assert.equal(ab.played.at(-1).pick, 82, 'x_paste pickOf selects attack println, not skill borrowck');
+
+  // Hard Mode `halt` bug plays LAST (after normal x_hit), and `blood` bug won't suicide at low HP
+  ab.energy = 2;
+  ab.player.hp = 40;
+  ab.hand = [{ uid: 83, id: 'x_hit', bugs: ['halt'] }, { uid: 84, id: 'x_hit' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).uid, 84, 'plays non-halt card before halt-bugged card');
+
+  ab.energy = 2;
+  ab.player.hp = 4;
+  ab.hand = [{ uid: 85, id: 'x_hit', bugs: ['blood'] }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 13, 'blocks blood-bugged card when HP would drop to 0');
+
+  // 5m. Ends turn cleanly when out of energy
   ab.energy = 0;
   ab.player.hp = 40;
-  ab.hand = [{ uid: 69, id: 'println' }];
+  ab.hand = [{ uid: 86, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 11, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 14, 'ends turn when no playable cards remain');
 
-  console.log('  [PASS] all 26 smart Auto Battle AI assertions passed!');
+  console.log('  [PASS] all 34 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

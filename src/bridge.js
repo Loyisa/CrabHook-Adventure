@@ -19,6 +19,7 @@ function attachCrabHookBridge(H, S) {
     ENGINE,
     KEY_SAVE,
     KEY_LOOP,
+    KEY_HARD,
     KEY_META,
     makeCard,
     addRelic,
@@ -177,6 +178,9 @@ function attachCrabHookBridge(H, S) {
   let autoPlaysThisTurn = 0;
 
   const getCardStats = (b, card, def) => {
+    if (typeof b.nums === 'function') {
+      try { return b.nums(card); } catch {}
+    }
     const base = card.up && def.up ? { ...(def.n || {}), ...def.up } : { ...(def.n || {}) };
     return def.dyn ? { ...base, ...def.dyn(b, base) } : base;
   };
@@ -199,13 +203,26 @@ function attachCrabHookBridge(H, S) {
     return total;
   };
 
-  const estimateCardDamage = (b, def, stats, target, junkCount = 0, rawCost = null) => {
+  const countHandShipJunk = b =>
+    (b.hand || []).filter(c => CARDS?.[c.id]?.type === 'junk' && c.id !== 'nullptr').length;
+
+  const estimateCardDamage = (b, card, def, stats, target, junkCount = 0, rawCost = null, handJunk = 0) => {
+    if (card?.bugs?.includes('json')) return 0; // Delayed to next turn; deals 0 damage right now
     if (def.id === 'gc') {
       if (junkCount <= 0) return 0;
       let perHit = b.outgoing(stats.dmg || 6);
       if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
       const macroMul = b.player?.st?.macro ? 2 : 1;
-      return perHit * junkCount * macroMul;
+      const echoMul = card?.echo || 1;
+      return perHit * junkCount * macroMul * echoMul;
+    }
+    if (def.id === 'x_ship') {
+      if (handJunk <= 0) return 0;
+      let perHit = b.outgoing(stats.dmg || 8);
+      if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
+      const macroMul = b.player?.st?.macro ? 2 : 1;
+      const echoMul = card?.echo || 1;
+      return perHit * handJunk * macroMul * echoMul;
     }
     if (def.id === 'bench') {
       return (target?.st?.riir || 0) * (stats.mul || 2);
@@ -215,15 +232,17 @@ function attachCrabHookBridge(H, S) {
       return b.outgoing(avg);
     }
     if (stats.dmg == null) return 0;
-    let perHit = b.outgoing(stats.dmg);
+    const baseDmg = def.id === 'x_idle' && target?.move?.dmg == null ? stats.dmg * 3 : stats.dmg;
+    let perHit = b.outgoing(baseDmg);
     if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
     const times = def.cost === 'X' ? (rawCost === 'X' ? Math.max(0, b.energy) : 0) : (stats.times || 1);
     if (times <= 0) return 0;
     const macroMul = def.type === 'attack' && b.player?.st?.macro ? 2 : 1;
-    return perHit * times * macroMul;
+    const echoMul = card?.echo || 1;
+    return perHit * times * macroMul * echoMul;
   };
 
-  const pickBestTarget = (b, def, stats, alive) => {
+  const pickBestTarget = (b, card, def, stats, alive, junkCount = 0, rawCost = null, handJunk = 0) => {
     if (!alive.length) return -1;
     if (def.target !== 'enemy') return -1;
 
@@ -236,17 +255,20 @@ function attachCrabHookBridge(H, S) {
     if (def.id === 'bench') {
       return alive.reduce((best, e) => ((e.st?.riir || 0) > (best.st?.riir || 0) ? e : best), alive[0]).i;
     }
+    if (def.id === 'x_same') {
+      return alive.reduce((best, e) => ((e.block || 0) > (best.block || 0) ? e : best), alive[0]).i;
+    }
     if (def.id === 'rfc' || def.id === 'clippy') {
       return alive.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), alive[0]).i;
     }
 
-    // For attacks: prefer a killable target with highest threat, else lowest HP (focus fire)
+    // For attacks: prefer a killable target with highest threat, else highest damage (e.g. x_idle 3x) or lowest HP
     if (def.type === 'attack' || stats.dmg != null) {
       let bestKill = null;
       let bestKillThreat = -1;
       for (const e of alive) {
-        const effHp = e.hp + (e.block || 0);
-        const dmg = estimateCardDamage(b, def, stats, e);
+        const effHp = def.id === 'd_important' ? e.hp : (e.hp + (e.block || 0));
+        const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
         if (dmg >= effHp) {
           const th = getEnemyThreat(b, e);
           if (!bestKill || th > bestKillThreat || (th === bestKillThreat && e.hp > bestKill.hp)) {
@@ -256,6 +278,10 @@ function attachCrabHookBridge(H, S) {
         }
       }
       if (bestKill) return bestKill.i;
+      if (def.id === 'x_idle') {
+        const idleFoe = alive.find(e => e.move?.dmg == null);
+        if (idleFoe) return idleFoe.i;
+      }
       return alive.reduce((best, e) => (e.hp < best.hp ? e : best), alive[0]).i;
     }
 
@@ -264,8 +290,22 @@ function attachCrabHookBridge(H, S) {
   };
 
   const pickSecondaryCard = (b, card, def) => {
-    const others = b.hand.filter(c => c.uid !== card.uid);
+    const others = b.hand.filter(c => c.uid !== card.uid && (!def.pickOf || def.pickOf(c)));
     if (!others.length) return null;
+    if (def.id === 'x_paste') {
+      // Echo replays the picked attack `cost` times for free — pick the highest-impact non-neg, non-X-cost attack!
+      const candidates = others.filter(c => !c.neg && CARDS?.[c.id]?.cost !== 'X' && c.id !== 'gc' && c.id !== 'x_ship');
+      if (!candidates.length) return null;
+      const alive = b.alive();
+      const refFoe = alive[0];
+      candidates.sort((a, c) => {
+        const da = CARDS[a.id], dc = CARDS[c.id];
+        const ea = estimateCardDamage(b, a, da, getCardStats(b, a, da), refFoe) * Math.max(1, Number(b.cost(a)) || 1);
+        const ec = estimateCardDamage(b, c, dc, getCardStats(b, c, dc), refFoe) * Math.max(1, Number(b.cost(c)) || 1);
+        return ec - ea;
+      });
+      return candidates[0].uid;
+    }
     if (def.id === 'clone') {
       // Never clone clone/transmute, junk, X-cost (`fearless` -> 0 dmg), or self-bleed buffs (`leak`/`nightly`) when !godMode
       const candidates = others.filter(
@@ -274,7 +314,7 @@ function attachCrabHookBridge(H, S) {
           c.id !== 'transmute' &&
           !isJunkCard(c.id) &&
           CARDS?.[c.id]?.cost !== 'X' &&
-          (H.cfg.godMode || (c.id !== 'leak' && c.id !== 'nightly'))
+          (H.cfg.godMode || (c.id !== 'leak' && c.id !== 'nightly' && !c.bugs?.includes('halt')))
       );
       if (!candidates.length) return null;
       candidates.sort((a, c) => {
@@ -293,8 +333,8 @@ function attachCrabHookBridge(H, S) {
       });
       if (!candidates.length) return null;
       candidates.sort((a, c) => {
-        const ja = isJunkCard(a.id) ? 0 : (a.id === 'println' || a.id === 'borrowck') ? 1 : 2;
-        const jc = isJunkCard(c.id) ? 0 : (c.id === 'println' || c.id === 'borrowck') ? 1 : 2;
+        const ja = isJunkCard(a.id) ? 0 : (a.id === 'println' || a.id === 'borrowck' || a.id === 'x_hit' || a.id === 'x_def') ? 1 : 2;
+        const jc = isJunkCard(c.id) ? 0 : (c.id === 'println' || c.id === 'borrowck' || c.id === 'x_hit' || c.id === 'x_def') ? 1 : 2;
         return ja - jc;
       });
       return candidates[0].uid;
@@ -358,6 +398,12 @@ function attachCrabHookBridge(H, S) {
     const alive = b.alive();
     if (!alive.length) return false;
 
+    // Hard Mode `halt` bug immediately ends remaining plays for this turn
+    if (b.flags?.halt) {
+      bv.end?.();
+      return true;
+    }
+
     // Anti-infinite-loop guard when Infinite Energy (0-Cost) + card draw/clone is active
     const MAX_PLAYS_PER_TURN = 25;
     if (autoPlaysThisTurn >= MAX_PLAYS_PER_TURN) {
@@ -382,14 +428,17 @@ function attachCrabHookBridge(H, S) {
       return true;
     }
 
-    // Compute total incoming damage, junk count, self-damage reserve, and combo flags this turn
+    // Compute total incoming damage, junk counts, self-damage reserve, and combo flags this turn
     let incomingDmg = 0;
     for (const e of alive) incomingDmg += getEnemyThreat(b, e);
     const playerHp = b.player?.hp || 0;
     const playerMaxHp = b.player?.maxHp || 75;
+    const playerGold = STATE?.run?.gold ?? b.run?.gold ?? 0;
     const needBlock = H.cfg.godMode ? 0 : Math.max(0, incomingDmg - (b.player?.block || 0));
     const totalEnemyHp = alive.reduce((s, e) => s + e.hp + (e.block || 0), 0);
     const junkCount = countAllJunk(b);
+    const handJunkCount = countHandShipJunk(b);
+    const hasShipInHand = b.hand.some(c => c.id === 'x_ship' && b.canPlay(c));
     const conflictCount = b.hand.filter(c => c.id === 'conflict').length;
     const leakInHand = b.has?.('bucket') ? 0 : b.hand.filter(c => c.id === 'leakmem').length;
     const endTurnSelfDmg = leakInHand * 2 + (b.player?.st?.nightly ? 2 : 0);
@@ -400,7 +449,7 @@ function attachCrabHookBridge(H, S) {
     let hasOtherDraw = false;
     for (const c of b.hand) {
       const d = CARDS[c.id];
-      if (!d || d.id === 'leak' || d.id === 'node_modules' || d.kw?.includes('unplayable') || c.neg) continue;
+      if (!d || d.id === 'leak' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.kw?.includes('unplayable') || c.neg) continue;
       const cst = b.cost(c);
       if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
       else otherPlayableCost += Number(cst) || 0;
@@ -410,7 +459,7 @@ function attachCrabHookBridge(H, S) {
 
     const hasPlayableAttack = b.hand.some(c => {
       const d = CARDS[c.id];
-      return d && d.type === 'attack' && d.id !== 'gc' && d.id !== 'bench' && !c.neg && b.canPlay(c);
+      return d && d.type === 'attack' && d.id !== 'gc' && d.id !== 'bench' && d.id !== 'x_ship' && !c.neg && b.canPlay(c);
     });
     const hasPlayableUnsafe =
       !H.cfg.noJunk &&
@@ -424,6 +473,10 @@ function attachCrabHookBridge(H, S) {
       const d = CARDS[c.id];
       return d && d.n?.riir != null && !c.neg && b.canPlay(c);
     });
+    const hasNonHaltPlayable = b.hand.some(c => {
+      const d = CARDS[c.id];
+      return d && !c.bugs?.includes('halt') && d.type !== 'junk' && !c.neg && b.canPlay(c);
+    });
 
     // 4. Score all playable cards in hand
     let best = null;
@@ -432,19 +485,32 @@ function attachCrabHookBridge(H, S) {
       if (!def || !b.canPlay(card)) continue;
       if (card.neg) continue; // Skip C++ negated attacks that heal enemies
       if (def.id === 'node_modules') continue; // Pure junk waste of energy
+      if (def.id === 'ai_api') continue; // 1-cost junk exhaust; skip unless user manually wants it
+      if (def.id === 'ai_sorry' && (b.hand.length < 7 || hasShipInHand || conflictCount > 0)) continue;
       if (def.id === 'gc' && junkCount <= 0) continue; // GC does literally 0 damage with 0 junk across all piles
+      if (def.id === 'x_ship' && handJunkCount <= 0) continue; // x_ship deals 0 damage with 0 junk in hand
+      if (def.id === 'x_short' && (b.hand.length > 3 || b.player?.st?.focus)) continue; // x_short requires hand.length - 1 < 3
+      if (def.id === 'x_reset' && (b.hand.length <= 1 || b.hand.some(c => c.id === 'd_todo' || c.id === 'd_catch' || c.id === 'nullptr'))) continue;
 
       const stats = getCardStats(b, card, def);
       const rawCost = b.cost(card);
       // X-cost cards (e.g. `fearless`) deal 0 hits when top-left cost is 0 (`card.free`) or energy is 0!
       if (def.cost === 'X' && (rawCost !== 'X' || b.energy <= 0)) continue;
       if (def.id === 'static_life' && b.player?.st?.static_life) continue;
+      if (def.id === 'x_runs' && b.player?.st?.runs) continue;
       const costNum = rawCost === 'X' ? b.energy : (Number(rawCost) || 0);
 
-      // Total immediate self-HP loss BEFORE/DURING card execution (conflict + unsafe + unwrap)
+      // Total immediate self-HP loss BEFORE/DURING card execution (conflict + unsafe + unwrap + Hard Mode bugs)
+      const bugs = card.bugs || [];
+      const hasJsonBug = bugs.includes('json');
+      const hasHaltBug = bugs.includes('halt');
       const conflictPenalty = def.id === 'conflict' ? 0 : conflictCount;
       const preDamageSelfHp = conflictPenalty + (def.kw?.includes('unsafe') ? (stats.hp || 0) : 0);
-      const selfHpCost = preDamageSelfHp + (def.id === 'unwrap' ? (stats.self || 0) : 0);
+      const bugPostSelfHp =
+        (bugs.includes('blood') ? 4 : 0) +
+        (bugs.includes('token') && playerGold < 3 ? 3 : 0);
+      const postDamageSelfHp = (def.id === 'unwrap' ? (stats.self || 0) : 0) + bugPostSelfHp;
+      const selfHpCost = preDamageSelfHp + postDamageSelfHp;
 
       // Absolute no-suicide guard: `conflict` and `unsafe` loseHp execute BEFORE card damage!
       if (!H.cfg.godMode && preDamageSelfHp > 0 && playerHp <= preDamageSelfHp) continue;
@@ -471,7 +537,7 @@ function attachCrabHookBridge(H, S) {
         if (pickUid == null) continue;
       }
 
-      const targetIdx = pickBestTarget(b, def, stats, alive);
+      const targetIdx = pickBestTarget(b, card, def, stats, alive, junkCount, rawCost, handJunkCount);
       const targetObj = targetIdx >= 0 ? b.enemies[targetIdx] : alive[0];
 
       // Skip conditional cards whose prerequisite is unmet (would deal 0 / waste exhaust)
@@ -482,28 +548,32 @@ function attachCrabHookBridge(H, S) {
       let totalDmg = 0;
       let killsThreat = false;
       let killsAll = false;
-      if (def.target === 'all' && (stats.dmg != null || def.id === 'gc')) {
-        let deadCnt = 0;
-        for (const e of alive) {
-          const d = estimateCardDamage(b, def, stats, e, junkCount, rawCost);
-          totalDmg += d;
-          if (d >= e.hp + (e.block || 0)) {
-            deadCnt++;
-            if (getEnemyThreat(b, e) > 0) killsThreat = true;
+      if (!hasJsonBug) {
+        if (def.target === 'all' && (stats.dmg != null || def.id === 'gc')) {
+          let deadCnt = 0;
+          for (const e of alive) {
+            const d = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunkCount);
+            totalDmg += d;
+            if (d >= e.hp + (e.block || 0)) {
+              deadCnt++;
+              if (getEnemyThreat(b, e) > 0) killsThreat = true;
+            }
           }
-        }
-        if (deadCnt >= alive.length) killsAll = true;
-      } else if (def.type === 'attack' || stats.dmg != null || def.id === 'bench') {
-        totalDmg = estimateCardDamage(b, def, stats, targetObj, junkCount, rawCost);
-        const effHp = def.id === 'd_important' ? (targetObj?.hp || 0) : ((targetObj?.hp || 0) + (targetObj?.block || 0));
-        if (targetObj && totalDmg >= effHp) {
-          if (getEnemyThreat(b, targetObj) > 0) killsThreat = true;
-          if (alive.length === 1) killsAll = true;
+          if (deadCnt >= alive.length) killsAll = true;
+        } else if (def.type === 'attack' || stats.dmg != null || def.id === 'bench') {
+          totalDmg = estimateCardDamage(b, card, def, stats, targetObj, junkCount, rawCost, handJunkCount);
+          const effHp = def.id === 'd_important' ? (targetObj?.hp || 0) : ((targetObj?.hp || 0) + (targetObj?.block || 0));
+          if (targetObj && totalDmg >= effHp) {
+            if (getEnemyThreat(b, targetObj) > 0) killsThreat = true;
+            if (alive.length === 1) killsAll = true;
+          }
         }
       }
 
       // Unless this card ends the battle immediately, never self-damage below hpReserve (leakmem + nightly + threat + buffer)
       if (!H.cfg.godMode && selfHpCost > 0 && !killsAll && playerHp <= selfHpCost + hpReserve) continue;
+      // Even if a card has post-damage bug self-damage (`blood`/`token`), don't die if it doesn't end the fight!
+      if (!H.cfg.godMode && postDamageSelfHp > 0 && !killsAll && playerHp <= selfHpCost) continue;
 
       let score = 0;
 
@@ -514,6 +584,8 @@ function attachCrabHookBridge(H, S) {
         score = b.enemies[0]?.key === 'free' && !b.player?.st?.catcher ? 9000 : -10;
       } else if (def.id === 'conflict') {
         score = H.cfg.godMode ? -10 : 800;
+      } else if (def.id === 'ai_sorry') {
+        score = 12; // Only reached when hand >= 7 and no x_ship/conflict: clears hand space for 0 energy
       } else {
         // Free / net-positive energy & draw engines (play before spending energy on attacks)
         const immediateEn = def.id === 'later' ? 0 : (stats.en || 0);
@@ -524,11 +596,17 @@ function attachCrabHookBridge(H, S) {
         if (effectiveDraw && costNum === 0) score += 620 + effectiveDraw * 25;
         else if (effectiveDraw) score += effectiveDraw * 22;
 
-        // Setup buffs (play before big attacks so macro/vuln/pride amplify them!)
+        // Setup buffs (play before big attacks so macro/vuln/pride/focus/echo amplify them!)
         if (def.id === 'macro') score += hasPlayableAttack ? 640 : 35;
-        if (def.id === 'd_btw') score += hasPlayableAttack ? 560 : 150;
+        if (def.id === 'x_paste') score += 590;
+        if (def.id === 'x_short') score += hasPlayableAttack ? 570 : 40;
+        if (def.id === 'd_btw' || def.id === 'x_readme') score += hasPlayableAttack ? 560 : 150;
+        if (def.id === 'x_mock') score += (hasPlayableAttack || needBlock > 0) ? 540 : 120;
         if (def.id === 'deprecated' && hasPlayableAttack) score += 520;
-        if (def.id === 'd_kubectl') score += (needBlock > 0 || totalEnemyHp > 20) ? 190 : 90;
+        if (def.id === 'd_kubectl' || def.id === 'x_scale') score += (needBlock > 0 || totalEnemyHp > 20) ? 190 : 90;
+        if (def.id === 'x_reset') {
+          score += b.hand.length >= 3 && b.energy <= costNum + 1 ? 140 : 25;
+        }
 
         // Powers (high long-term value, especially early in battle)
         if (def.type === 'power') {
@@ -536,12 +614,16 @@ function attachCrabHookBridge(H, S) {
             score += 10;
           } else {
             score += totalEnemyHp > 25 ? 165 : 70;
-            if (def.id === 'static_life' || def.id === 'd_effect' || def.id === 'consensus') score += 45;
+            if (def.id === 'static_life' || def.id === 'd_effect' || def.id === 'consensus' || def.id === 'x_jit') score += 45;
           }
         }
 
-        // Defense (prioritized when enemy incoming damage exceeds current block)
-        const blockGain = (stats.block || 0) + (def.id === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0);
+        // Defense (prioritized when enemy incoming damage exceeds current block; `json` bug delays block to next turn)
+        const baseBlock =
+          (stats.block || 0) +
+          (def.id === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0) +
+          (def.id === 'x_same' ? (targetObj?.block || 0) : 0);
+        const blockGain = hasJsonBug ? 0 : baseBlock;
         if (def.id === 'd_quit') {
           const maxThreat = Math.max(...alive.map(e => getEnemyThreat(b, e)));
           score += !H.cfg.godMode && maxThreat > 0 ? 150 + maxThreat * 5 : 15;
@@ -558,6 +640,8 @@ function attachCrabHookBridge(H, S) {
           } else {
             score += blockGain * 1.5;
           }
+        } else if (hasJsonBug && baseBlock > 0) {
+          score += baseBlock * 1.2; // Delayed block still helps next turn, just not urgent this turn
         }
         if (stats.heal && playerHp < playerMaxHp) {
           score += 90 + stats.heal * 6;
@@ -571,21 +655,25 @@ function attachCrabHookBridge(H, S) {
         if (totalDmg > 0) {
           const denom = Math.max(0.5, costNum);
           score += (totalDmg / denom) * 4.5 + totalDmg * 0.6;
+        } else if (hasJsonBug && stats.dmg != null) {
+          score += (b.outgoing(stats.dmg) / Math.max(0.5, costNum)) * 2.5;
         }
         if (def.id === 'd_important' && (targetObj?.block || 0) >= 10) {
           score += targetObj.block * 2.5;
         }
         if (def.id === 'gc') {
-          // Reward purging junk across piles, but if unsafe cards are playable first, let them generate fuel unless GC already kills all!
           score += junkCount * 20;
           if (!killsAll && hasPlayableUnsafe && junkCount < 4) score -= 140;
+        }
+        if (def.id === 'x_ship') {
+          score += handJunkCount * 22;
         }
         if (stats.riir) {
           const hits = def.target === 'all' ? alive.length : (stats.times || 1);
           score += stats.riir * hits * 4;
         }
         if (def.id === 'bench') {
-          if (!killsAll && !killsThreat && hasPlayableRiir) score -= 120; // Stack more RIIR first
+          if (!killsAll && !killsThreat && hasPlayableRiir) score -= 120;
           else if ((targetObj?.st?.riir || 0) < 3 && !killsAll) score -= 40;
         }
         if (def.id === 'clone') {
@@ -600,6 +688,12 @@ function attachCrabHookBridge(H, S) {
         if (selfHpCost > 0 && !H.cfg.godMode) {
           score -= selfHpCost * 4;
         }
+        // Hard Mode AI bug penalties
+        if (hasHaltBug && !killsAll && hasNonHaltPlayable) {
+          score = Math.max(1, score - 500); // Play halt-bugged cards LAST in the turn!
+        }
+        if (bugs.includes('rm') && !killsAll) score -= 35;
+        if (bugs.includes('forget') && b.hand.length > 5 && needBlock > 0) score -= 30;
         if (costNum === 0) score += 18;
       }
 
@@ -638,7 +732,12 @@ function attachCrabHookBridge(H, S) {
     stepAutoBattle,
 
     async resumeRun(mode) {
-      const key = mode === 'loop' ? (KEY_LOOP || 'crab-loop') : (KEY_SAVE || 'crab-save');
+      const key =
+        mode === 'loop'
+          ? (KEY_LOOP || 'crab-loop')
+          : mode === 'hard'
+            ? (KEY_HARD || 'crab-hard')
+            : (KEY_SAVE || 'crab-save');
       let saved = null;
       try { saved = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
       if (!saved?.run || !saved?.world || !adopt || !openMap) {
@@ -993,6 +1092,7 @@ function attachCrabHookBridge(H, S) {
       try {
         localStorage.removeItem(KEY_SAVE || 'crab-save');
         localStorage.removeItem(KEY_LOOP || 'crab-loop');
+        localStorage.removeItem(KEY_HARD || 'crab-hard');
       } catch {}
       location.reload();
     },
@@ -1003,6 +1103,7 @@ function attachCrabHookBridge(H, S) {
         META.achieved.length = 0;
         META.wins = 0;
         delete META.loop;
+        delete META.hard;
       }
       try { localStorage.removeItem(KEY_META || 'crab-meta'); } catch {}
       saveMeta?.();

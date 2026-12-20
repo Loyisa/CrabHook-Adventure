@@ -6,7 +6,7 @@
   'use strict';
 
   const CFG_KEY = 'crabhook-adv-cfg-v1';
-  const PROTECT_KEYS = new Set(['crab-save', 'crab-loop', 'crab-meta', 'crab-settings', 'crab-tape']);
+  const PROTECT_KEYS = new Set(['crab-save', 'crab-loop', 'crab-hard', 'crab-meta', 'crab-settings', 'crab-tape']);
 
   if (window.__CHA__?._mounted) {
     window.__CHA__.toggleUI(true);
@@ -145,6 +145,7 @@
     Storage.prototype.setItem = function (k, v) {
       if (this === localStorage) {
         if (k === 'crab-loop') flushedSaveMode = 'loop';
+        else if (k === 'crab-hard') flushedSaveMode = 'hard';
         else if (k === 'crab-save') flushedSaveMode = 'normal';
       }
       return probeSet.call(this, k, v);
@@ -674,7 +675,7 @@
         <div class="sep">Progression</div>
         <button class="btn" id="b-codex">Unlock All Codex</button>
         <button class="btn" id="b-ach">Unlock All Achievements</button>
-        <button class="btn" id="b-endless">Unlock Endless Mode</button>
+        <button class="btn" id="b-endless">Unlock Endless &amp; Hard</button>
 
         <div class="sep">Save Management</div>
         <div class="grid2">

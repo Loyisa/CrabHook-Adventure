@@ -18,7 +18,7 @@ Dear ImGui Default Dark trainer for **Fishing Crab Adventure** ([https://cubk.cn
   - `Auto Battle` (smart turn-by-turn AI: prioritizes lethal, threat-aware defense, power/buff sequencing, popup closing, `clone`/`transmute` picking, C++ `nullptr`/buffer-overflow BSOD, Omega `d_catch`/`d_todo`, Vim `quit3`)
   - `Instant Win` (handles normal enemies, C++ `cheater` BSOD kill, and Omega phase 2 cleanly), `+999 Block`, `Draw +3`, `+3 Energy`
 - **Deck**
-  - Filterable browser for all **68 cards** (`Add to Hand` / `Add to Deck`, optional `Upgraded (+)`)
+  - Filterable browser for all **99 cards** (including Hard Mode AI & junk cards; `Add to Hand` / `Add to Deck`, optional `Upgraded (+)`)
   - `Upgrade All` deck, `Purge Junk`
   - All **30 relics** selector (`Add Relic` / `Unlock All Relics`)
 - **World**
@@ -27,7 +27,7 @@ Dear ImGui Default Dark trainer for **Fishing Crab Adventure** ([https://cubk.cn
   - Direct Boss triggers (`React`, `K8s`, `Arch`, `C++`, `Omega`)
 - **Misc**
   - `Game Speed` (`1.00x` – `5.00x`), `No Visual FX`, top-right `Watermark`
-  - `Unlock All Codex`, `Unlock All Achievements`, `Unlock Endless Mode`
+  - `Unlock All Codex`, `Unlock All Achievements`, `Unlock Endless & Hard`
   - 2-click confirmed `Reset Run` / `Reset Meta`
 
 ## Build & Test

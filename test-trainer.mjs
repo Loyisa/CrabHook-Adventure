@@ -432,7 +432,15 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     clone: { id: 'clone', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: [], pick: true, n: {} },
     d_catch: { id: 'd_catch', type: 'skill', target: 'self', cost: 1, rarity: 'dirty', school: 'dirty', kw: [], n: {} },
     d_todo: { id: 'd_todo', type: 'attack', target: 'enemy', cost: 0, rarity: 'final', school: 'dirty', kw: ['sure'], n: {} },
+    d_btw: { id: 'd_btw', type: 'skill', target: 'self', cost: 1, rarity: 'dirty', school: 'dirty', kw: [], n: { v: 4 } },
+    d_quit: { id: 'd_quit', type: 'skill', target: 'enemy', cost: 1, rarity: 'dirty', school: 'dirty', kw: ['exhaust'], n: {} },
     asm: { id: 'asm', type: 'attack', target: 'enemy', cost: 1, rarity: 'legendary', school: 'unsafe', kw: ['unsafe'], n: { hp: 6, dmg: 38 } },
+    gc: { id: 'gc', type: 'attack', target: 'all', cost: 1, rarity: 'rare', school: 'unsafe', kw: [], n: { dmg: 6 }, up: { dmg: 9 } },
+    bench: { id: 'bench', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'riir', kw: ['sure'], n: { mul: 2 } },
+    fearless: { id: 'fearless', type: 'attack', target: 'all', cost: 'X', rarity: 'epic', school: 'own', kw: [], n: { dmg: 8 }, up: { dmg: 11 } },
+    leak: { id: 'leak', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'unsafe', kw: ['unsafe'], n: { hp: 3, en: 2 } },
+    nightly: { id: 'nightly', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'unsafe', kw: [], n: { v: 1 } },
+    leakmem: { id: 'leakmem', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
   };
 
   class AutoBattleEngine {
@@ -445,6 +453,8 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
         { i: 1, id: 'e1', hp: 8, maxHp: 30, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 20, times: 1 }, def: {} },
       ];
       this.hand = [];
+      this.draw_ = [];
+      this.discard = [];
       this.trash = [];
       this.played = [];
     }
@@ -452,19 +462,24 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     anyAttack() { return this.alive().some(e => e.move?.dmg != null); }
     intentView(e) { return e.move ? { dmg: e.move.dmg, times: e.move.times || 1 } : null; }
     outgoing(n) { return n; }
-    cost(c) { return autoCards[c.id].cost; }
+    cost(c) {
+      const base = autoCards[c.id].cost;
+      return base === 'X' ? (c.free ? 0 : 'X') : (c.free ? 0 : base);
+    }
     canPlay(c) {
       const d = autoCards[c.id];
       if (!d || d.kw.includes('unplayable')) return false;
       if (d.pick && this.hand.length < 2) return false;
-      return this.energy >= this.cost(c);
+      const cst = this.cost(c);
+      return cst === 'X' ? this.energy > 0 : this.energy >= cst;
     }
     closePopup() { if (this.popupCount > 0) this.popupCount--; }
     play(uid, target, pick) {
       const idx = this.hand.findIndex(c => c.uid === uid);
       if (idx < 0) return false;
       const c = this.hand.splice(idx, 1)[0];
-      this.energy -= this.cost(c);
+      const cst = this.cost(c);
+      this.energy -= cst === 'X' ? this.energy : cst;
       this.played.push({ id: c.id, uid, target, pick });
       return true;
     }
@@ -543,13 +558,117 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 1, 'refuses suicidal unsafe card and ends turn instead');
 
-  // 5g. Ends turn cleanly when out of energy
-  ab.energy = 0;
-  ab.hand = [{ uid: 50, id: 'println' }];
+  // 5g. GC skips when 0 junk across all piles, and plays when junk exists in draw/discard/hand
+  ab.energy = 1;
+  ab.player.hp = 40;
+  ab.draw_ = [];
+  ab.discard = [];
+  ab.hand = [{ uid: 45, id: 'gc' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 2, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 2, 'skips gc when 0 junk exists across hand/draw/discard');
 
-  console.log('  [PASS] all 11 smart Auto Battle AI assertions passed!');
+  ab.energy = 1;
+  ab.discard = [{ uid: 46, id: 'leakmem' }, { uid: 47, id: 'leakmem' }];
+  ab.hand = [{ uid: 48, id: 'gc' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'gc', 'plays gc when junk exists in discard pile');
+  ab.discard = [];
+
+  // 5h. Bench skips when no enemy has RIIR stacks, and plays when RIIR > 0
+  ab.energy = 1;
+  ab.enemies.forEach(e => { e.st = {}; });
+  ab.hand = [{ uid: 49, id: 'bench' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 3, 'skips bench when no enemy has riir stacks');
+
+  ab.energy = 1;
+  ab.enemies[0].st = { riir: 8 };
+  ab.hand = [{ uid: 51, id: 'bench' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'bench', 'plays bench when target has riir');
+  assert.equal(ab.played.at(-1).target, 0, 'bench targets enemy with riir');
+  ab.enemies[0].st = {};
+
+  // 5i. d_quit skips when no enemy is attacking; d_btw plays before attacks
+  ab.energy = 2;
+  ab.enemies.forEach(e => { e.move = { block: 5 }; });
+  ab.hand = [{ uid: 52, id: 'd_quit' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 4, 'skips d_quit when no enemy intends to attack');
+
+  ab.energy = 2;
+  ab.enemies[0].move = { dmg: 10, times: 1 };
+  ab.enemies[1].hp = 50;
+  ab.hand = [{ uid: 53, id: 'println' }, { uid: 54, id: 'd_btw' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'd_btw', 'plays d_btw (+pride) before attacks');
+
+  // 5j. fearless (cost 'X'): skips when free (top-left 0 -> x=0), clone never clones fearless, plays when real X & energy > 0
+  ab.energy = 3;
+  ab.hand = [{ uid: 55, id: 'fearless', free: true }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 5, 'skips 0-cost/free fearless because x=0 deals 0 damage');
+
+  ab.energy = 2;
+  ab.hand = [{ uid: 56, id: 'clone' }, { uid: 57, id: 'fearless' }, { uid: 58, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'clone', 'plays clone');
+  assert.equal(ab.played.at(-1).pick, 58, 'clone skips fearless and picks println instead');
+
+  ab.energy = 3;
+  ab.hand = [{ uid: 59, id: 'fearless' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'fearless', 'plays real X-cost fearless when energy > 0');
+
+  // 5k. Anti-suicide buff & conflict protection
+  // - Skip `leak` when no extra energy is needed (prevents burning HP for unused energy)
+  ab.energy = 3;
+  ab.player.hp = 50;
+  ab.hand = [{ uid: 61, id: 'leak' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 6, 'skips self-damaging leak when extra energy is not needed');
+
+  // - Skip `leak` & `nightly` under infEnergy (no need to self-bleed for energy)
+  autoH.cfg.infEnergy = true;
+  ab.energy = 3;
+  ab.player.hp = 60;
+  ab.hand = [{ uid: 62, id: 'leak' }, { uid: 63, id: 'nightly' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 7, 'skips leak & nightly when infEnergy is on and godMode is off');
+  autoH.cfg.infEnergy = false;
+
+  // - Skip `nightly` when HP is low
+  ab.energy = 2;
+  ab.player.hp = 20;
+  ab.hand = [{ uid: 64, id: 'nightly' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 8, 'skips nightly bleed buff when HP is low');
+
+  // - Never suicide into `conflict` recoil with a 0-cost card when HP <= conflictCount
+  ab.energy = 0;
+  ab.player.hp = 2;
+  ab.hand = [{ uid: 65, id: 'conflict' }, { uid: 66, id: 'conflict' }, { uid: 67, id: 'macro' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 9, 'skips 0-cost card when conflict recoil would kill player');
+
+  // - Never suicide via `unsafe` even on a lethal hit when HP <= unsafe HP cost (loseHp fires BEFORE dmg!)
+  ab.energy = 2;
+  ab.player.hp = 6;
+  ab.enemies[0].hp = 10;
+  ab.enemies[1].alive = false;
+  ab.hand = [{ uid: 68, id: 'asm' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 10, 'blocks unsafe card when hp <= unsafe hp cost even if attack would kill enemy');
+  ab.enemies[1].alive = true;
+
+  // 5l. Ends turn cleanly when out of energy
+  ab.energy = 0;
+  ab.player.hp = 40;
+  ab.hand = [{ uid: 69, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 11, 'ends turn when no playable cards remain');
+
+  console.log('  [PASS] all 26 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

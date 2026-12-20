@@ -15,6 +15,7 @@ Dear ImGui Default Dark trainer for **Fishing Crab Adventure** ([https://cubk.cn
 - **Combat**
   - `God Mode`, `No Popups`, `No Junk Cards`, `Clear Popups & Debuffs`
   - `OneShot`, `Infinite Energy (0-Cost)`, `Damage Mult` (`1x` – `20x`)
+  - `Auto Battle` (smart turn-by-turn AI: prioritizes lethal, threat-aware defense, power/buff sequencing, popup closing, `clone`/`transmute` picking, C++ `nullptr`/buffer-overflow BSOD, Omega `d_catch`/`d_todo`, Vim `quit3`)
   - `Instant Win` (handles normal enemies, C++ `cheater` BSOD kill, and Omega phase 2 cleanly), `+999 Block`, `Draw +3`, `+3 Energy`
 - **Deck**
   - Filterable browser for all **68 cards** (`Add to Hand` / `Add to Deck`, optional `Upgraded (+)`)

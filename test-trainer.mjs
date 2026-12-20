@@ -238,7 +238,8 @@ const mockSymbols = {
 
 let boundApi = null;
 const mockH = {
-  cfg: { godMode: true, oneShot: false, infEnergy: true, dmgMult: 5, noPopups: true, noJunk: true, freezeFoes: true, speedMult: 2.5, noVisualFx: true },
+  _noAutoLoop: true,
+  cfg: { godMode: true, oneShot: false, infEnergy: true, dmgMult: 5, noPopups: true, noJunk: true, freezeFoes: true, speedMult: 2.5, noVisualFx: true, autoBattle: false },
   _bind(api) { boundApi = api; },
 };
 
@@ -416,6 +417,139 @@ console.log('\n=== 4. Audio Isolation & Double-BGM Prevention Verification ===')
   assert.equal(newAudio.plays, 1, 'patched HTMLAudioElement.play works normally');
 
   console.log('  [PASS] all 15 audio isolation & double-BGM prevention assertions passed!');
+}
+
+// 5. Smart Auto Battle AI Verification
+console.log('\n=== 5. Smart Auto Battle AI Verification ===');
+{
+  const autoCards = {
+    println: { id: 'println', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 10 }, up: { dmg: 15 } },
+    borrowck: { id: 'borrowck', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { block: 12 }, up: { block: 16 } },
+    macro: { id: 'macro', type: 'skill', target: 'self', cost: 0, rarity: 'epic', school: 'neutral', kw: [], n: {} },
+    conflict: { id: 'conflict', type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'junk', kw: ['exhaust'], n: {} },
+    node_modules: { id: 'node_modules', type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'junk', kw: ['exhaust'], n: {} },
+    nullptr: { id: 'nullptr', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
+    clone: { id: 'clone', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: [], pick: true, n: {} },
+    d_catch: { id: 'd_catch', type: 'skill', target: 'self', cost: 1, rarity: 'dirty', school: 'dirty', kw: [], n: {} },
+    d_todo: { id: 'd_todo', type: 'attack', target: 'enemy', cost: 0, rarity: 'final', school: 'dirty', kw: ['sure'], n: {} },
+    asm: { id: 'asm', type: 'attack', target: 'enemy', cost: 1, rarity: 'legendary', school: 'unsafe', kw: ['unsafe'], n: { hp: 6, dmg: 38 } },
+  };
+
+  class AutoBattleEngine {
+    constructor() {
+      this.turn = 1; this.energy = 2; this.maxEnergy = 3; this.over = null; this.paused = null;
+      this.flags = {}; this.popupCount = 0; this.inspector = null;
+      this.player = { hp: 40, maxHp: 75, block: 0, st: {} };
+      this.enemies = [
+        { i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 5, times: 1 }, def: {} },
+        { i: 1, id: 'e1', hp: 8, maxHp: 30, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 20, times: 1 }, def: {} },
+      ];
+      this.hand = [];
+      this.trash = [];
+      this.played = [];
+    }
+    alive() { return this.enemies.filter(e => e.alive); }
+    anyAttack() { return this.alive().some(e => e.move?.dmg != null); }
+    intentView(e) { return e.move ? { dmg: e.move.dmg, times: e.move.times || 1 } : null; }
+    outgoing(n) { return n; }
+    cost(c) { return autoCards[c.id].cost; }
+    canPlay(c) {
+      const d = autoCards[c.id];
+      if (!d || d.kw.includes('unplayable')) return false;
+      if (d.pick && this.hand.length < 2) return false;
+      return this.energy >= this.cost(c);
+    }
+    closePopup() { if (this.popupCount > 0) this.popupCount--; }
+    play(uid, target, pick) {
+      const idx = this.hand.findIndex(c => c.uid === uid);
+      if (idx < 0) return false;
+      const c = this.hand.splice(idx, 1)[0];
+      this.energy -= this.cost(c);
+      this.played.push({ id: c.id, uid, target, pick });
+      return true;
+    }
+  }
+
+  const ab = new AutoBattleEngine();
+  const abv = {
+    b: ab, locked: false, pumping: false, drag: null, run: { stats: { cards: 0 } },
+    stuffed: [], ended: 0, pumped: 0,
+    doStuff(uid, slot) { this.stuffed.push({ uid, slot }); ab.hand = ab.hand.filter(c => c.uid !== uid); },
+    pump() { this.pumped++; },
+    end() { this.ended++; },
+  };
+  const autoState = { run: { hp: 40, maxHp: 75, gold: 0, deck: [], relics: [] }, bv: abv };
+  const autoEnv = {
+    document: { querySelector: () => null, querySelectorAll: () => [] },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    location: { reload: () => {} },
+  };
+  let autoApi = null;
+  const autoH = {
+    _noAutoLoop: true,
+    cfg: { autoBattle: true, godMode: false, oneShot: false, infEnergy: false, dmgMult: 1, noPopups: false, noJunk: false, freezeFoes: false, speedMult: 1, noVisualFx: false },
+    _bind(api) { autoApi = api; },
+  };
+  vm.runInNewContext(bridgeCode + '\n;this.attach = attachCrabHookBridge;', autoEnv);
+  autoEnv.attach(autoH, { BattleEngine: AutoBattleEngine, CARDS: autoCards, STATE: autoState, SPEEDS: [1, 1.8] });
+
+  // 5a. Auto-closes popups first
+  ab.popupCount = 2;
+  assert.equal(autoApi.stepAutoBattle(), true);
+  assert.equal(ab.popupCount, 1, 'auto closes popup before playing cards');
+  ab.popupCount = 0;
+
+  // 5b. C++ Inspector stuffs nullptr into null slot immediately
+  ab.inspector = { locked: false, buf: [] };
+  ab.hand = [{ uid: 1, id: 'println' }, { uid: 2, id: 'nullptr' }];
+  assert.equal(autoApi.stepAutoBattle(), true);
+  assert.deepEqual(abv.stuffed[0], { uid: 2, slot: 'null' }, 'stuffs nullptr into null slot for instant BSOD');
+  ab.inspector = null;
+
+  // 5c. Omega d_todo / d_catch priority
+  ab.enemies[0].key = 'free';
+  ab.hand = [{ uid: 10, id: 'println' }, { uid: 11, id: 'd_catch' }];
+  ab.energy = 2;
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'd_catch', 'prioritizes d_catch against Omega free()');
+  ab.enemies[0].key = 'atk';
+  ab.hand = [{ uid: 12, id: 'println' }, { uid: 13, id: 'd_todo' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'd_todo', 'prioritizes d_todo finisher');
+
+  // 5d. Lethal targeting picks killable high-threat enemy (e1, hp=8, dmg=20) & skips neg/node_modules
+  ab.energy = 2;
+  ab.hand = [
+    { uid: 20, id: 'node_modules' },
+    { uid: 21, id: 'println', neg: true },
+    { uid: 22, id: 'println' },
+  ];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).uid, 22, 'skips node_modules & negated card, plays real println');
+  assert.equal(ab.played.at(-1).target, 1, 'targets killable high-threat enemy e1');
+
+  // 5e. Clone picks best non-clone card directly without hanging on modal
+  ab.energy = 1;
+  ab.hand = [{ uid: 30, id: 'clone' }, { uid: 31, id: 'clone' }, { uid: 32, id: 'asm' }];
+  ab.player.hp = 40;
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'clone', 'plays 0-cost clone');
+  assert.equal(ab.played.at(-1).pick, 32, 'clone picks asm and never clones another clone');
+
+  // 5f. Never suicides via unsafe self-damage when HP is critically low & God Mode is off
+  ab.energy = 1;
+  ab.player.hp = 8;
+  ab.hand = [{ uid: 40, id: 'asm' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 1, 'refuses suicidal unsafe card and ends turn instead');
+
+  // 5g. Ends turn cleanly when out of energy
+  ab.energy = 0;
+  ab.hand = [{ uid: 50, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 2, 'ends turn when no playable cards remain');
+
+  console.log('  [PASS] all 11 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

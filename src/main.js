@@ -72,6 +72,7 @@
 
   const DEFAULT_CFG = {
     // Combat
+    autoBattle: false,
     godMode: false,
     oneShot: false,
     infEnergy: false,
@@ -590,6 +591,7 @@
         </div>
 
         <div class="sep">Battle Actions</div>
+        <label class="chk"><input type="checkbox" data-c="autoBattle"><span>Auto Battle</span></label>
         <div class="grid2">
           <button class="btn" id="b-win">Instant Win</button>
           <button class="btn" id="b-block">+999 Block</button>
@@ -770,7 +772,8 @@
       cfg[k] = cb.checked;
       saveCfg();
       if (k === 'infEnergy' || k === 'oneShot') rtApi?.syncCombat();
-      if (k === 'watermark') updateWatermark();
+      if (k === 'autoBattle' && cfg.autoBattle) rtApi?.stepAutoBattle?.();
+      if (k === 'watermark' || k === 'autoBattle') updateWatermark();
     });
   });
 
@@ -895,8 +898,10 @@
       parts.push(`Gold: ${st.gold}`);
       parts.push(`Deck: ${st.deckCount}`);
       parts.push(`Relics: ${st.relicCount}`);
-      if (st.inBattle) parts.push(`Turn: ${st.turn} (${st.energy}/${st.maxEnergy}E)`);
-      else if (st.depth) parts.push(`Depth: ${st.depth}`);
+      if (st.inBattle) {
+        parts.push(`Turn: ${st.turn} (${st.energy}/${st.maxEnergy}E)`);
+        if (cfg.autoBattle) parts.push('AUTO');
+      } else if (st.depth) parts.push(`Depth: ${st.depth}`);
     } else {
       parts.push(`Codex: ${st.codexCount}/${st.codexTotal}`);
       parts.push(`Ach: ${st.achCount}/${st.achTotal}`);

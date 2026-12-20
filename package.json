@@ -1,0 +1,14 @@
+{
+  "name": "crabhook-adventure",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "ImGui trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --experimental-vm-modules test-trainer.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

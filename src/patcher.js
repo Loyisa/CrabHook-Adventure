@@ -1,0 +1,182 @@
+// Pure module-patching helpers shared by runtime loader (src/main.js) and automated tests.
+
+function resolveSplitEntry(entryUrl, entryCode) {
+  const gameM = entryCode.match(
+    /\bimport\(\s*(['"`])(\.\.?\/[^'"`]*game[^'"`]*\.m?js(?:\?[^'"`]*)?)\1\s*\)/
+  );
+  if (!gameM) return null;
+
+  const entryDir = new URL('./', entryUrl).href;
+  const siteBase = new URL('../', entryDir).href;
+  const gameUrl = new URL(gameM[2], entryDir).href;
+
+  const cssUrls = [];
+  const seen = new Set();
+  for (const m of entryCode.matchAll(/['"`]([^'"`\s]+\.css(?:\?[^'"`]*)?)['"`]/g)) {
+    const rel = m[1];
+    const abs =
+      rel.startsWith('/') || /^https?:/.test(rel)
+        ? new URL(rel, entryUrl).href
+        : rel.startsWith('./') || rel.startsWith('../')
+          ? new URL(rel, entryDir).href
+          : new URL(rel, siteBase).href;
+    if (!seen.has(abs)) {
+      seen.add(abs);
+      cssUrls.push(abs);
+    }
+  }
+  return { gameUrl, cssUrls };
+}
+
+function rewriteModuleImports(code, baseUrl) {
+  const abs = rel => JSON.stringify(new URL(rel, baseUrl).href);
+
+  // 1. Rewrite ONLY leading top-level static ES imports (never touches in-game flavor strings like "../hoc")
+  const wsRe = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)+/y;
+  const mapDepsRe = /const\s+__vite__mapDeps\s*=[^;\n]+;?/y;
+  const relImpRe = /(import\s*(?:[^;'"]+?\bfrom\s*)?)(['"])(\.\.?\/[^'"]+)\2(\s*;?)/y;
+  const otherImpRe = /import\s*(?:[^;'"]+?\bfrom\s*)?['"][^'"]+['"]\s*;?/y;
+
+  let pos = 0;
+  let head = '';
+  const len = code.length;
+  while (pos < len) {
+    wsRe.lastIndex = pos;
+    const ws = wsRe.exec(code);
+    if (ws) {
+      head += ws[0];
+      pos = wsRe.lastIndex;
+    }
+
+    mapDepsRe.lastIndex = pos;
+    const md = mapDepsRe.exec(code);
+    if (md) {
+      head += md[0];
+      pos = mapDepsRe.lastIndex;
+      continue;
+    }
+
+    relImpRe.lastIndex = pos;
+    const ri = relImpRe.exec(code);
+    if (ri) {
+      head += ri[1] + abs(ri[3]) + ri[4];
+      pos = relImpRe.lastIndex;
+      continue;
+    }
+
+    otherImpRe.lastIndex = pos;
+    const oi = otherImpRe.exec(code);
+    if (oi) {
+      head += oi[0];
+      pos = otherImpRe.lastIndex;
+      continue;
+    }
+
+    break;
+  }
+
+  let out = head + code.slice(pos);
+
+  // 2. Rewrite relative dynamic JS chunk imports (e.g. import(`./_source-D8kR6Oi3.js`))
+  out = out.replace(
+    /\bimport\(\s*(['"`])(\.\.?\/[^'"`]+?\.m?js(?:\?[^'"`]*)?)\1\s*\)/g,
+    (_, _q, rel) => `import(${abs(rel)})`
+  );
+
+  return out;
+}
+
+function extractGameSymbols(code) {
+  const pick = (re, idx = 1) => {
+    const m = code.match(re);
+    return m ? m[idx] : null;
+  };
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  const codexM = code.match(
+    /function ([A-Za-z0-9_$]+)\(\)\{([A-Za-z0-9_$]+)\.every\(\w+=>([A-Za-z0-9_$]+)\.seen\.includes\(\w+\)\)&&[A-Za-z0-9_$]+\(`codex`\)/
+  );
+  const bagM = code.match(
+    /\{save:([A-Za-z0-9_$]+),adopt:([A-Za-z0-9_$]+),title:([A-Za-z0-9_$]+),openMap:([A-Za-z0-9_$]+),backToMap:[A-Za-z0-9_$]+,arrive:([A-Za-z0-9_$]+),hud:([A-Za-z0-9_$]+),/
+  );
+  const keyMeta = pick(/([A-Za-z0-9_$]+)=`crab-meta`/);
+  const meta = codexM?.[3] || pick(/([A-Za-z0-9_$]+)=\{seen:\[\],achieved:\[\],wins:0/);
+  const saveMeta =
+    keyMeta && meta
+      ? pick(
+          new RegExp(
+            `([A-Za-z0-9_$]+)=\\(\\)\\s*=>\\s*localStorage\\.setItem\\(${esc(keyMeta)},JSON\\.stringify\\(${esc(meta)}\\)\\)`
+          )
+        )
+      : null;
+
+  return {
+    BattleEngine: pick(/([A-Za-z0-9_$]+)=class\{constructor\(\{run:\w+,ids:\w+/),
+    BattleView: pick(/\.bv=new ([A-Za-z0-9_$]+)\(/),
+    World: pick(/([A-Za-z0-9_$]+)=class\{constructor\(\w+,\w+\)\{this\.s=\w+,this\.rng=\w+,this\.fixed=new Set/),
+    CARDS: pick(/\.filter\(\(\{c:\w+\}\)=>!\w+\.up&&([A-Za-z0-9_$]+)\[\w+\.id\]\.up\)/),
+    RELICS: pick(/([A-Za-z0-9_$]+)=\{bodhi:\{/),
+    RELIC_TEXT: pick(/([A-Za-z0-9_$]+)=\{bodhi:\[/),
+    CODEX_LIST: codexM?.[2] || null,
+    codexCheck: codexM?.[1] || null,
+    META: meta,
+    ACH_MAP: pick(/([A-Za-z0-9_$]+)=\{react:\[/),
+    GATES:
+      pick(/\bGATES:\(\)=>([A-Za-z0-9_$]+)\b/) ||
+      pick(/([A-Za-z0-9_$]+)\.forEach\(\w+=>\{\w+\.name=[A-Za-z0-9_$]+\.gates\[\w+\.id\]/),
+    SPEEDS: pick(/([A-Za-z0-9_$]+)=\[1,1\.8\]/),
+    STATE: pick(/([A-Za-z0-9_$]+)=\{run:null,world:null,rng:null,wv:null,bv:null\}/),
+    ENGINE: pick(/([A-Za-z0-9_$]+)\.loop\(\),await/),
+    KEY_SAVE: pick(/([A-Za-z0-9_$]+)=`crab-save`/),
+    KEY_LOOP: pick(/([A-Za-z0-9_$]+)=`crab-loop`/),
+    KEY_META: keyMeta,
+    makeCard: pick(/this\.hand\.push\(([A-Za-z0-9_$]+)\(`d_todo`\)\)/),
+    addRelic: pick(/([A-Za-z0-9_$]+)=\(\w+,\w+\)=>\{\w+\.relics\.includes\(\w+\)\|\|\w+\.relics\.push\(\w+\)/),
+    addCard: pick(/([A-Za-z0-9_$]+)=\(\w+,\w+,\w+=!1\)=>\w+\.deck\.push\(\{id:\w+,up:\w+\}\)/),
+    saveMeta,
+    saveRun: bagM?.[1] || null,
+    adopt: bagM?.[2] || null,
+    title: bagM?.[3] || null,
+    openMap: bagM?.[4] || null,
+    arrive: bagM?.[5] || null,
+    hud: bagM?.[6] || null,
+    audioUnlock: pick(/addEventListener\(`pointerdown`,([A-Za-z0-9_$]+)\),addEventListener\(`keydown`,\1\)/),
+    fightFoe: pick(/battle:\w+=>([A-Za-z0-9_$]+)\(\w+\.foe,\w+\.opening\)/),
+    fightFinalBoss: pick(/\.omega_before[\s\S]{0,220}?\}\),([A-Za-z0-9_$]+)\(\w+\)\}async function \1\b/),
+  };
+}
+
+function patchGameCode(rawCode, baseUrl) {
+  // Extract symbols BEFORE rewriting localStorage.setItem
+  const symbols = extractGameSymbols(rawCode);
+
+  let code = rewriteModuleImports(rawCode, baseUrl);
+
+  // Route rAF, localStorage.setItem, AudioContext, and Audio through generation-tagged wrappers
+  code = code.replace(/([A-Za-z0-9_$]+)\.requestAnimationFrame\s*\(/g, 'window.__CHA__._rafOn($1,');
+  code = code.replace(/(?<![.\w$])requestAnimationFrame\b/g, 'window.__CHA__._raf');
+  code = code.replace(/\blocalStorage\.setItem\s*\(/g, 'window.__CHA__._setItem(');
+  code = code.replace(
+    /new\s*\(\s*window\.AudioContext\s*\|\|\s*window\.webkitAudioContext\s*\)/g,
+    'new window.__CHA__._AudioCtx'
+  );
+  code = code.replace(/new\s+(?:window\.)?(?:webkit)?AudioContext\b/g, 'new window.__CHA__._AudioCtx');
+  code = code.replace(/new\s+(?:window\.)?Audio\s*\(/g, 'new window.__CHA__._Audio(');
+
+  // Inject compact symbol attachment call before launch export (split build) or boot IIFE (monolithic build)
+  const entries = Object.entries(symbols).map(([k, v]) => `${k}:${v || 'void 0'}`);
+  const attachStmt = `window.__CHA__?._attach({${entries.join(',')}})`;
+
+  const launchExportRe = /export\s*\{[A-Za-z0-9_$]+\s+as\s+launch\}/;
+  const legacyBootRe = /\(\(e=\(\)=>[A-Za-z0-9_$]+\(!0\)\)=>[A-Za-z0-9_$]+\(e\)/;
+
+  if (launchExportRe.test(code)) {
+    code = code.replace(launchExportRe, m => `${attachStmt};${m}`);
+  } else if (legacyBootRe.test(code)) {
+    code = code.replace(legacyBootRe, m => `${attachStmt};${m}`);
+  } else {
+    code += '\n;' + attachStmt + ';';
+  }
+
+  return { code, symbols };
+}

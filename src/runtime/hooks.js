@@ -49,41 +49,41 @@ export function installHooks(H, S) {
 
     if (bp.wound) {
       const origWound = bp.wound;
-      bp.wound = function (amt, info) {
+      bp.wound = function (...args) {
         if (H.cfg.godMode) return;
-        return origWound.call(this, amt, info);
+        return origWound.apply(this, args);
       };
     }
 
     if (bp.loseHp) {
       const origLoseHp = bp.loseHp;
-      bp.loseHp = function (amt, why) {
+      bp.loseHp = function (...args) {
         if (H.cfg.godMode) return;
-        return origLoseHp.call(this, amt, why);
+        return origLoseHp.apply(this, args);
       };
     }
 
     if (bp.popups) {
       const origPopups = bp.popups;
-      bp.popups = function (n) {
+      bp.popups = function (...args) {
         if (H.cfg.noPopups) return;
-        return origPopups.call(this, n);
+        return origPopups.apply(this, args);
       };
     }
 
     if (bp.add) {
       const origAdd = bp.add;
-      bp.add = function (id, where, n) {
+      bp.add = function (id, ...rest) {
         if (H.cfg.noJunk && isJunkCard(CARDS, id)) return;
-        return origAdd.call(this, id, where, n);
+        return origAdd.call(this, id, ...rest);
       };
     }
 
     if (bp.debt) {
       const origDebt = bp.debt;
-      bp.debt = function (n) {
+      bp.debt = function (...args) {
         if (H.cfg.noJunk) return;
-        return origDebt.call(this, n);
+        return origDebt.apply(this, args);
       };
     }
 

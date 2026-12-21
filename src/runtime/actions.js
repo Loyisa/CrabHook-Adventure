@@ -202,6 +202,9 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
         if (!pile) continue;
         for (const c of pile) delete c.lock;
       }
+      for (const e of b.enemies || []) {
+        if (e?.st?.holding) delete e.st.holding;
+      }
       doc?.querySelectorAll('.popup').forEach(el => el.remove());
       refreshBattleUI();
       return true;

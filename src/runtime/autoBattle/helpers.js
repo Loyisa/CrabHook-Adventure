@@ -211,6 +211,39 @@ export function createAutoHelpers(H, S) {
       const nonUltra = alive.filter(e => !e.def?.ultra);
       const basePool = taunters.length ? taunters : (nonUltra.length ? nonUltra : alive);
 
+      let bestKill = null;
+      let bestKillThreat = -1;
+      for (const e of basePool) {
+        if (canMissTarget(def, e)) continue; // 50% miss is NOT a guaranteed kill
+        if (willEnemyRevive(e)) continue; // Unrevived `php` / `old` affix resurrects instead of dying
+        if (e.def?.ultra) continue;
+        const effHp = id === 'd_important' ? e.hp : (e.hp + (e.block || 0) + (e.st?.shell || 0));
+        const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
+        if (dmg >= effHp) {
+          const lockedCard = (b.hand || []).find(c => c.lock === e.i);
+          const lockUnlockVal = lockedCard
+            ? 35 + (Number(b.cost?.(lockedCard)) || 1) * 20
+            : (e.st?.holding ? 30 : 0);
+          const citeBonus =
+            e.id === 'cite' &&
+            (b.player?.st?.rule_atk || b.player?.st?.rule_skill || b.player?.st?.rule_many || b.player?.st?.rule_save)
+              ? 60
+              : 0;
+          const th =
+            getEnemyThreat(b, e) +
+            (e.id === 'bash' ? 25 : 0) +
+            (e.id === 'zhufan' ? 35 : 0) +
+            lockUnlockVal +
+            citeBonus;
+          if (!bestKill || th > bestKillThreat || (th === bestKillThreat && e.hp > bestKill.hp)) {
+            bestKill = e;
+            bestKillThreat = th;
+          }
+        }
+      }
+      if (bestKill) return bestKill.i;
+
+      // `fork_alt` strips all shell & block before dealing damage -> target highest shell/block enemy!
       if (id === 'fork_alt' && !taunters.length) {
         const shelled = basePool.filter(e => (e.st?.shell || 0) > 0 || (e.block || 0) > 0);
         if (shelled.length) {
@@ -221,27 +254,26 @@ export function createAutoHelpers(H, S) {
         }
       }
 
-      let bestKill = null;
-      let bestKillThreat = -1;
-      for (const e of basePool) {
-        if (canMissTarget(def, e)) continue; // 50% miss is NOT a guaranteed kill
-        if (willEnemyRevive(e)) continue; // Unrevived `php` / `old` affix resurrects instead of dying
-        if (e.def?.ultra) continue;
-        const effHp = id === 'd_important' ? e.hp : (e.hp + (e.block || 0) + (e.st?.shell || 0));
-        const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
-        if (dmg >= effHp) {
-          const th =
-            getEnemyThreat(b, e) +
-            (e.id === 'bash' ? 25 : 0) +
-            (e.id === 'zhufan' ? 35 : 0) +
-            (e.st?.holding ? 30 : 0);
-          if (!bestKill || th > bestKillThreat || (th === bestKillThreat && e.hp > bestKill.hp)) {
-            bestKill = e;
-            bestKillThreat = th;
-          }
-        }
+      // Next: prefer cracking `indie` (stuns & cancels attack!) or `wrapper` (1.5x vuln & -3 pride!) shell right now!
+      if (!taunters.length && !canMissTarget(def, basePool[0])) {
+        const crackable = basePool.find(e => {
+          if (!(e.st?.shell > 0) || (e.id !== 'indie' && e.id !== 'wrapper')) return false;
+          const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
+          return dmg >= (e.block || 0) + e.st.shell;
+        });
+        if (crackable) return crackable.i;
       }
-      if (bestKill) return bestKill.i;
+
+      // Next: prevent `clonecrab` split if a single hit drops it below 6 HP (`hp - dmg < 6`)!
+      if (!taunters.length && alive.filter(e => e.id === 'clonecrab').length < 3) {
+        const noSplitClone = basePool.find(e => {
+          if (e.id !== 'clonecrab' || e.hp < 6) return false;
+          const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
+          const hpAfter = e.hp - Math.max(0, dmg - (e.block || 0));
+          return hpAfter < 6;
+        });
+        if (noSplitClone) return noSplitClone.i;
+      }
 
       // Focus Pods first so Kubernetes loses its 50% damage reduction
       const pod = basePool.find(e => e.id === 'pod');
@@ -253,11 +285,26 @@ export function createAutoHelpers(H, S) {
         if (confused) return confused.i;
       }
 
-      // Focus `zhufan` in Ultraman fight (his death crashes valuation by 8%!), or `deadlock` holding a card
+      // Focus `zhufan` in Ultraman fight (his death crashes valuation by 8%!)
       const zhu = basePool.find(e => e.id === 'zhufan');
       if (zhu) return zhu.i;
-      const holder = basePool.find(e => e.st?.holding);
-      if (holder) return holder.i;
+
+      // Against `deadlock` holding cards: focus the holder with the best locked card & lowest HP so we unlock it fastest!
+      const holders = basePool.filter(e => e.st?.holding || (b.hand || []).some(c => c.lock === e.i));
+      if (holders.length) {
+        const holderScore = e => {
+          const lc = (b.hand || []).find(c => c.lock === e.i);
+          const lCost = lc ? (Number(b.cost?.(lc)) || 1) : 1;
+          const lr = lc ? CARDS?.[lc.id]?.rarity : '';
+          const rBonus = lr === 'legendary' ? 24 : lr === 'epic' ? 16 : lr === 'rare' ? 10 : 0;
+          return lCost * 18 + rBonus - e.hp * 0.8;
+        };
+        return holders.reduce((best, e) => (holderScore(e) > holderScore(best) ? e : best), holders[0]).i;
+      }
+
+      // Focus `loopagent` when `loopn >= 2` and `took` is close to the 15-dmg `^C` reset threshold!
+      const rampingLoop = basePool.find(e => e.id === 'loopagent' && (e.st?.loopn || 1) >= 2);
+      if (rampingLoop) return rampingLoop.i;
 
       // Against mixed groups with `e404` (dodge): send `sure` cards onto `e404`, send normal attacks onto non-dodge foes!
       const sureHit = isSureOrAoe(def);
@@ -309,8 +356,15 @@ export function createAutoHelpers(H, S) {
     const others = b.hand.filter(c => c.uid !== card.uid && (!def.pickOf || def.pickOf(c)));
     if (!others.length) return null;
     if (def.id === 'x_paste') {
-      // Echo replays the picked attack `cost` times for free — pick the highest-impact non-neg, non-X-cost attack!
-      const candidates = others.filter(c => !c.neg && CARDS?.[c.id]?.cost !== 'X' && c.id !== 'gc' && c.id !== 'x_ship');
+      // Echo replays the picked attack `cost` times for free — pick the highest-impact unlocked, non-neg, non-X-cost attack!
+      const candidates = others.filter(
+        c =>
+          !c.neg &&
+          !(c.lock != null && b.enemies?.[c.lock]?.alive) &&
+          CARDS?.[c.id]?.cost !== 'X' &&
+          c.id !== 'gc' &&
+          c.id !== 'x_ship'
+      );
       if (!candidates.length) return null;
       const alive = b.alive();
       const refFoe = alive[0];

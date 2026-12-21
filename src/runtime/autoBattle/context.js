@@ -30,6 +30,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   for (const c of b.hand) {
     const d = CARDS[c.id];
     if (!d || d.id === 'leak' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.kw?.includes('unplayable') || c.neg) continue;
+    if (c.lock != null && b.enemies?.[c.lock]?.alive) continue; // Locked by `deadlock` -> unplayable this turn
     const cst = b.cost(c);
     if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
     else otherPlayableCost += Number(cst) || 0;
@@ -134,6 +135,15 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasPlayableSReport = hasUltraFoe && (ultraFoe.st?.hype || 0) >= 3 && b.hand.some(c => c.id === 's_report' && b.canPlay(c));
   const hasPlayableTabBuff = b.hand.some(c => (c.id === 'tab_prompt' || c.id === 'tab_accept' || c.id === 'tab_agent') && b.canPlay(c));
   const unsplitCloneCrab = alive.filter(e => e.id === 'clonecrab').length < 3;
+  const hasGradientFoe = alive.some(e => e.id === 'gradient');
+  const gradientKillableNow = hasGradientFoe && b.hand.some(c => {
+    const d = CARDS[c.id];
+    if (!d || d.type !== 'attack' || c.neg || c.bugs?.includes('json') || !b.canPlay(c)) return false;
+    const st = getCardStats(b, c, d);
+    return alive.some(
+      e => e.id === 'gradient' && helpers.estimateCardDamage(b, c, d, st, e, junkCount, b.cost(c), handJunkCount) >= e.hp + (e.block || 0)
+    );
+  });
   const hasPlayableTempMaker = b.hand.some(c => (c.id === 'fork_fork' || c.id === 'fork_star' || c.id === 'fork_upstream') && b.canPlay(c));
   const tempInHand = b.hand.filter(c => c.temp).length;
   const hasPlayableTempPayoff = b.hand.some(c => (c.id === 'fork_pr' || c.id === 'fork_mirror') && b.canPlay(c));
@@ -221,6 +231,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasPlayableSReport,
     hasPlayableTabBuff,
     unsplitCloneCrab,
+    hasGradientFoe,
+    gradientKillableNow,
     hasPlayableTempMaker,
     tempInHand,
     hasPlayableTempPayoff,

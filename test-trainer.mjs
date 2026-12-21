@@ -266,7 +266,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     wound(n) { this.player.hp -= n; }
     loseHp(n) { this.player.hp -= n; }
     popups(n) { this.popupCount += n; }
-    add(id) { this.hand.push({ uid: 9, id, up: false }); }
+    add(id, _where, _n, extra) { this.hand.push({ uid: 9, id, up: false, ...(extra || {}) }); }
     debt(n = 1) { this.debtsAdded += n; }
     sink(pct) { this.sankPct += pct; }
     valCheck() { if (this.flags.val && this.flags.val.v <= 0) { this.over = 'win'; } }
@@ -358,6 +358,9 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(battle.popupCount, 2, 'noPopups blocks new popups');
   battle.add('leakmem');
   assert.equal(battle.hand.length, 1, 'noJunk blocks adding junk');
+  battle.add('println', 'hand', 1, { temp: true });
+  assert.equal(battle.hand.at(-1).temp, true, 'bp.add hook forwards 4th argument { temp: true } for Chapter 2 star_tok/contrib');
+  battle.hand.pop();
   battle.debt(2);
   assert.equal(battle.debtsAdded, 0, 'noJunk blocks permanent Chapter 2 debt');
   battle.sink(10);
@@ -421,7 +424,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     'resumeRun supports Chapter 2 crab-save-2 seamlessly via CH2.resume'
   );
 
-  console.log('  [PASS] all 33 functional bridge & auto-resume assertions passed!');
+  console.log('  [PASS] all 34 functional bridge & auto-resume assertions passed!');
 }
 
 // 4. Direct unit test of installIsolation (rAF, localStorage, Web Audio, HTMLAudio -> zero double BGM!)
@@ -592,7 +595,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     leakmem: { id: 'leakmem', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
     debt: { id: 'debt', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
     k_deprecated: { id: 'k_deprecated', pic: 'deprecated', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'riir', kw: [], n: { dmg: 5, vuln: 2 } },
-    fork_alt: { id: 'fork_alt', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 8 } },
+    fork_alt: { id: 'fork_alt', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 8 }, up: { dmg: 12 } },
     fork_pr: { id: 'fork_pr', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 7, per: 4 }, dyn: (b, t) => ({ dmg: t.dmg + t.per * b.hand.filter(c => c.temp).length }) },
     contrib: { id: 'contrib', type: 'attack', target: 'random', cost: 0, rarity: 'token', school: 'fork', kw: [], n: { dmg: 3, block: 2 } },
     fork_fork: { id: 'fork_fork', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'fork', pick: true, kw: [], n: { copies: 1 } },
@@ -658,6 +661,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     canPlay(c) {
       const d = autoCards[c.id];
       if (!d || this.flags.halt || d.kw.includes('unplayable')) return false;
+      if (c.lock != null && this.enemies[c.lock]?.alive) return false;
       if (d.pick && !this.hand.some(x => x !== c && (!d.pickOf || d.pickOf(x)))) return false;
       const cst = this.cost(c);
       return cst === 'X' ? this.energy > 0 : this.energy >= cst;
@@ -1434,15 +1438,89 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(ab.generated.length, 0, 'did not prematurely generate println');
   ab.ch2 = false; ab.gen = false; ab.tabs = 0; ab.player.st = {};
 
-  // 5w. Ends turn cleanly when out of energy
+  // 5w. Chapter 2 enemy mechanics (`deadlock` pair + `x_paste` lock skip + `indie` shell stun + `clonecrab` <6 HP no-split + `loopagent` 15-dmg reset + `cite` lethal uncite + `gradient` skill guard)
+  ab.turn++;
+  ab.draw_ = []; ab.discard = []; ab.player.st = {}; ab.flags = {}; ab.ch2 = false; ab.tabs = 0; ab.gen = false;
+
+  // Dual `deadlock`: focuses the holder locking the high-cost bomb (`e1` locking `hand_masterpiece` 2E, lower HP) over `e0` locking `println` 1E!
+  ab.enemies[0] = { i: 0, id: 'deadlock', hp: 46, maxHp: 46, block: 0, alive: true, st: { holding: 1 }, key: 'lock', move: { dmg: 9, times: 1 }, def: { mate: 'deadlock' } };
+  ab.enemies[1] = { i: 1, id: 'deadlock', hp: 30, maxHp: 46, block: 0, alive: true, st: { holding: 1 }, key: 'lock', move: { dmg: 9, times: 1 }, def: { mate: 'deadlock' } };
+  ab.player.hp = 50; ab.player.block = 0; ab.energy = 2;
+  ab.hand = [
+    { uid: 230, id: 'println', lock: 0 },
+    { uid: 231, id: 'hand_masterpiece', lock: 1 },
+    { uid: 232, id: 'move_heavy' },
+  ];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).target, 1, 'focuses deadlock holding higher-value locked card / lower HP to unlock it fastest');
+
+  // `x_paste` skips deadlock-locked card and picks unlocked attack instead!
+  ab.energy = 2;
+  ab.hand = [
+    { uid: 233, id: 'x_paste' },
+    { uid: 234, id: 'hand_masterpiece', lock: 1 },
+    { uid: 235, id: 'println' },
+  ];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'x_paste', 'plays x_paste');
+  assert.equal(ab.played.at(-1).pick, 235, 'x_paste skips deadlock-locked hand_masterpiece and picks unlocked println');
+
+  // `indie` with 8 shell left and attacking for 18 dmg: cracks shell with `println` (stuns & cancels 18 dmg!) instead of blocking with `borrowck`!
+  ab.enemies[0] = { i: 0, id: 'indie', hp: 100, maxHp: 160, block: 0, alive: true, st: { shell: 8 }, key: 'live', move: { dmg: 6, times: 3 }, def: {} };
+  ab.enemies[1].alive = false;
+  ab.energy = 1;
+  ab.hand = [{ uid: 236, id: 'borrowck' }, { uid: 237, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'println', 'cracks indie remaining 8 shell to stun and cancel all 18 incoming damage');
+
+  // `clonecrab` at 20 HP: plays single-hit `move_heavy` (17 dmg -> 3 HP < 6, NO SPLIT!) instead of multi-hit `hand_kata` (splits twice!)
+  ab.enemies[0] = { i: 0, id: 'clonecrab', hp: 20, maxHp: 48, block: 0, alive: true, st: {}, key: 'clone', move: { dmg: 7, times: 1 }, def: { splits: 3 } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 238, id: 'hand_kata' }, { uid: 239, id: 'move_heavy' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'move_heavy', 'drops clonecrab below 6 HP with single hit to prevent .clone() split');
+
+  // `loopagent` (`loopn: 4`, `took: 8`, attacking 3x4=12): pushes `took >= 15` with `println` (10 dmg -> resets loopn to 1!) over `borrowck`
+  ab.enemies[0] = { i: 0, id: 'loopagent', hp: 50, maxHp: 60, block: 0, alive: true, took: 8, st: { loopn: 4 }, key: 'sorry', move: { dmg: 3, times: 4 }, def: {} };
+  ab.energy = 1;
+  ab.hand = [{ uid: 240, id: 'borrowck' }, { uid: 241, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'println', 'pushes loopagent past 15 dmg to trigger ^C reset and cut incoming hits');
+
+  // `cite` lethal at 2 HP under `rule_atk`: killing the last `cite` triggers `uncite()` BEFORE `rules()` -> 0 rule dmg, allowed to win!
+  ab.enemies[0] = { i: 0, id: 'cite', hp: 8, maxHp: 50, block: 0, alive: true, st: {}, key: 'cite', move: { dmg: 8, times: 1 }, def: {} };
+  ab.player.hp = 2; ab.player.block = 0; ab.player.st = { rule_atk: 1 };
+  ab.energy = 1;
+  ab.hand = [{ uid: 242, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'println', 'kills last cite at 2 HP under rule_atk because death uncite() runs before rules()');
+  ab.player.st = {}; ab.player.hp = 50;
+
+  // `clonecrab` at 48 HP with ONLY `hand_kata` in hand: STILL attacks (clamped delayScore >= 1, never stalls!)
+  ab.enemies[0] = { i: 0, id: 'clonecrab', hp: 48, maxHp: 48, block: 0, alive: true, st: {}, key: 'clone', move: { dmg: 7, times: 1 }, def: { splits: 3 } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 243, id: 'hand_kata' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'hand_kata', 'still plays hand_kata vs clonecrab when it is the only attack (delayScore never stalls)');
+
+  // `fork_alt+` (12 dmg) lets `println` (10 dmg) clear 1-HP `trial` taunt FIRST so `fork_alt+` cracks `indie`'s 40 shell!
+  ab.enemies[0] = { i: 0, id: 'indie', hp: 160, maxHp: 160, block: 0, alive: true, st: { shell: 40 }, key: 'live', move: { dmg: 6, times: 3 }, def: {} };
+  ab.enemies[1] = { i: 1, id: 'trial', hp: 1, maxHp: 1, block: 0, alive: true, st: {}, key: 'pop', move: { dmg: 2, times: 1 }, def: { minion: true, taunt: true } };
+  ab.energy = 2;
+  ab.hand = [{ uid: 244, id: 'fork_alt', up: true }, { uid: 245, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'println', 'peels 1-HP trial taunt with println so fork_alt+ is saved to crack indie 40 shell');
+  ab.enemies[1].alive = false;
+
+  // 5x. Ends turn cleanly when out of energy
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
   ab.energy = 0;
   ab.player.hp = 40;
-  ab.hand = [{ uid: 229, id: 'println' }];
+  ab.hand = [{ uid: 249, id: 'println' }];
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 34, 'ends turn when no playable cards remain');
 
-  console.log('  [PASS] all 116 smart Auto Battle AI assertions passed!');
+  console.log('  [PASS] all 125 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

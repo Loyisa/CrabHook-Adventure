@@ -218,6 +218,34 @@ function attachCrabHookBridge(H, S) {
   const countHandShipJunk = b =>
     (b.hand || []).filter(c => CARDS?.[c.id]?.type === 'junk' && c.id !== 'nullptr').length;
 
+  const hasDeckCard = (b, pred) => {
+    for (const pile of ['hand', 'draw_', 'discard']) {
+      const arr = b[pile];
+      if (!arr) continue;
+      for (const c of arr) {
+        const d = CARDS?.[c.id];
+        if (d && pred(c, d)) return true;
+      }
+    }
+    return false;
+  };
+
+  const hasAnyRiirSource = b =>
+    (b.player?.st?.consensus || 0) > 0 ||
+    hasDeckCard(b, (_c, d) => d.n?.riir != null || d.id === 'consensus');
+
+  const hasAnySelfDmgSource = b =>
+    (b.player?.st?.nightly || 0) > 0 ||
+    hasDeckCard(
+      b,
+      (c, d) =>
+        d.kw?.includes('unsafe') ||
+        d.id === 'unwrap' ||
+        d.id === 'nightly' ||
+        c.bugs?.includes('blood') ||
+        c.bugs?.includes('token')
+    );
+
   const isSureOrAoe = def =>
     !!(
       def.kw?.includes('sure') ||
@@ -305,7 +333,17 @@ function attachCrabHookBridge(H, S) {
     if (def.id === 'x_same') {
       return alive.reduce((best, e) => ((e.block || 0) > (best.block || 0) ? e : best), alive[0]).i;
     }
-    if (def.id === 'rfc' || def.id === 'clippy') {
+    if (def.id === 'rfc') {
+      // Lowering enemy pride saves `down * times` damage — prefer multi-hit attackers!
+      const rfcVal = e => {
+        const th = getEnemyThreat(b, e);
+        const mv = e.move;
+        const hits = mv?.dmg != null ? (typeof mv.times === 'function' ? mv.times(b, e) : (mv.times || 1)) : 0;
+        return hits * 100 + th;
+      };
+      return alive.reduce((best, e) => (rfcVal(e) > rfcVal(best) ? e : best), alive[0]).i;
+    }
+    if (def.id === 'clippy') {
       return alive.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), alive[0]).i;
     }
 
@@ -529,7 +567,12 @@ function attachCrabHookBridge(H, S) {
 
     const hasPlayableAttack = b.hand.some(c => {
       const d = CARDS[c.id];
-      return d && d.type === 'attack' && d.id !== 'gc' && d.id !== 'bench' && d.id !== 'x_ship' && !c.neg && b.canPlay(c);
+      if (!d || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
+      if (d.id === 'gc' && junkCount <= 0) return false;
+      if (d.id === 'x_ship' && handJunkCount <= 0) return false;
+      if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
+      if (d.cost === 'X' && (b.cost(c) !== 'X' || b.energy <= 0)) return false;
+      return true;
     });
     const hasPlayableUnsafe =
       !H.cfg.noJunk &&
@@ -612,7 +655,7 @@ function attachCrabHookBridge(H, S) {
       if (def.id === 'gc' && junkCount <= 0) continue; // GC does literally 0 damage with 0 junk across all piles
       if (def.id === 'x_ship' && handJunkCount <= 0) continue; // x_ship deals 0 damage with 0 junk in hand
       if (def.id === 'x_short' && (b.hand.length > 3 || b.player?.st?.focus)) continue; // x_short requires hand.length - 1 < 3
-      if (def.id === 'x_reset' && (b.hand.length <= 1 || b.hand.some(c => c.id === 'd_todo' || c.id === 'd_catch' || c.id === 'nullptr'))) continue;
+      if (def.id === 'x_reset' && (b.hand.length <= 2 || b.hand.some(c => c.id === 'd_todo' || c.id === 'd_catch' || c.id === 'nullptr'))) continue;
       if (def.id === 'x_heal' && playerHp >= playerMaxHp) continue; // Don't burn 1-use exhaust heal at full HP!
 
       const stats = getCardStats(b, card, def);
@@ -629,6 +672,10 @@ function attachCrabHookBridge(H, S) {
       if (def.cost === 'X' && (rawCost !== 'X' || b.energy <= 0)) continue;
       if (def.id === 'static_life' && b.player?.st?.static_life) continue;
       if (def.id === 'x_runs' && b.player?.st?.runs) continue;
+      if (def.id === 'martyr' && !hasAnyRiirSource(b)) continue; // Zero RIIR/consensus in deck -> martyr does nothing!
+      if (def.id === 'own_system' && !hasDeckCard(b, (_c, d) => d.kw?.includes('move'))) continue;
+      if (def.id === 'arcmutex' && !hasDeckCard(b, (_c, d) => d.kw?.includes('borrow'))) continue;
+      if (def.id === 'pain' && (H.cfg.godMode || !hasAnySelfDmgSource(b))) continue;
       const costNum = rawCost === 'X' ? b.energy : (Number(rawCost) || 0);
 
       // Total immediate self-HP loss BEFORE/DURING card execution (conflict + unsafe + unwrap + Hard Mode bugs)
@@ -763,11 +810,17 @@ function attachCrabHookBridge(H, S) {
       // Compute exact end-of-turn HP survival including thorns eating Block before enemy attacks land!
       const reactRaw = reactTriggerNext && !killsAll ? 2 : 0;
       const flatBlockableRecoil = recoilRaw + deathBlastRaw + reactRaw;
-      const cardBlockNow = hasJsonBug
-        ? 0
-        : (stats.block || 0) +
-          (def.id === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0) +
-          (def.id === 'x_same' ? (targetObj?.block || 0) : 0);
+      const passiveCardBlock =
+        (def.kw?.includes('move') ? (b.player?.st?.own_system || 0) : 0) +
+        (b.has?.('lambda') && costNum >= 2 ? 4 : 0) +
+        (b.has?.('dongle') && b.playedThisTurn === 2 ? 5 : 0);
+      const cardBlockNow =
+        passiveCardBlock +
+        (hasJsonBug
+          ? 0
+          : (stats.block || 0) +
+            (def.id === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0) +
+            (def.id === 'x_same' ? (targetObj?.block || 0) : 0));
       const cardHealNow = hasJsonBug ? 0 : (stats.heal || 0);
       const totalBlockPool = playerBlock + cardBlockNow;
       const blockAfterRecoil = Math.max(0, totalBlockPool - flatBlockableRecoil);
@@ -808,14 +861,18 @@ function attachCrabHookBridge(H, S) {
         ? 0
         : endTurnSelfDmg + Math.max(0, remIncoming - (projectedBlockAtEnd + fwEndBlock));
       const projectedHpAfterTurn = hpAfterCard - projectedEndDmg;
+      const baselineFw = b.has?.('firewall') && playerBlock === 0 ? 6 : 0;
+      const baselineProjectedHp = playerHp - endTurnSelfDmg - Math.max(0, incomingDmg - (playerBlock + baselineFw));
 
       // Strict anti-suicide checks (when !godMode):
       // 1) Never die during card execution (e.g. `c` core-dumped blast fires BEFORE `checkWin()`, `thorns` fires on hit!)
       if (!H.cfg.godMode && (flatBlockableRecoil > 0 || selfHpCost > 0) && hpAfterCard <= 0) continue;
-      // 2) Never let self-damage OR thorns/redis/react recoil drop projected post-turn HP into lethal/critical range (<= 4)!
+      // 2) Never let self-damage OR thorns/redis/react recoil leave projected post-turn HP in lethal/critical range (<= 4),
+      //    EXCEPT when this card genuinely saves you from death (`projectedHpAfterTurn > 0 && projectedHpAfterTurn > baselineProjectedHp`)!
       if (!H.cfg.godMode && !killsAll && (flatBlockableRecoil > 0 || selfHpCost > 0)) {
-        if (projectedHpAfterTurn <= 4) continue;
-        if (selfHpCost > 0 && playerHp <= selfHpCost + hpReserve) continue;
+        const savesLife = projectedHpAfterTurn > 0 && projectedHpAfterTurn > baselineProjectedHp;
+        if (projectedHpAfterTurn <= 4 && !savesLife) continue;
+        if (selfHpCost > 0 && !(savesLife && baselineProjectedHp <= 0) && playerHp <= selfHpCost + hpReserve) continue;
       }
 
       let score = 0;
@@ -837,7 +894,9 @@ function attachCrabHookBridge(H, S) {
         if (immediateEn > costNum) score += 650 + immediateEn * 35;
         if (def.id === 'later') score += costNum === 0 ? 150 : 95;
 
-        const rawDraw = def.id === 'matching' && b.anyAttack?.() ? 0 : (stats.draw || 0);
+        const rawDraw =
+          (def.id === 'matching' && b.anyAttack?.() ? 0 : (stats.draw || 0)) +
+          (def.kw?.includes('borrow') ? (b.player?.st?.arcmutex || 0) : 0);
         const effectiveDraw = Math.min(rawDraw, freeHandSlots);
         if (effectiveDraw && costNum === 0) score += 620 + effectiveDraw * 25;
         else if (effectiveDraw) score += effectiveDraw * 22;
@@ -849,9 +908,12 @@ function attachCrabHookBridge(H, S) {
         const macroActive = !!b.player?.st?.macro;
         if (def.id === 'deprecated' && hasPlayableAttack && !macroActive && !hasKeyboardMultiHit) score += 660;
         if (def.id === 'x_mock') score += (hasPlayableAttack || needBlock > 0) ? 655 : 120;
-        if (def.id === 'martyr' && hasPlayableRiir) score += 645;
-        if (def.id === 'own_system' && hasPlayableMove) score += 635;
-        if (def.id === 'arcmutex' && hasPlayableBorrow) score += 635;
+        if (def.id === 'martyr') {
+          if (hasPlayableRiir) score += 850; // Always play BEFORE `online` / `flyer` / `riir` / `issues` / `sermon` even vs e404!
+          else if ((b.player?.st?.consensus || 0) > 0) score += 110; // Buffs every turn's consensus AoE RIIR
+        }
+        if (def.id === 'own_system' && hasPlayableMove) score += 740;
+        if (def.id === 'arcmutex' && hasPlayableBorrow) score += 740;
         if (def.id === 'macro') score += hasPlayableAttack ? 625 : 35;
         if (def.id === 'x_paste') score += 590;
         if (def.id === 'x_jit' && hasPlayableAttack) score += 580;
@@ -874,10 +936,15 @@ function attachCrabHookBridge(H, S) {
 
         // Defense (prioritized when enemy incoming damage exceeds current block; `json` bug delays block to next turn)
         const baseBlock =
+          passiveCardBlock +
           (stats.block || 0) +
           (def.id === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0) +
           (def.id === 'x_same' ? (targetObj?.block || 0) : 0);
-        const blockGain = hasJsonBug ? 0 : baseBlock;
+        const blockGain = hasJsonBug ? passiveCardBlock : baseBlock;
+        // Copy a large enemy shield with `x_same` BEFORE attacks break it!
+        if (def.id === 'x_same' && needBlock > 0 && (targetObj?.block || 0) >= 8) {
+          score += 120;
+        }
         if (def.id === 'd_quit') {
           const maxThreat = Math.max(...alive.map(e => getEnemyThreat(b, e)));
           score += !H.cfg.godMode && maxThreat > 0 ? 150 + maxThreat * 5 : 15;
@@ -981,7 +1048,8 @@ function attachCrabHookBridge(H, S) {
         }
         if (stats.riir) {
           const hits = def.target === 'all' ? alive.length : (stats.times || 1);
-          score += stats.riir * hits * 4;
+          const perHitRiir = stats.riir + (b.player?.st?.martyr || 0);
+          score += perHitRiir * hits * 4;
           if (hasThornsFoe && !H.cfg.godMode && def.type !== 'attack') score += 110; // RIIR skills bypass thorns completely!
         }
         // Penalize eating thorns when attacking into thorns enemies without killing them (scales down weak chip hits!)

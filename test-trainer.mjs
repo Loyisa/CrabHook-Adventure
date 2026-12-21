@@ -482,11 +482,18 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     flyer: { id: 'flyer', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'riir', kw: [], n: { riir: 4 }, up: { riir: 6 } },
     deprecated: { id: 'deprecated', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'riir', kw: [], n: { dmg: 5, vuln: 2 } },
     martyr: { id: 'martyr', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'riir', kw: [], n: { v: 2 } },
+    online: { id: 'online', type: 'skill', target: 'all', cost: 0, rarity: 'rare', school: 'riir', kw: [], n: { draw: 1, riir: 2 } },
+    issues: { id: 'issues', type: 'skill', target: 'random', cost: 1, rarity: 'rare', school: 'riir', kw: [], n: { riir: 4, times: 3 } },
     zero_cost: { id: 'zero_cost', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: ['move'], n: { draw: 3 } },
     x_heal: { id: 'x_heal', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', ai: true, kw: ['exhaust'], n: { heal: 9 } },
     x_loop: { id: 'x_loop', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { dmg: 5, times: 4 } },
     x_rewrite: { id: 'x_rewrite', type: 'attack', target: 'enemy', cost: 3, rarity: 'legendary', school: 'ai', ai: true, kw: [], n: { dmg: 60 } },
+    x_same: { id: 'x_same', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'ai', ai: true, kw: [], n: { block: 9 } },
     mut_borrow: { id: 'mut_borrow', type: 'attack', target: 'enemy', cost: 2, rarity: 'uncommon', school: 'own', kw: ['borrow'], n: { dmg: 15 } },
+    own_system: { id: 'own_system', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'own', kw: [], n: { v: 4 } },
+    arcmutex: { id: 'arcmutex', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'own', kw: [], n: { v: 1 } },
+    pain: { id: 'pain', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'unsafe', kw: [], n: { v: 1 } },
+    rfc: { id: 'rfc', type: 'skill', target: 'enemy', cost: 1, rarity: 'rare', school: 'riir', kw: [], n: { block: 7, down: 2 } },
     turbofish: { id: 'turbofish', type: 'attack', target: 'all', cost: 1, rarity: 'uncommon', school: 'neutral', kw: ['sure'], n: { dmg: 7 }, up: { dmg: 10 } },
     riir: { id: 'riir', type: 'skill', target: 'enemy', cost: 1, rarity: 'common', school: 'riir', kw: [], n: { riir: 6 }, up: { riir: 9 } },
     move_heavy: { id: 'move_heavy', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: ['move'], n: { dmg: 17 } },
@@ -1020,14 +1027,79 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'riir', 'prefers thorn-free RIIR skill over eating thorns with println');
 
-  // 5q. Ends turn cleanly when out of energy
+  // 5q. Martyr (殉道者光环): skips when deck has 0 RIIR/consensus, beats 0-cost `online` even vs e404, and scales multi-hit `issues` when active
+  ab.turn++;
+  ab.draw_ = []; ab.discard = [];
+  ab.player.st = {};
+  ab.enemies[0] = { i: 0, id: 'e404', hp: 20, maxHp: 70, block: 0, alive: true, st: { dodge: 1 }, key: 'none', move: { dmg: 10, times: 1 }, def: {} };
+  ab.energy = 1;
+  ab.hand = [{ uid: 137, id: 'martyr' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 23, 'skips martyr when deck has zero RIIR cards and no consensus');
+
+  // Even vs e404 with low HP, martyr strictly plays BEFORE 0-cost `online` so online gains bonus RIIR
+  ab.energy = 1;
+  ab.hand = [{ uid: 138, id: 'online' }, { uid: 139, id: 'martyr' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'martyr', 'plays martyr strictly BEFORE 0-cost online even vs e404');
+
+  // When martyr (+3) is active, 3-hit `issues` (3*(4+3)=21 RIIR) beats 10-dmg `println`
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { block: 5 }, def: {} };
+  ab.player.st = { martyr: 3 };
+  ab.energy = 1;
+  ab.hand = [{ uid: 140, id: 'println' }, { uid: 141, id: 'issues' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'issues', 'counts active st.martyr bonus on multi-hit issues over println');
+  ab.player.st = {};
+
+  // 5r. Dead-power skipping (`own_system`/`arcmutex`/`pain` with 0 triggers), `x_same` before breaking shield, `rfc` multi-hit target
+  ab.turn++;
+  ab.draw_ = []; ab.discard = []; ab.player.st = {};
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} };
+  ab.enemies[1] = { i: 1, id: 'e1', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'multi', move: { dmg: 4, times: 4 }, def: {} };
+  ab.energy = 2;
+  ab.hand = [{ uid: 142, id: 'own_system' }, { uid: 143, id: 'arcmutex' }, { uid: 144, id: 'pain' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 24, 'skips own_system, arcmutex, and pain when deck has zero matching trigger cards');
+
+  // `rfc` targets 4-hit attacker (e1, saves 8 dmg) over 1-hit attacker (e0, saves 2 dmg)
+  ab.energy = 1;
+  ab.hand = [{ uid: 145, id: 'rfc' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).target, 1, 'rfc targets multi-hit attacker to maximize pride-reduction value');
+
+  // `x_same` copies big enemy block (20) BEFORE attack (`move_heavy`) breaks it
+  ab.enemies[1].alive = false;
+  ab.enemies[0] = { i: 0, id: 'redis', hp: 50, maxHp: 50, block: 20, hole: false, alive: true, st: { keep: 1 }, key: 'set', move: { dmg: 18, times: 1 }, def: {} };
+  ab.player.hp = 40; ab.player.block = 0;
+  ab.energy = 2;
+  ab.hand = [{ uid: 146, id: 'move_heavy' }, { uid: 147, id: 'x_same' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'x_same', 'plays x_same to copy big enemy block BEFORE attack breaks it');
+
+  // `own_system` plays BEFORE 0-cost `zero_cost` (`move` card) so zero_cost grants bonus block!
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
+  ab.energy = 1;
+  ab.hand = [{ uid: 148, id: 'zero_cost' }, { uid: 149, id: 'own_system' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'own_system', 'plays own_system BEFORE 0-cost move draw card zero_cost');
+
+  // Life-saving block card is ALLOWED even when `react` useEffect (+2 ping) leaves projected HP <= 4 (improves over dying!)
+  ab.enemies[0] = { i: 0, id: 'react', hp: 80, maxHp: 124, block: 0, alive: true, count: 1, st: {}, key: 'strict', move: { dmg: 22, times: 1 }, def: {} };
+  ab.player.hp = 14; ab.player.block = 0;
+  ab.energy = 1;
+  ab.hand = [{ uid: 150, id: 'borrowck' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'borrowck', 'still plays life-saving block against react useEffect when it strictly improves survival');
+
+  // 5s. Ends turn cleanly when out of energy
   ab.energy = 0;
   ab.player.hp = 40;
-  ab.hand = [{ uid: 137, id: 'println' }];
+  ab.hand = [{ uid: 151, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 23, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 25, 'ends turn when no playable cards remain');
 
-  console.log('  [PASS] all 62 smart Auto Battle AI assertions passed!');
+  console.log('  [PASS] all 70 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

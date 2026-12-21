@@ -111,35 +111,84 @@ export function createAutoBattle(H, S, env = {}) {
     }
 
     // 4b. Chapter 2 Tab completion (`copilot` replay / `deepseek` generate):
-    // Respects `hand_*` craft stacks & craft payoffs so Tab never wipes craft before `hand_kata`/`hand_refactor`/`hand_masterpiece`!
+    // Respects `hand_*` craft stacks & craft payoffs, evaluates true card replay value (not just rarity),
+    // waits when a stronger tabbable card is still playable in hand, and preserves persistent `tabsure` over weak filler!
+    const evalTabCardValue = c => {
+      if (!c || c.neg) return 0;
+      const d = CARDS[c.id];
+      if (!d || (d.type !== 'attack' && d.type !== 'skill')) return 0;
+      if (d.cost === 'X' || d.rarity === 'special' || d.tabless) return 0;
+      if (d.id === 'transmute' || d.id === 'x_reset') return 0;
+      if (d.rarity === 'short' && d.id !== 's_plug' && !ctx.hasUltraFoe) return 0;
+      if (d.id === 's_report' && !(ctx.ultraFoe?.st?.hype > 0)) return 0;
+      if (d.id === 'x_heal' && ctx.playerHp >= ctx.playerMaxHp) return 0;
+      if (d.id === 'gc' && ctx.junkCount <= 0) return 0;
+      if (d.id === 'x_ship' && ctx.handJunkCount <= 0) return 0;
+      if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return 0;
+      if (d.id === 'fork_upstream' && ctx.discardUpstreamEligible <= 0) return 0;
+      if (!H.cfg.godMode && (d.kw?.includes('unsafe') || d.id === 'nightly') && ctx.playerHp <= 20) return 0;
+
+      if (d.rarity === 'short') {
+        if (d.id === 's_plug') return ctx.ultraFoe?.key === 'raise' ? 100 : (ctx.needBlock > 0 ? 22 : 10);
+        if (d.id === 's_report') return 65 + (ctx.ultraFoe?.st?.hype || 0) * 10;
+        return 90;
+      }
+
+      const st = helpers.getCardStats(b, c, d);
+      const dmgVal =
+        !ctx.soloUltra && st.dmg != null
+          ? st.dmg * (st.times || 1) * (d.target === 'all' ? Math.max(1, alive.length) : 1) * 2.2
+          : 0;
+      const blkVal = (st.block || 0) * (ctx.needBlock > 0 ? 2.8 : 1.1);
+      const drawVal = (st.draw || 0) * 22;
+      const enVal = (st.en || 0) * 30;
+      const craftVal = (st.craft || 0) * (b.gen || b.player?.st?.artisan ? 18 : 8);
+      const riirVal = (st.riir || 0) * (st.times || 1) * 5;
+      const confuseVal = (st.confuse || 0) * (ctx.incomingDmg > 0 ? 28 : 12);
+      const specialVal =
+        (d.id === 'macro' || d.id === 'fork_fork' || d.id === 'clone' || d.id === 'fork_upstream' || d.id === 'hand_masterpiece' ? 75 : 0) +
+        (d.id === 'inj_roleplay' && ctx.incomingDmg > 0 ? 65 : 0) +
+        (d.id === 'fork_alt' && alive.some(e => (e.st?.shell || 0) > 0 || (e.block || 0) >= 10) ? 70 : 0);
+      const rarityVal =
+        d.rarity === 'legendary' ? 25 :
+        d.rarity === 'epic' ? 18 :
+        d.rarity === 'rare' ? 10 :
+        d.rarity === 'uncommon' ? 5 : 0;
+      return dmgVal + blkVal + drawVal + enVal + craftVal + riirVal + confuseVal + specialVal + rarityVal;
+    };
+
     const tryAutoTab = beforeEnd => {
       if (!b.ch2 || typeof b.canTab !== 'function' || !b.canTab()) return false;
       const craft = ctx.craft;
       if (craft > 0 && ctx.hasPlayableCraftPayoff) return false;
       if (!b.player?.st?.artisan && (craft >= 4 || (craft >= 2 && ctx.hasHandDeck))) return false;
+      const hasTabsure = !!(b.player?.st?.tabsure && !b.player?.st?.yolo);
       const safeTab = !!(b.player?.st?.tabsure || b.player?.st?.yolo || (b.has?.('duck') && !b.flags?.tabbed));
+
+      let bestHandTabVal = 0;
+      if (!beforeEnd) {
+        for (const hc of b.hand) {
+          if (!b.canPlay(hc)) continue;
+          const v = evalTabCardValue(hc);
+          if (v > bestHandTabVal) bestHandTabVal = v;
+        }
+      }
 
       if (b.gen && typeof b.generate === 'function') {
         if (!b.recent?.length || b.hand.length >= 9) return false;
         if (!beforeEnd && !safeTab) return false;
         let pickIdx = -1;
-        let pickScore = -1;
+        let pickVal = 0;
         for (let i = 0; i < b.recent.length; i++) {
-          const rc = b.recent[i];
-          const rd = CARDS[rc?.id];
-          if (!rd || rd.type === 'junk' || rd.cost === 'X' || rc.neg) continue;
-          if (!H.cfg.godMode && (rd.kw?.includes('unsafe') || rd.id === 'nightly') && ctx.playerHp <= 20) continue;
-          if (rd.rarity === 'short' && rd.id !== 's_plug' && !ctx.hasUltraFoe) continue;
-          if (rd.id === 's_report' && !(ctx.ultraFoe?.st?.hype > 0)) continue;
-          const sc =
-            rd.rarity === 'short' ? 60 :
-            rd.rarity === 'special' ? 55 :
-            rd.rarity === 'legendary' ? 50 :
-            rd.rarity === 'epic' ? 40 :
-            rd.rarity === 'rare' ? 30 : 15;
-          if (sc > pickScore) { pickScore = sc; pickIdx = i; }
+          const v = evalTabCardValue(b.recent[i]);
+          if (v > pickVal) { pickVal = v; pickIdx = i; }
         }
-        if (pickIdx >= 0 && b.generate(pickIdx)) {
+        if (pickIdx < 0) return false;
+        // Wait if a much stronger tabbable card is still playable in hand so it enters `b.recent` first!
+        if (!beforeEnd && (pickVal < 36 || bestHandTabVal > pickVal + 12)) return false;
+        // Preserve persistent `tabsure` across turns instead of spending it on weak filler (`< 30`)!
+        if (beforeEnd && hasTabsure && pickVal < 30) return false;
+        if (b.generate(pickIdx)) {
           autoPlaysThisTurn++;
           bv.pump();
           return true;
@@ -152,14 +201,12 @@ export function createAutoBattle(H, S, env = {}) {
       // Play `tab_prompt` / `tab_accept` / `tab_agent` FIRST (they are `tabless` and buff the upcoming Tab without overwriting `b.last`!)
       if (!beforeEnd && ctx.hasPlayableTabBuff) return false;
       const ld = CARDS[b.last.id];
-      if (!ld || ld.type === 'junk' || ld.cost === 'X' || ld.id === 'transmute' || ld.id === 'x_reset') return false;
+      const lastVal = evalTabCardValue(b.last);
+      if (!ld || lastVal <= 0) return false;
       // `b.tab()` picks a RANDOM secondary card when `ld.pick` is true -> skip if hand contains junk or negated cards!
       if (ld.pick && b.hand.some(c => c.neg || isJunkCard(CARDS, c.id))) return false;
-      if (ld.rarity === 'short' && ld.id !== 's_plug' && !ctx.hasUltraFoe) return false;
-      if (ld.id === 's_report' && !(ctx.ultraFoe?.st?.hype > 0)) return false;
-      if (ld.id === 'x_heal' && ctx.playerHp >= ctx.playerMaxHp) return false;
+      const lStats = helpers.getCardStats(b, b.last, ld);
       if (!H.cfg.godMode) {
-        const lStats = helpers.getCardStats(b, b.last, ld);
         const tabSelfHp =
           (ld.kw?.includes('unsafe') ? (lStats.hp || 0) : 0) +
           (ctx.hasRuleAtk && ld.type === 'attack' ? 2 : 0) +
@@ -169,8 +216,16 @@ export function createAutoBattle(H, S, env = {}) {
         if (ctx.hasThornsFoe && ld.type === 'attack' && ctx.playerHp + ctx.curBlock <= 12) return false;
         if (ctx.bsodNearCap && ctx.curBlock < 36) return false;
       }
-      const highVal = ld.rarity === 'short' || ld.rarity === 'legendary' || ld.rarity === 'epic' || ld.rarity === 'rare' || ld.type === 'power';
-      if (!beforeEnd && !(safeTab && highVal)) return false;
+      // Mid-turn: fire only when safe, `b.last` is genuinely high-value (>=36, including strong uncommons like `move_heavy`!),
+      // and no significantly stronger tabbable card is still waiting in hand (don't waste `tabsure` on a weak old `b.last`!).
+      if (!beforeEnd) {
+        if (!safeTab || lastVal < 36) return false;
+        if (hasTabsure && bestHandTabVal > lastVal + 12) return false;
+      } else if (hasTabsure && lastVal < 30) {
+        // End-of-turn: preserve persistent `tabsure` for next turn instead of burning it on weak filler (unless block saves life)!
+        const lifeSavingBlock = !H.cfg.godMode && ctx.needBlock > 0 && (lStats.block || 0) > 0 && ctx.playerHp <= ctx.needBlock + 6;
+        if (!lifeSavingBlock) return false;
+      }
       if (b.tab()) {
         autoPlaysThisTurn++;
         bv.pump();

@@ -609,6 +609,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     hand_masterpiece: { id: 'hand_masterpiece', type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'hand', kw: [], n: { dmg: 16 } },
     hand_kata: { id: 'hand_kata', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'hand', kw: [], n: { dmg: 5, times: 2 }, dyn: (b, t) => ({ times: t.times + +((b.player?.st?.craft || 0) >= 3) }) },
     tab_prompt: { id: 'tab_prompt', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'tab', tabless: true, kw: [], n: { block: 7 } },
+    tab_vibe: { id: 'tab_vibe', type: 'attack', target: 'enemy', cost: 1, rarity: 'epic', school: 'tab', kw: ['exhaust'], n: { dmg: 20, bugs: 2 } },
     s_open: { id: 's_open', type: 'skill', target: 'self', cost: 1, rarity: 'short', school: 'short', kw: [], n: { pct: 12 } },
     s_prompt: { id: 's_prompt', type: 'skill', target: 'self', cost: 'X', rarity: 'short', school: 'short', kw: [], n: { pct: 6 } },
     s_report: { id: 's_report', type: 'skill', target: 'self', cost: 1, rarity: 'short', school: 'short', kw: [], n: { pct: 4 } },
@@ -1400,15 +1401,48 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 32, 'skips 1-cost inj_roleplay when no enemy intends to attack');
 
-  // 5v. Ends turn cleanly when out of energy
+  // 5v. `tabsure` (提示词工程) smart priority:
+  ab.turn++;
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 100, maxHp: 100, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
+  ab.player.hp = 50; ab.player.block = 0; ab.ch2 = true; ab.gen = false; ab.tabbed = []; ab.generated = [];
+
+  // 1) Waits for stronger `tab_vibe` in hand instead of burning `tabsure` early on old `move_heavy`!
+  ab.player.st = { tabsure: 1 }; ab.tabs = 1; ab.last = { uid: 222, id: 'move_heavy' }; ab.energy = 1;
+  ab.hand = [{ uid: 223, id: 'tab_vibe' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'tab_vibe', 'plays stronger tab_vibe FIRST before consuming tabsure');
+  assert.equal(ab.tabbed.length, 0, 'did not waste tabsure on weaker old b.last while tab_vibe was in hand');
+
+  // 2) Fires `tabsure` immediately on strong uncommon `move_heavy` BEFORE weaker `println` overwrites `b.last`!
+  ab.player.st = { tabsure: 1 }; ab.tabs = 1; ab.last = { uid: 224, id: 'move_heavy' }; ab.energy = 1;
+  ab.hand = [{ uid: 225, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.deepEqual(ab.tabbed, ['move_heavy'], 'fires tabsure immediately on strong uncommon move_heavy before println overwrites b.last');
+
+  // 3) Preserves persistent `tabsure` across turns instead of burning it on weak `println` at end of turn!
+  ab.tabbed = [];
+  ab.player.st = { tabsure: 1 }; ab.tabs = 1; ab.last = { uid: 226, id: 'println' }; ab.energy = 0; ab.hand = [];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.tabbed.length, 0, 'preserves persistent tabsure instead of wasting it on weak println at end of turn');
+  assert.equal(abv.ended, 33, 'ends turn cleanly carrying tabsure to next turn');
+
+  // 4) DeepSeek (`b.gen`) with `tabsure` waits for `tab_vibe` in hand instead of immediately generating weak `println` from `b.recent`!
+  ab.gen = true; ab.player.st = { tabsure: 1 }; ab.tabs = 1; ab.recent = [{ uid: 227, id: 'println' }]; ab.energy = 1;
+  ab.hand = [{ uid: 228, id: 'tab_vibe' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'tab_vibe', 'DeepSeek waits to play tab_vibe before spending tabsure on weak recent println');
+  assert.equal(ab.generated.length, 0, 'did not prematurely generate println');
+  ab.ch2 = false; ab.gen = false; ab.tabs = 0; ab.player.st = {};
+
+  // 5w. Ends turn cleanly when out of energy
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
   ab.energy = 0;
   ab.player.hp = 40;
   ab.hand = [{ uid: 229, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 33, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 34, 'ends turn when no playable cards remain');
 
-  console.log('  [PASS] all 109 smart Auto Battle AI assertions passed!');
+  console.log('  [PASS] all 116 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

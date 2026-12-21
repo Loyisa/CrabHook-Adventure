@@ -13,21 +13,21 @@ Dear ImGui Default Dark trainer for **Fishing Crab Adventure** ([https://cubk.cn
 ## Features
 
 - **Combat**
-  - `God Mode`, `No Popups`, `No Junk Cards`, `Clear Popups & Debuffs`
-  - `OneShot`, `Infinite Energy (0-Cost)`, `Damage Mult` (`1x` – `20x`)
-  - `Auto Battle` (smart turn-by-turn AI: prioritizes lethal, threat-aware defense, power/buff sequencing, popup closing, `clone`/`transmute` picking, C++ `nullptr`/buffer-overflow BSOD, Omega `d_catch`/`d_todo`, Vim `quit3`)
-  - `Instant Win` (handles normal enemies, C++ `cheater` BSOD kill, and Omega phase 2 cleanly), `+999 Block`, `Draw +3`, `+3 Energy`
+  - `God Mode`, `No Popups`, `No Junk Cards` (also blocks Chapter 2 permanent `debt`), `Clear Popups & Debuffs` (also clears `cite` fake rules & `deadlock` locks)
+  - `OneShot`, `Infinite Energy (0-Cost)`, `Damage Mult` (`1x` – `20x`, also amplifies Ultraman valuation crashes)
+  - `Auto Battle` (smart turn-by-turn AI covering Chapter 1, Hard Mode, and Chapter 2: lethal targeting, threat-aware defense incl. `confuse`/`inject`, power/buff/craft/fork/shorting sequencing, smart Tab completion, popup closing, `clone`/`fork_fork`/`transmute`/`x_paste` picking, C++ `nullptr`/buffer-overflow BSOD, Omega `d_catch`/`d_todo`, Agent `inj_system`, Ultraman shorting & coup bounce, Vim `quit3`)
+  - `Instant Win` (handles normal enemies, C++ `cheater` BSOD kill, Omega phase 2, and Ultraman bankruptcy cleanly), `+999 Block`, `Draw +3`, `+3 Energy`
 - **Deck**
-  - Filterable browser for all **99 cards** (including Hard Mode AI & junk cards; `Add to Hand` / `Add to Deck`, optional `Upgraded (+)`)
+  - Filterable browser for all **154 cards** (Chapter 1, Hard Mode AI, Chapter 2 `hand`/`fork`/`inject`/`tab`/`short`/`k_*`, and junk cards; `Add to Hand` / `Add to Deck`, optional `Upgraded (+)`)
   - `Upgrade All` deck, `Purge Junk`
-  - All **30 relics** selector (`Add Relic` / `Unlock All Relics`)
+  - All **37 relics** selector (`Add Relic` / `Unlock All Relics`)
 - **World**
   - Live `HP` / `MaxHP` / `Gold` editor, `+500G` / `+10KG` / `99.9K` / `Heal`
   - `Freeze Foes (No Aggro)`, `Reveal Map`, `Unlock Gates`, `Reset Shops & Events`
-  - Direct Boss triggers (`React`, `K8s`, `Arch`, `C++`, `Omega`)
+  - Direct Boss triggers — Chapter 1 (`React`, `K8s`, `Arch`, `C++`, `Omega`) & Chapter 2 (`Indie`, `Vibe`, `Agent`, `Ultra`)
 - **Misc**
   - `Game Speed` (`1.00x` – `5.00x`), `No Visual FX`, top-right `Watermark`
-  - `Unlock All Codex`, `Unlock All Achievements`, `Unlock Endless & Hard`
+  - `Unlock All Codex` (Ch1 + Ch2), `Unlock All Achievements` (Ch1 + Ch2), `Unlock Ch2 / Endless / Hard`
   - 2-click confirmed `Reset Run` / `Reset Meta`
 
 ## Build & Test

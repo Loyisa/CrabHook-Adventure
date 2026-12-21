@@ -8,12 +8,15 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     RELICS,
     RELIC_TEXT,
     CODEX_LIST,
+    CODEX_LIST2,
     ACH_MAP,
+    ACH_MAP2,
     GATES,
     STATE,
     META,
     ENGINE,
     KEY_SAVE,
+    KEY_SAVE2,
     KEY_LOOP,
     KEY_HARD,
     KEY_META,
@@ -31,6 +34,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     audioUnlock,
     fightFoe,
     fightFinalBoss,
+    CH2,
   } = S;
 
   const doc = env.doc !== undefined ? env.doc : (typeof document !== 'undefined' ? document : null);
@@ -56,13 +60,18 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
           ? (KEY_LOOP || 'crab-loop')
           : mode === 'hard'
             ? (KEY_HARD || 'crab-hard')
-            : (KEY_SAVE || 'crab-save');
+            : mode === 'ch2'
+              ? (KEY_SAVE2 || 'crab-save-2')
+              : (KEY_SAVE || 'crab-save');
       let saved = null;
       try { saved = JSON.parse(store?.getItem(key) || 'null'); } catch {}
       if (!saved?.run || !saved?.world || !adopt || !openMap) {
         return title ? title(true) : undefined;
       }
       try { audioUnlock?.(); } catch {}
+      if (mode === 'ch2' && CH2?.resume) {
+        return CH2.resume(saved);
+      }
       adopt(saved.run, saved.world);
       if (saved.run.flags?.omega && fightFinalBoss) {
         return fightFinalBoss();
@@ -100,9 +109,9 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
         block: inBattle ? b.player.block : 0,
         depth: r?.loop?.depth ?? 0,
         codexCount: META?.seen?.length ?? 0,
-        codexTotal: CODEX_LIST?.length ?? 0,
+        codexTotal: (CODEX_LIST?.length ?? 0) + (CODEX_LIST2?.length ?? 0),
         achCount: META?.achieved?.length ?? 0,
-        achTotal: ACH_MAP ? Object.keys(ACH_MAP).length : 0,
+        achTotal: (ACH_MAP ? Object.keys(ACH_MAP).length : 0) + (ACH_MAP2 ? Object.keys(ACH_MAP2).length : 0),
       };
     },
 
@@ -137,6 +146,17 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
       const cheater = b.alive().find(e => e.def.cheater);
       if (cheater) {
         b.crash('overflow');
+        bv.pump();
+        return true;
+      }
+      if (b.flags?.val) {
+        b.flags.val.coup = true;
+        b.flags.val.v = 0;
+        if (typeof b.valCheck === 'function') b.valCheck();
+        if (!b.over) {
+          for (const e of b.enemies) { e.hp = 0; e.alive = false; }
+          b.win();
+        }
         bv.pump();
         return true;
       }
@@ -175,8 +195,13 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
       if (!STATE?.bv?.b) return false;
       const b = STATE.bv.b;
       b.popupCount = 0;
-      delete b.player.st.weak;
-      delete b.player.st.vuln;
+      for (const k of ['weak', 'vuln', 'rule_atk', 'rule_skill', 'rule_many', 'rule_save', 'notab']) {
+        delete b.player.st[k];
+      }
+      for (const pile of [b.hand, b.draw_, b.discard, b.exhaust]) {
+        if (!pile) continue;
+        for (const c of pile) delete c.lock;
+      }
       doc?.querySelectorAll('.popup').forEach(el => el.remove());
       refreshBattleUI();
       return true;
@@ -354,6 +379,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
       if (!STATE?.world) return false;
       STATE.world.s.used = {};
       STATE.world.s.talked = {};
+      STATE.world.s.stock = null;
       saveRun?.();
       return true;
     },
@@ -367,6 +393,26 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
       if (bossId === 'unsafe') {
         if (!fightFinalBoss) return false;
         fightFinalBoss();
+        return true;
+      }
+      if (bossId === 'ultraman') {
+        if (!CH2?.resume || !STATE.world) return false;
+        STATE.run.flags = STATE.run.flags || {};
+        STATE.run.flags.ultra = 1;
+        CH2.resume({ run: STATE.run, world: STATE.world.save() });
+        return true;
+      }
+      if (['indie', 'viberust', 'agent'].includes(bossId)) {
+        if (!CH2?.hooks) return false;
+        let foe = STATE.world?.s?.foes?.find(f => f.id === bossId);
+        if (foe) {
+          foe.dead = false;
+          if (!foe.ids) foe.ids = [bossId];
+          foe.ai = 'boss';
+        } else {
+          foe = { id: bossId, ids: [bossId], ai: 'boss', x: STATE.world?.s?.x ?? 20, z: STATE.world?.s?.z ?? 20, dead: false };
+        }
+        CH2.hooks({}).battle({ foe, opening: 'normal' });
         return true;
       }
       if (!fightFoe) return false;
@@ -383,7 +429,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     // --- Meta & Progression ---
     unlockCodex() {
       if (!META || !CODEX_LIST) return 0;
-      for (const id of CODEX_LIST) {
+      for (const id of [...CODEX_LIST, ...(CODEX_LIST2 || [])]) {
         if (!META.seen.includes(id)) META.seen.push(id);
       }
       saveMeta?.();
@@ -393,7 +439,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
 
     unlockAchievements() {
       if (!META || !ACH_MAP) return 0;
-      for (const id of Object.keys(ACH_MAP)) {
+      for (const id of [...Object.keys(ACH_MAP), ...(ACH_MAP2 ? Object.keys(ACH_MAP2) : [])]) {
         if (!META.achieved.includes(id)) META.achieved.push(id);
       }
       saveMeta?.();
@@ -410,6 +456,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     resetRunSave() {
       try {
         store?.removeItem(KEY_SAVE || 'crab-save');
+        store?.removeItem(KEY_SAVE2 || 'crab-save-2');
         store?.removeItem(KEY_LOOP || 'crab-loop');
         store?.removeItem(KEY_HARD || 'crab-hard');
       } catch {}
@@ -423,6 +470,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
         META.wins = 0;
         delete META.loop;
         delete META.hard;
+        delete META.ch2;
       }
       try { store?.removeItem(KEY_META || 'crab-meta'); } catch {}
       saveMeta?.();

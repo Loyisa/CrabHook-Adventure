@@ -110,6 +110,78 @@ export function createAutoBattle(H, S, env = {}) {
       }
     }
 
+    // 4b. Chapter 2 Tab completion (`copilot` replay / `deepseek` generate):
+    // Respects `hand_*` craft stacks & craft payoffs so Tab never wipes craft before `hand_kata`/`hand_refactor`/`hand_masterpiece`!
+    const tryAutoTab = beforeEnd => {
+      if (!b.ch2 || typeof b.canTab !== 'function' || !b.canTab()) return false;
+      const craft = ctx.craft;
+      if (craft > 0 && ctx.hasPlayableCraftPayoff) return false;
+      if (!b.player?.st?.artisan && (craft >= 4 || (craft >= 2 && ctx.hasHandDeck))) return false;
+      const safeTab = !!(b.player?.st?.tabsure || b.player?.st?.yolo || (b.has?.('duck') && !b.flags?.tabbed));
+
+      if (b.gen && typeof b.generate === 'function') {
+        if (!b.recent?.length || b.hand.length >= 9) return false;
+        if (!beforeEnd && !safeTab) return false;
+        let pickIdx = -1;
+        let pickScore = -1;
+        for (let i = 0; i < b.recent.length; i++) {
+          const rc = b.recent[i];
+          const rd = CARDS[rc?.id];
+          if (!rd || rd.type === 'junk' || rd.cost === 'X' || rc.neg) continue;
+          if (!H.cfg.godMode && (rd.kw?.includes('unsafe') || rd.id === 'nightly') && ctx.playerHp <= 20) continue;
+          if (rd.rarity === 'short' && rd.id !== 's_plug' && !ctx.hasUltraFoe) continue;
+          if (rd.id === 's_report' && !(ctx.ultraFoe?.st?.hype > 0)) continue;
+          const sc =
+            rd.rarity === 'short' ? 60 :
+            rd.rarity === 'special' ? 55 :
+            rd.rarity === 'legendary' ? 50 :
+            rd.rarity === 'epic' ? 40 :
+            rd.rarity === 'rare' ? 30 : 15;
+          if (sc > pickScore) { pickScore = sc; pickIdx = i; }
+        }
+        if (pickIdx >= 0 && b.generate(pickIdx)) {
+          autoPlaysThisTurn++;
+          bv.pump();
+          return true;
+        }
+        return false;
+      }
+
+      // Standard Copilot replay (`b.tab()`): replays `b.last` immediately
+      if (!b.last || typeof b.tab !== 'function') return false;
+      // Play `tab_prompt` / `tab_accept` / `tab_agent` FIRST (they are `tabless` and buff the upcoming Tab without overwriting `b.last`!)
+      if (!beforeEnd && ctx.hasPlayableTabBuff) return false;
+      const ld = CARDS[b.last.id];
+      if (!ld || ld.type === 'junk' || ld.cost === 'X' || ld.id === 'transmute' || ld.id === 'x_reset') return false;
+      // `b.tab()` picks a RANDOM secondary card when `ld.pick` is true -> skip if hand contains junk or negated cards!
+      if (ld.pick && b.hand.some(c => c.neg || isJunkCard(CARDS, c.id))) return false;
+      if (ld.rarity === 'short' && ld.id !== 's_plug' && !ctx.hasUltraFoe) return false;
+      if (ld.id === 's_report' && !(ctx.ultraFoe?.st?.hype > 0)) return false;
+      if (ld.id === 'x_heal' && ctx.playerHp >= ctx.playerMaxHp) return false;
+      if (!H.cfg.godMode) {
+        const lStats = helpers.getCardStats(b, b.last, ld);
+        const tabSelfHp =
+          (ld.kw?.includes('unsafe') ? (lStats.hp || 0) : 0) +
+          (ctx.hasRuleAtk && ld.type === 'attack' ? 2 : 0) +
+          (ctx.hasRuleSkill && ld.type === 'skill' ? 2 : 0) +
+          (ctx.hasRuleMany && (b.playedThisTurn || 0) >= 3 ? 3 : 0);
+        if (tabSelfHp > 0 && ctx.playerHp <= tabSelfHp + ctx.hpReserve) return false;
+        if (ctx.hasThornsFoe && ld.type === 'attack' && ctx.playerHp + ctx.curBlock <= 12) return false;
+        if (ctx.bsodNearCap && ctx.curBlock < 36) return false;
+      }
+      const highVal = ld.rarity === 'short' || ld.rarity === 'legendary' || ld.rarity === 'epic' || ld.rarity === 'rare' || ld.type === 'power';
+      if (!beforeEnd && !(safeTab && highVal)) return false;
+      if (b.tab()) {
+        autoPlaysThisTurn++;
+        bv.pump();
+        return true;
+      }
+      return false;
+    };
+
+    const locksOutTab = ctx.craft === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
+    if ((!best || locksOutTab || best.score < 800) && tryAutoTab(!best || locksOutTab)) return true;
+
     if (best) {
       if (b.play(best.card.uid, best.targetIdx, best.pickUid)) {
         autoPlaysThisTurn++;

@@ -78,6 +78,26 @@ export function installHooks(H, S) {
         return origAdd.call(this, id, where, n);
       };
     }
+
+    if (bp.debt) {
+      const origDebt = bp.debt;
+      bp.debt = function (n) {
+        if (H.cfg.noJunk) return;
+        return origDebt.call(this, n);
+      };
+    }
+
+    if (bp.sink) {
+      const origSink = bp.sink;
+      bp.sink = function (pct) {
+        if (H.cfg.oneShot) {
+          if (this.flags?.val) this.flags.val.coup = true;
+          return origSink.call(this, Math.max(pct || 0, 1000));
+        }
+        const mul = Number(H.cfg.dmgMult) || 1;
+        return origSink.call(this, mul > 1 ? Math.floor((pct || 0) * mul) : pct);
+      };
+    }
   }
 
   // --- Visual FX Hooks (3D Engine & BattleView) ---

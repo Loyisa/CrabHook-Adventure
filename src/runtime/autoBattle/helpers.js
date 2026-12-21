@@ -14,17 +14,25 @@ export function createAutoHelpers(H, S) {
   };
 
   const getEnemyThreat = (b, foe) => {
+    if (!foe?.alive) return 0;
+    // Injected enemies (`agent` under `inj_system`) misfire ALL attacks onto themselves -> 0 damage to player!
+    if (foe.st?.inject) return 0;
     const iv = b.intentView?.(foe);
     const hasCooler = !!b.has?.('cooler');
     const adjHit = n => (hasCooler && n > 1 ? n - 1 : n);
-    if (iv && iv.dmg != null) return adjHit(iv.dmg) * (iv.times || 1);
+    const confuse = foe.st?.confuse || 0;
+    if (iv && iv.dmg != null) {
+      const effTimes = Math.max(0, (iv.times || 1) - confuse);
+      return adjHit(iv.dmg) * effTimes;
+    }
     // See through `javascript` (`hidden: true`) & Endless `hide` rule so Auto Battle blocks accurately!
     const mv = foe?.move;
     if (mv && mv.dmg != null) {
       const rawDmg = typeof mv.dmg === 'function' ? mv.dmg(b, foe) : mv.dmg;
       const rawTimes = typeof mv.times === 'function' ? mv.times(b, foe) : (mv.times || 1);
+      const effTimes = Math.max(0, Math.max(1, rawTimes) - confuse);
       const perHit = typeof b.incoming === 'function' ? b.incoming(foe, rawDmg) : rawDmg;
-      return adjHit(Math.max(0, perHit)) * Math.max(1, rawTimes);
+      return adjHit(Math.max(0, perHit)) * effTimes;
     }
     return 0;
   };
@@ -74,47 +82,56 @@ export function createAutoHelpers(H, S) {
         c.bugs?.includes('token')
     );
 
-  const isSureOrAoe = def =>
-    !!(
+  const isSureOrAoe = def => {
+    const id = def.pic || def.id;
+    return !!(
       def.kw?.includes('sure') ||
       def.target === 'all' ||
-      def.id === 'bench' ||
-      def.id === 'ub' ||
-      def.id === 'turbofish' ||
-      def.id === 'd_important' ||
-      def.id === 'd_todo'
+      id === 'bench' ||
+      id === 'ub' ||
+      id === 'turbofish' ||
+      id === 'd_important' ||
+      id === 'd_todo'
     );
+  };
 
   const canMissTarget = (def, target) => !!(target?.st?.dodge && !isSureOrAoe(def));
 
   const estimateCardDamage = (b, card, def, stats, target, junkCount = 0, rawCost = null, handJunk = 0) => {
     if (card?.bugs?.includes('json')) return 0; // Delayed to next turn; deals 0 damage right now
+    if (target?.def?.ultra) return 0; // Sam Altman (`ultraman`) is immune to normal HP attacks
+    const id = def.pic || def.id;
     const k8sHalf =
       target?.id === 'kubernetes' && b.alive().some(e => e.id === 'pod') ? 0.5 : 1;
+    const agentHalf = target?.id === 'agent' && !target?.st?.inject ? 0.5 : 1;
+    const nakedMul = target?.naked ? 1.5 : 1;
     const dodgeFactor = canMissTarget(def, target) ? 0.5 : 1;
     const applyTargetMods = (perHit, totalHits) => {
       if (totalHits <= 0 || perHit <= 0) return 0;
-      let hit = k8sHalf < 1 ? Math.ceil(perHit * k8sHalf) : perHit;
+      let hit = perHit;
+      if (nakedMul !== 1) hit = Math.floor(hit * nakedMul);
+      if (k8sHalf < 1) hit = Math.ceil(hit * k8sHalf);
+      if (agentHalf < 1) hit = Math.ceil(hit * agentHalf);
       let sum = target?.slim ? 1 + hit * (totalHits - 1) : hit * totalHits;
       if (dodgeFactor < 1) sum = Math.floor(sum * dodgeFactor);
       return sum;
     };
 
-    if (def.id === 'gc') {
+    if (id === 'gc') {
       if (junkCount <= 0) return 0;
       let perHit = b.outgoing(stats.dmg || 6);
       if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
       const totalHits = junkCount * (b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
       return applyTargetMods(perHit, totalHits);
     }
-    if (def.id === 'x_ship') {
+    if (id === 'x_ship') {
       if (handJunk <= 0) return 0;
       let perHit = b.outgoing(stats.dmg || 8);
       if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
       const totalHits = handJunk * (b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
       return applyTargetMods(perHit, totalHits);
     }
-    if (def.id === 'bench') {
+    if (id === 'bench') {
       let r = target?.st?.riir || 0;
       if (r <= 0) return 0;
       const mul = stats.mul || 2;
@@ -124,22 +141,25 @@ export function createAutoHelpers(H, S) {
       for (let i = 0; i < triggers && r > 0; i++) {
         let hit = r * mul;
         if (target?.st?.vuln) hit = Math.floor(hit * 1.5);
+        if (nakedMul !== 1) hit = Math.floor(hit * nakedMul);
         if (k8sHalf < 1) hit = Math.ceil(hit * k8sHalf);
+        if (agentHalf < 1) hit = Math.ceil(hit * agentHalf);
         if (slimLeft) { hit = Math.min(hit, 1); slimLeft = false; }
         sum += hit;
         r = Math.floor(r / 2);
       }
       return sum;
     }
-    if (def.id === 'ub') {
+    if (id === 'ub') {
       const avg = ((stats.lo || 1) + (stats.hi || 34)) / 2;
       return applyTargetMods(b.outgoing(avg), 1);
     }
     if (stats.dmg == null) return 0;
-    const baseDmg = def.id === 'x_idle' && target?.move?.dmg == null ? stats.dmg * 3 : stats.dmg;
+    const baseDmg = id === 'x_idle' && target?.move?.dmg == null ? stats.dmg * 3 : stats.dmg;
     let perHit = b.outgoing(baseDmg);
     if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
-    const times = def.cost === 'X' ? (rawCost === 'X' ? Math.max(0, b.energy) : 0) : (stats.times || 1);
+    const baseTimes = id === 'inj_jail' && target?.st?.confuse ? 2 : (stats.times || 1);
+    const times = def.cost === 'X' ? (rawCost === 'X' ? Math.max(0, b.energy) : 0) : baseTimes;
     if (times <= 0) return 0;
     const totalHits = times * (def.type === 'attack' && b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
     return applyTargetMods(perHit, totalHits);
@@ -148,20 +168,33 @@ export function createAutoHelpers(H, S) {
   const pickBestTarget = (b, card, def, stats, alive, junkCount = 0, rawCost = null, handJunk = 0) => {
     if (!alive.length) return -1;
     if (def.target !== 'enemy') return -1;
+    const id = def.pic || def.id;
 
-    if (def.id === 'd_quit') {
+    if (id === 'd_quit' || id === 'inj_roleplay' || id === 'clippy') {
       return alive.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), alive[0]).i;
     }
-    if (def.id === 'd_reboot') {
+    if (id === 'inj_system') {
+      const ag = alive.find(e => e.id === 'agent' && !e.st?.inject);
+      if (ag) return ag.i;
+      const nonInj = alive.filter(e => !e.st?.inject);
+      const pool = nonInj.length ? nonInj : alive;
+      return pool.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), pool[0]).i;
+    }
+    if (id === 'inj_ignore' || id === 'inj_err') {
+      const pool = alive.filter(e => !e.def?.ultra);
+      const list = pool.length ? pool : alive;
+      return list.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), list[0]).i;
+    }
+    if (id === 'd_reboot') {
       return alive.reduce((best, e) => ((e.st?.pride || 0) > (best.st?.pride || 0) ? e : best), alive[0]).i;
     }
-    if (def.id === 'bench') {
+    if (id === 'bench') {
       return alive.reduce((best, e) => ((e.st?.riir || 0) > (best.st?.riir || 0) ? e : best), alive[0]).i;
     }
-    if (def.id === 'x_same') {
+    if (id === 'x_same') {
       return alive.reduce((best, e) => ((e.block || 0) > (best.block || 0) ? e : best), alive[0]).i;
     }
-    if (def.id === 'rfc') {
+    if (id === 'rfc') {
       // Lowering enemy pride saves `down * times` damage — prefer multi-hit attackers!
       const rfcVal = e => {
         const th = getEnemyThreat(b, e);
@@ -171,21 +204,37 @@ export function createAutoHelpers(H, S) {
       };
       return alive.reduce((best, e) => (rfcVal(e) > rfcVal(best) ? e : best), alive[0]).i;
     }
-    if (def.id === 'clippy') {
-      return alive.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), alive[0]).i;
-    }
 
-    // For attacks: prefer guaranteed killable target with highest threat, avoid wasting missable hits on `e404` dodge
+    // For attacks: single-target attacks are forcibly redirected to `taunt` enemies (`trial`) by BattleEngine!
     if (def.type === 'attack' || stats.dmg != null) {
+      const taunters = def.type === 'attack' ? alive.filter(e => e.def?.taunt) : [];
+      const nonUltra = alive.filter(e => !e.def?.ultra);
+      const basePool = taunters.length ? taunters : (nonUltra.length ? nonUltra : alive);
+
+      if (id === 'fork_alt' && !taunters.length) {
+        const shelled = basePool.filter(e => (e.st?.shell || 0) > 0 || (e.block || 0) > 0);
+        if (shelled.length) {
+          return shelled.reduce(
+            (best, e) => ((e.st?.shell || 0) * 2 + (e.block || 0) > (best.st?.shell || 0) * 2 + (best.block || 0) ? e : best),
+            shelled[0]
+          ).i;
+        }
+      }
+
       let bestKill = null;
       let bestKillThreat = -1;
-      for (const e of alive) {
+      for (const e of basePool) {
         if (canMissTarget(def, e)) continue; // 50% miss is NOT a guaranteed kill
         if (willEnemyRevive(e)) continue; // Unrevived `php` / `old` affix resurrects instead of dying
-        const effHp = def.id === 'd_important' ? e.hp : (e.hp + (e.block || 0));
+        if (e.def?.ultra) continue;
+        const effHp = id === 'd_important' ? e.hp : (e.hp + (e.block || 0) + (e.st?.shell || 0));
         const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
         if (dmg >= effHp) {
-          const th = getEnemyThreat(b, e) + (e.id === 'bash' ? 25 : 0);
+          const th =
+            getEnemyThreat(b, e) +
+            (e.id === 'bash' ? 25 : 0) +
+            (e.id === 'zhufan' ? 35 : 0) +
+            (e.st?.holding ? 30 : 0);
           if (!bestKill || th > bestKillThreat || (th === bestKillThreat && e.hp > bestKill.hp)) {
             bestKill = e;
             bestKillThreat = th;
@@ -195,17 +244,29 @@ export function createAutoHelpers(H, S) {
       if (bestKill) return bestKill.i;
 
       // Focus Pods first so Kubernetes loses its 50% damage reduction
-      const pod = alive.find(e => e.id === 'pod');
+      const pod = basePool.find(e => e.id === 'pod');
       if (pod && alive.some(e => e.id === 'kubernetes')) return pod.i;
+
+      // Against `inj_jail` (2x damage on confused target): pick a confused enemy!
+      if (id === 'inj_jail') {
+        const confused = basePool.find(e => e.st?.confuse);
+        if (confused) return confused.i;
+      }
+
+      // Focus `zhufan` in Ultraman fight (his death crashes valuation by 8%!), or `deadlock` holding a card
+      const zhu = basePool.find(e => e.id === 'zhufan');
+      if (zhu) return zhu.i;
+      const holder = basePool.find(e => e.st?.holding);
+      if (holder) return holder.i;
 
       // Against mixed groups with `e404` (dodge): send `sure` cards onto `e404`, send normal attacks onto non-dodge foes!
       const sureHit = isSureOrAoe(def);
-      const dodgeFoe = alive.find(e => e.st?.dodge);
-      const solidFoes = alive.filter(e => !e.st?.dodge);
+      const dodgeFoe = basePool.find(e => e.st?.dodge);
+      const solidFoes = basePool.filter(e => !e.st?.dodge);
       if (sureHit && dodgeFoe) return dodgeFoe.i;
-      const pool = !sureHit && solidFoes.length ? solidFoes : alive;
+      const pool = !sureHit && solidFoes.length ? solidFoes : basePool;
 
-      if (def.id === 'x_idle') {
+      if (id === 'x_idle') {
         const idleFoe = pool.find(e => e.move?.dmg == null);
         if (idleFoe) return idleFoe.i;
       }
@@ -232,9 +293,9 @@ export function createAutoHelpers(H, S) {
     if (c.neg) return 0;
     if (isJunkCard(CARDS, c.id)) return 0;
     if (d.cost === 'X' && b.cost(c) !== 'X') return 0;
-    // Protect epic, legendary, dirty, final, and normal rare engine cards (`bench`, `gc`, `clone`, etc.)
+    // Protect epic, legendary, dirty, final, short (`s_*`), special (`inj_system`), token (`star_tok`/`contrib`), and rare cards
     const r = d.rarity;
-    if (r === 'legendary' || r === 'epic' || r === 'dirty' || r === 'final') return Infinity;
+    if (r === 'legendary' || r === 'epic' || r === 'dirty' || r === 'final' || r === 'short' || r === 'special' || r === 'token') return Infinity;
     // Tier 1: `halt`-bugged cards or basic starter cards
     if (c.bugs?.includes('halt')) return 1;
     if (r === 'rare') return Infinity;
@@ -261,22 +322,33 @@ export function createAutoHelpers(H, S) {
       });
       return candidates[0].uid;
     }
-    if (def.id === 'clone') {
-      // Never clone clone/transmute, junk, X-cost (`fearless` -> 0 dmg), or self-bleed buffs (`leak`/`nightly`) when !godMode
-      const candidates = others.filter(
-        c =>
-          c.id !== 'clone' &&
-          c.id !== 'transmute' &&
-          !isJunkCard(CARDS, c.id) &&
-          CARDS?.[c.id]?.cost !== 'X' &&
-          (H.cfg.godMode || (c.id !== 'leak' && c.id !== 'nightly' && !c.bugs?.includes('halt')))
-      );
+    if (def.id === 'clone' || def.id === 'fork_fork') {
+      // Never clone clone/fork_fork/fork_upstream/transmute, junk, X-cost (`fearless`/`s_prompt`), dead conditional cards, or self-bleed buffs when !godMode
+      const ultra = b.flags?.val ? b.alive().find(e => e.def?.ultra) : null;
+      const candidates = others.filter(c => {
+        const d = CARDS?.[c.id];
+        if (!d || c.neg || isJunkCard(CARDS, c.id)) return false;
+        if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'fork_upstream' || c.id === 'transmute') return false;
+        if (d.cost === 'X') return false;
+        if (d.rarity === 'short' && d.id !== 's_plug' && !ultra) return false;
+        if (d.id === 's_report' && !(ultra?.st?.hype > 0)) return false;
+        if (d.id === 'bench' && !b.alive().some(e => (e.st?.riir || 0) > 0)) return false;
+        if (d.id === 'gc' && countAllJunk(b) <= 0) return false;
+        if (d.id === 'x_ship' && countHandShipJunk(b) <= 0) return false;
+        if (d.id === 'x_heal' && (b.player?.hp || 0) >= (b.player?.maxHp || 75)) return false;
+        if (!H.cfg.godMode && (c.id === 'leak' || c.id === 'nightly' || c.bugs?.includes('halt'))) return false;
+        return true;
+      });
       if (!candidates.length) return null;
       candidates.sort((a, c) => {
         const da = CARDS?.[a.id], dc = CARDS?.[c.id];
-        const ra = da?.rarity === 'legendary' ? 4 : da?.rarity === 'epic' ? 3 : da?.rarity === 'rare' ? 2 : 1;
-        const rc = dc?.rarity === 'legendary' ? 4 : dc?.rarity === 'epic' ? 3 : dc?.rarity === 'rare' ? 2 : 1;
-        return rc - ra || (Number(c.up) - Number(a.up));
+        const rank = d =>
+          d?.rarity === 'short' ? 5 :
+          d?.rarity === 'special' ? 5 :
+          d?.rarity === 'legendary' ? 4 :
+          d?.rarity === 'epic' ? 3 :
+          d?.rarity === 'rare' ? 2 : 1;
+        return rank(dc) - rank(da) || (Number(c.up) - Number(a.up));
       });
       return candidates[0].uid;
     }

@@ -2,6 +2,7 @@ export const CFG_KEY = 'crabhook-adv-cfg-v1';
 
 export const PROTECT_KEYS = new Set([
   'crab-save',
+  'crab-save-2',
   'crab-loop',
   'crab-hard',
   'crab-meta',

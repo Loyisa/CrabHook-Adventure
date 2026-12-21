@@ -103,6 +103,12 @@ export function renderOverlayHtml(styleCss) {
           <button class="btn" data-boss="cplusplus">C++</button>
           <button class="btn" data-boss="unsafe">Omega</button>
         </div>
+        <div class="grid4">
+          <button class="btn" data-boss="indie">Indie</button>
+          <button class="btn" data-boss="viberust">Vibe</button>
+          <button class="btn" data-boss="agent">Agent</button>
+          <button class="btn" data-boss="ultraman">Ultra</button>
+        </div>
       </div>
 
       <div class="pane" data-p="misc">
@@ -117,7 +123,7 @@ export function renderOverlayHtml(styleCss) {
         <div class="sep">Progression</div>
         <button class="btn" id="b-codex">Unlock All Codex</button>
         <button class="btn" id="b-ach">Unlock All Achievements</button>
-        <button class="btn" id="b-endless">Unlock Endless &amp; Hard</button>
+        <button class="btn" id="b-endless">Unlock Ch2 / Endless / Hard</button>
 
         <div class="sep">Save Management</div>
         <div class="grid2">

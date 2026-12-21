@@ -20,7 +20,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasShipInHand = b.hand.some(c => c.id === 'x_ship' && b.canPlay(c));
   const conflictCount = b.hand.filter(c => c.id === 'conflict').length;
   const leakInHand = b.has?.('bucket') ? 0 : b.hand.filter(c => c.id === 'leakmem').length;
-  const endTurnSelfDmg = leakInHand * 2 + (b.player?.st?.nightly ? 2 : 0);
+  const debtInHand = b.hand.filter(c => c.id === 'debt').length;
+  const endTurnSelfDmg = leakInHand * 2 + debtInHand * 3 + (b.player?.st?.nightly ? 2 : 0);
   const hpReserve = H.cfg.godMode ? 0 : (endTurnSelfDmg + Math.min(needBlock, 12) + 4);
 
   // Check whether extra energy from self-damaging `leak` can actually be spent this turn
@@ -111,6 +112,56 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const reactTriggerNext = alive.some(e => e.id === 'react' && !e.st?.paused && ((e.count || 0) % 2 === 1));
   const bsodNearCap = alive.some(e => e.id === 'bsod' && (e.st?.progress || 0) >= 96);
 
+  // Chapter 2 context: cite fake rules, Sam Altman (`ultraman`) shorting fight, craft/fork/inject synergies
+  const hasRuleAtk = !!b.player?.st?.rule_atk;
+  const hasRuleSkill = !!b.player?.st?.rule_skill;
+  const hasRuleMany = !!b.player?.st?.rule_many;
+  const hasRuleSave = !!b.player?.st?.rule_save;
+  const ultraFoe = b.flags?.val ? (alive.find(e => e.def?.ultra) || null) : null;
+  const hasUltraFoe = !!ultraFoe;
+  const soloUltra = hasUltraFoe && alive.every(e => e.def?.ultra);
+  // Ultraman's 1st drop below 15% triggers board coup and bounces valuation back to 20% -> avoid wasting `s_audit` / huge `s_report` on it!
+  const valPct = b.flags?.val?.start ? (b.flags.val.v / b.flags.val.start) * 100 : 100;
+  const nearUltraCoup = !!(hasUltraFoe && !b.flags.val.coup && valPct > 15 && valPct <= 27);
+  const hasSmallShort = nearUltraCoup && b.hand.some(c => (c.id === 's_exodus' || c.id === 's_gpu' || c.id === 's_open') && b.canPlay(c));
+  const hasPlayableShort = hasUltraFoe && b.hand.some(c => {
+    const d = CARDS[c.id];
+    if (!d || d.rarity !== 'short' || d.id === 's_audit' || d.id === 's_plug' || d.id === 's_lawsuit' || !b.canPlay(c)) return false;
+    if (d.id === 's_report' && !(ultraFoe.st?.hype > 0)) return false;
+    if (d.id === 's_prompt' && (b.cost(c) !== 'X' || b.energy <= 0)) return false;
+    return true;
+  });
+  const hasPlayableSReport = hasUltraFoe && (ultraFoe.st?.hype || 0) >= 3 && b.hand.some(c => c.id === 's_report' && b.canPlay(c));
+  const hasPlayableTabBuff = b.hand.some(c => (c.id === 'tab_prompt' || c.id === 'tab_accept' || c.id === 'tab_agent') && b.canPlay(c));
+  const unsplitCloneCrab = alive.filter(e => e.id === 'clonecrab').length < 3;
+  const hasPlayableTempMaker = b.hand.some(c => (c.id === 'fork_fork' || c.id === 'fork_star' || c.id === 'fork_upstream') && b.canPlay(c));
+  const tempInHand = b.hand.filter(c => c.temp).length;
+  const hasPlayableTempPayoff = b.hand.some(c => (c.id === 'fork_pr' || c.id === 'fork_mirror') && b.canPlay(c));
+  const craft = b.player?.st?.craft || 0;
+  const hasPlayableFlatCraftMaker = b.hand.some(c =>
+    (c.id === 'hand_line' || c.id === 'hand_review' || c.id === 'hand_comment' || c.id === 'hand_offline' || c.id === 'hand_artisan') && b.canPlay(c)
+  );
+  const hasPlayableCraftMaker = hasPlayableFlatCraftMaker || (craft >= 1 && b.hand.some(c => c.id === 'hand_masterpiece' && b.canPlay(c)));
+  const hasPlayableCraftPayoff = b.hand.some(c => (c.id === 'hand_kata' || c.id === 'hand_refactor' || c.id === 'hand_masterpiece') && b.canPlay(c));
+  const hasHandDeck = helpers.hasDeckCard(b, (_c, d) => d.school === 'hand');
+  const hasPlayableConfuse = b.hand.some(c => (c.id === 'inj_ignore' || c.id === 'inj_dan' || c.id === 'inj_virus') && b.canPlay(c));
+  const armyCard = b.hand.find(c => c.id === 'fork_army' && b.canPlay(c));
+  const armyCost = armyCard ? (Number(b.cost(armyCard)) || 0) : 1;
+  const hasPlayableBeforeArmy = !!armyCard && b.hand.some(c => {
+    const d = CARDS[c.id];
+    if (!d || d.id === 'fork_army' || d.type === 'junk' || c.neg || !b.canPlay(c)) return false;
+    const cst = b.cost(c);
+    if (cst === 'X') return false;
+    const cn = Number(cst) || 0;
+    return b.energy - cn >= armyCost;
+  });
+  const discardUpstreamEligible = (b.discard || []).filter(c => {
+    const d = CARDS[c.id];
+    if (!d || d.type === 'junk' || d.id === 'fork_fork' || d.id === 'fork_upstream') return false;
+    const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
+    return typeof baseC === 'number';
+  }).length;
+
   const hasBigAttackInHand = b.hand.some(c => {
     const d = CARDS[c.id];
     if (!d || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
@@ -157,5 +208,29 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     bsodNearCap,
     hasBigAttackInHand,
     hasCheapProbe,
+    hasRuleAtk,
+    hasRuleSkill,
+    hasRuleMany,
+    hasRuleSave,
+    ultraFoe,
+    hasUltraFoe,
+    soloUltra,
+    nearUltraCoup,
+    hasSmallShort,
+    hasPlayableShort,
+    hasPlayableSReport,
+    hasPlayableTabBuff,
+    unsplitCloneCrab,
+    hasPlayableTempMaker,
+    tempInHand,
+    hasPlayableTempPayoff,
+    craft,
+    hasPlayableFlatCraftMaker,
+    hasPlayableCraftMaker,
+    hasPlayableCraftPayoff,
+    hasHandDeck,
+    hasPlayableConfuse,
+    hasPlayableBeforeArmy,
+    discardUpstreamEligible,
   };
 }

@@ -72,6 +72,39 @@ const newIndexPath = bundleDir ? path.join(bundleDir, 'index-new.js') : '';
 const newGamePath = bundleDir ? path.join(bundleDir, 'game-new.js') : '';
 const v3IndexPath = bundleDir ? path.join(bundleDir, 'index-v3.js') : '';
 const v3GamePath = bundleDir ? path.join(bundleDir, 'game-v3.js') : '';
+const v4IndexPath = bundleDir ? path.join(bundleDir, 'index-v4.js') : '';
+const v4GamePath = bundleDir ? path.join(bundleDir, 'game-v4.js') : '';
+const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2']);
+
+if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-Bre47v-e.js';
+  const entryCode = fs.readFileSync(v4IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v4 index-Bre47v-e.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-BR3gGfAo.js', 'resolved v4 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-BdmtqZbz.css'],
+    'resolved v4 split CSS URL'
+  );
+
+  const rawV4 = fs.readFileSync(v4GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV4, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 35 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
+  assert.equal(symbols.BattleEngine, '_W');
+  assert.equal(symbols.BattleView, 'V_');
+  assert.equal(symbols.World, 'ez');
+  assert.equal(symbols.CARDS, '_U');
+  assert.equal(symbols.KEY_SAVE2, 'Q6');
+  assert.equal(symbols.CODEX_LIST2, 'uI');
+  assert.equal(symbols.ACH_MAP2, 'ct');
+  assert.equal(symbols.CH2, 'Lx');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v4');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v4.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v4 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V4 game-BR3gGfAo.js (Chapter 2): 35/35 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-Aoa5eUoL.js';
@@ -87,7 +120,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
 
   const rawV3 = fs.readFileSync(v3GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV3, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 31 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'EI');
   assert.equal(symbols.BattleView, 'Ql');
@@ -121,7 +154,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const rawGame = fs.readFileSync(newGamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawGame, 'https://cubk.cn/rust-adventure/js/');
 
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD').map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 30 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'dI');
   assert.equal(symbols.BattleView, 'Jc');
@@ -165,7 +198,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
   assert.equal(resolveSplitEntry(entryUrl, rawOld), null, 'monolithic bundle returns null from resolveSplitEntry');
 
   const { code: patched, symbols } = patchGameCode(rawOld, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD').map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 30 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'tI');
   assert.equal(symbols.BattleView, 'zc');
@@ -209,7 +242,9 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   };
   const RELIC_TEXT = { bodhi: ['Bodhi'], plush: ['Plush'] };
   const CODEX_LIST = ['ferris', 'react', 'cplusplus', 'unsafe'];
+  const CODEX_LIST2 = ['wrapper', 'indie', 'agent', 'ultraman'];
   const ACH_MAP = { react: ['a', 'b'], end: ['c', 'd'] };
+  const ACH_MAP2 = { ch2: ['e', 'f'], unplug: ['g', 'h'] };
   const GATES = [{ id: 'g1' }, { id: 'g2' }];
   const SPEEDS = [1, 1.8];
   const META = { seen: ['ferris'], achieved: [], wins: 0 };
@@ -217,10 +252,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   class BattleEngine {
     constructor() {
       this.energy = 3; this.maxEnergy = 3; this.turn = 1; this.over = null; this.paused = null;
-      this.flags = {}; this.popupCount = 2; this.relics = new Set();
-      this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2 } };
+      this.flags = {}; this.popupCount = 2; this.relics = new Set(); this.debtsAdded = 0; this.sankPct = 0;
+      this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2, rule_atk: 1, notab: 1 } };
       this.enemies = [{ id: 'react', hp: 100, maxHp: 100, alive: true, def: {} }];
-      this.hand = [{ uid: 1, id: 'println', up: false }];
+      this.hand = [{ uid: 1, id: 'println', up: false, lock: 0 }];
       this.draw_ = [{ uid: 2, id: 'leakmem', up: false }];
       this.discard = []; this.exhaust = [];
     }
@@ -232,6 +267,9 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     loseHp(n) { this.player.hp -= n; }
     popups(n) { this.popupCount += n; }
     add(id) { this.hand.push({ uid: 9, id, up: false }); }
+    debt(n = 1) { this.debtsAdded += n; }
+    sink(pct) { this.sankPct += pct; }
+    valCheck() { if (this.flags.val && this.flags.val.v <= 0) { this.over = 'win'; } }
     gainBlock(n) { this.player.block += n; }
     draw(n) { for (let i = 0; i < n; i++) this.hand.push({ uid: 10 + i, id: 'println', up: false }); }
     win() { this.over = 'win'; }
@@ -265,13 +303,16 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     RELICS,
     RELIC_TEXT,
     CODEX_LIST,
+    CODEX_LIST2,
     ACH_MAP,
+    ACH_MAP2,
     GATES,
     SPEEDS,
     STATE,
     META,
     ENGINE,
     KEY_SAVE: 'crab-save',
+    KEY_SAVE2: 'crab-save-2',
     KEY_LOOP: 'crab-loop',
     KEY_HARD: 'crab-hard',
     KEY_META: 'crab-meta',
@@ -289,6 +330,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     audioUnlock: () => resumedSteps.push(['audioUnlock']),
     fightFoe: () => {},
     fightFinalBoss: () => {},
+    CH2: {
+      resume: async s => resumedSteps.push(['ch2.resume', s.run.hp, s.world.x]),
+      hooks: () => ({ battle: ({ foe }) => resumedSteps.push(['ch2.battle', foe.id]) }),
+    },
   };
 
   let boundApi = null;
@@ -313,6 +358,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(battle.popupCount, 2, 'noPopups blocks new popups');
   battle.add('leakmem');
   assert.equal(battle.hand.length, 1, 'noJunk blocks adding junk');
+  battle.debt(2);
+  assert.equal(battle.debtsAdded, 0, 'noJunk blocks permanent Chapter 2 debt');
+  battle.sink(10);
+  assert.equal(battle.sankPct, 1000, 'oneShot amplifies Chapter 2 ultraman sink to instant bankruptcy');
   ENGINE.shake(1);
   assert.equal(ENGINE.shakes, 0, 'noVisualFx blocks shake');
   bv.red(1);
@@ -324,6 +373,8 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   boundApi.clearPopupsAndDebuffs();
   assert.equal(battle.popupCount, 0, 'clearPopups');
   assert.equal(battle.player.st.weak, undefined, 'clearDebuffs');
+  assert.equal(battle.player.st.rule_atk, undefined, 'clearDebuffs clears Chapter 2 cite rules');
+  assert.equal(battle.hand[0].lock, undefined, 'clearDebuffs unlocks deadlock-locked cards');
   assert.equal(boundApi.upgradeAllDeck(), 1, 'upgradeAllDeck');
   assert.equal(boundApi.purgeJunk(), 2, 'purgeJunk removes deck + draw pile junk');
   assert.equal(boundApi.unlockAllRelics(), 2, 'unlockAllRelics');
@@ -333,16 +384,19 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   boundApi.unlockGates();
   assert.equal(world.s.gates.g2, 1, 'unlockGates');
   boundApi.unlockCodex();
-  assert.equal(META.seen.length, 4, 'unlockCodex');
+  assert.equal(META.seen.length, 8, 'unlockCodex unlocks both Chapter 1 and Chapter 2 codex');
   boundApi.unlockAchievements();
-  assert.equal(META.achieved.length, 2, 'unlockAchievements');
+  assert.equal(META.achieved.length, 4, 'unlockAchievements unlocks both Chapter 1 and Chapter 2 achievements');
   boundApi.unlockEndless();
-  assert.ok(META.wins >= 1 && META.loop, 'unlockEndless');
-  assert.equal(boundApi.instantWin(), true, 'instantWin');
+  assert.ok(META.wins >= 1 && META.loop, 'unlockEndless unlocks Chapter 2, Endless & Hard');
+  // Test Chapter 2 ultraman bankruptcy instantWin
+  battle.flags.val = { v: 500, start: 500, top: 500 };
+  assert.equal(boundApi.instantWin(), true, 'instantWin handles Chapter 2 ultraman valuation bankruptcy');
+  assert.equal(battle.flags.val.v, 0, 'ultraman valuation crashed to 0');
   assert.equal(battle.over, 'win', 'battle marked win');
   assert.equal(bv.pumps, 1, 'bv.pump() triggered');
 
-  // Check seamless auto-resume for Console/Bookmarklet mode (normal + hard mode)
+  // Check seamless auto-resume for Console/Bookmarklet mode (normal + hard + Chapter 2)
   env.storage.setItem('crab-save', JSON.stringify({ run: { hp: 66, flags: {} }, world: { x: 12 } }));
   await boundApi.resumeRun('normal');
   assert.deepEqual(
@@ -358,8 +412,16 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     [['audioUnlock'], ['adopt', 55, 7], ['openMap'], ['arrive']],
     'resumeRun supports Hard Mode crab-hard save seamlessly'
   );
+  resumedSteps = [];
+  env.storage.setItem('crab-save-2', JSON.stringify({ run: { ch: 2, hp: 70, flags: {} }, world: { x: 9 } }));
+  await boundApi.resumeRun('ch2');
+  assert.deepEqual(
+    resumedSteps,
+    [['audioUnlock'], ['ch2.resume', 70, 9]],
+    'resumeRun supports Chapter 2 crab-save-2 seamlessly via CH2.resume'
+  );
 
-  console.log('  [PASS] all 26 functional bridge & auto-resume assertions passed!');
+  console.log('  [PASS] all 33 functional bridge & auto-resume assertions passed!');
 }
 
 // 4. Direct unit test of installIsolation (rAF, localStorage, Web Audio, HTMLAudio -> zero double BGM!)
@@ -472,11 +534,13 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   assert.equal(iso.taggedRAF(() => {}), 1, 'generation-tagged rAF allowed');
   fakeLocalStore.setItem('crab-hard', 'corrupt');
   assert.equal(written.has('crab-hard'), false, 'old module blocked from overwriting protected save key');
+  fakeLocalStore.setItem('crab-save-2', 'corrupt');
+  assert.equal(written.has('crab-save-2'), false, 'old module blocked from overwriting Chapter 2 save key');
   iso.safeSetItem('crab-hard', 'clean');
   assert.equal(written.get('crab-hard'), 'clean', 'safeSetItem writes protected save key');
   iso.restore();
 
-  console.log('  [PASS] all 19 audio, rAF & storage isolation assertions passed!');
+  console.log('  [PASS] all 20 audio, rAF & storage isolation assertions passed!');
 }
 
 // 5. Smart Auto Battle AI Verification
@@ -526,12 +590,38 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     x_paste: { id: 'x_paste', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], pick: true, pickOf: c => autoCards[c.id].type === 'attack', n: {} },
     ai_sorry: { id: 'ai_sorry', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', ai: true, kw: ['stay'], n: {} },
     leakmem: { id: 'leakmem', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
+    debt: { id: 'debt', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
+    k_deprecated: { id: 'k_deprecated', pic: 'deprecated', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'riir', kw: [], n: { dmg: 5, vuln: 2 } },
+    fork_alt: { id: 'fork_alt', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 8 } },
+    fork_pr: { id: 'fork_pr', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 7, per: 4 }, dyn: (b, t) => ({ dmg: t.dmg + t.per * b.hand.filter(c => c.temp).length }) },
+    contrib: { id: 'contrib', type: 'attack', target: 'random', cost: 0, rarity: 'token', school: 'fork', kw: [], n: { dmg: 3, block: 2 } },
+    fork_fork: { id: 'fork_fork', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'fork', pick: true, kw: [], n: { copies: 1 } },
+    fork_army: { id: 'fork_army', type: 'attack', target: 'all', cost: 1, rarity: 'epic', school: 'fork', kw: [], n: { dmg: 3, times: 1 }, dyn: b => ({ times: (b.playedThisTurn || 0) + 1 }) },
+    fork_upstream: { id: 'fork_upstream', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: [], n: { copies: 3 } },
+    inj_ignore: { id: 'inj_ignore', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: ['exhaust'], n: { confuse: 1 } },
+    inj_roleplay: { id: 'inj_roleplay', type: 'skill', target: 'enemy', cost: 1, rarity: 'rare', school: 'inject', kw: [], n: { draw: 1 } },
+    inj_err: { id: 'inj_err', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: [], n: { err: 3 } },
+    inj_jail: { id: 'inj_jail', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: [], n: { dmg: 8 } },
+    inj_system: { id: 'inj_system', type: 'skill', target: 'enemy', cost: 1, rarity: 'special', school: 'inject', kw: ['exhaust'], n: { turns: 2 } },
+    hand_line: { id: 'hand_line', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'hand', kw: [], n: { dmg: 5, craft: 1 } },
+    hand_comment: { id: 'hand_comment', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'hand', kw: [], n: { draw: 1, craft: 1 } },
+    hand_offline: { id: 'hand_offline', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'hand', kw: [], n: { craft: 3, draw: 2 } },
+    hand_masterpiece: { id: 'hand_masterpiece', type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'hand', kw: [], n: { dmg: 16 } },
+    hand_kata: { id: 'hand_kata', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'hand', kw: [], n: { dmg: 5, times: 2 }, dyn: (b, t) => ({ times: t.times + +((b.player?.st?.craft || 0) >= 3) }) },
+    tab_prompt: { id: 'tab_prompt', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'tab', tabless: true, kw: [], n: { block: 7 } },
+    s_open: { id: 's_open', type: 'skill', target: 'self', cost: 1, rarity: 'short', school: 'short', kw: [], n: { pct: 12 } },
+    s_prompt: { id: 's_prompt', type: 'skill', target: 'self', cost: 'X', rarity: 'short', school: 'short', kw: [], n: { pct: 6 } },
+    s_report: { id: 's_report', type: 'skill', target: 'self', cost: 1, rarity: 'short', school: 'short', kw: [], n: { pct: 4 } },
+    s_exodus: { id: 's_exodus', type: 'skill', target: 'self', cost: 1, rarity: 'short', school: 'short', kw: [], n: { pct: 7, draw: 1 } },
+    s_plug: { id: 's_plug', type: 'skill', target: 'self', cost: 0, rarity: 'short', school: 'short', kw: [], n: { block: 6 } },
+    s_audit: { id: 's_audit', type: 'skill', target: 'self', cost: 1, rarity: 'short', school: 'short', kw: [], n: { draw: 1 } },
   };
 
   class AutoBattleEngine {
     constructor() {
       this.turn = 1; this.energy = 2; this.maxEnergy = 3; this.over = null; this.paused = null;
       this.flags = {}; this.popupCount = 0; this.inspector = null; this.relics = new Set();
+      this.ch2 = false; this.tabs = 0; this.last = null; this.gen = false; this.recent = []; this.playedThisTurn = 0;
       this.player = { hp: 40, maxHp: 75, block: 0, st: {} };
       this.enemies = [
         { i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 5, times: 1 }, def: {} },
@@ -542,7 +632,12 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       this.discard = [];
       this.trash = [];
       this.played = [];
+      this.tabbed = [];
+      this.generated = [];
     }
+    canTab() { return !!(this.ch2 && this.tabs > 0 && !this.player.st.notab && (this.gen ? this.recent.length : this.last)); }
+    tab() { if (!this.canTab()) return false; this.tabs--; this.tabbed.push(this.last.id); return true; }
+    generate(idx = 0) { if (!this.canTab() || !this.recent[idx]) return false; this.tabs--; this.generated.push(this.recent[idx].id); return true; }
     has(id) { return this.relics.has(id); }
     alive() { return this.enemies.filter(e => e.alive); }
     anyAttack() { return this.alive().some(e => e.move?.dmg != null); }
@@ -1130,15 +1225,190 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 27, 'skips transmute when BSOD progress >= 96% and unblocked');
 
-  // 5t. Ends turn cleanly when out of energy
+  // 5t. Chapter 2 Auto Battle AI (ultraman shorting, agent inj_system, indie shell/trial taunt, cite rules, fork/inject/k_*, Tab completion)
+  ab.turn++;
+  ab.draw_ = []; ab.discard = []; ab.player.st = {}; ab.flags = {}; ab.playedThisTurn = 0; ab.ch2 = false; ab.tabs = 0; ab.gen = false;
+
+  // Ultraman fight: s_plug interrupts `raise` first, s_audit precedes s_report, s_report cashes out hype BEFORE s_open wipes hype!
+  ab.flags = { val: { v: 500, start: 500, top: 500 } };
+  ab.enemies[0] = { i: 0, id: 'ultraman', hp: 999, maxHp: 999, block: 0, alive: true, st: { hype: 4 }, key: 'raise', move: { block: 0 }, def: { ultra: true } };
+  ab.enemies[1] = { i: 1, id: 'zhufan', hp: 60, maxHp: 60, block: 0, alive: true, st: {}, key: 'paste', move: { dmg: 9, times: 1 }, def: { minion: true, leech: true } };
+  ab.player.hp = 50; ab.player.block = 0; ab.energy = 3;
+  ab.hand = [{ uid: 170, id: 's_open' }, { uid: 171, id: 's_report' }, { uid: 172, id: 's_plug' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 's_plug', 's_plug immediately interrupts Ultraman fundraising');
+
+  ab.enemies[0].key = 'sora';
+  ab.hand = [{ uid: 173, id: 's_open' }, { uid: 174, id: 's_report' }, { uid: 175, id: 's_audit' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 's_audit', 's_audit plays BEFORE shorting cards to double valuation crash');
+
+  ab.hand = [{ uid: 176, id: 's_open' }, { uid: 177, id: 's_report' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 's_report', 's_report cashes out hype BEFORE s_open wipes hype to 0');
+
+  // Normal attack in Ultraman fight targets `zhufan` minion (immune ultraman takes 0)
+  ab.hand = [{ uid: 178, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).target, 1, 'normal attack targets zhufan minion instead of HP-immune ultraman');
+  ab.flags = {};
+
+  // Agent boss: prioritizes `inj_system` immediately when Agent is not yet injected
+  ab.enemies[0] = { i: 0, id: 'agent', hp: 300, maxHp: 300, block: 0, alive: true, st: {}, key: 'plan', move: { dmg: 15, times: 1 }, def: {} };
+  ab.enemies[1].alive = false;
+  ab.energy = 2;
+  ab.hand = [{ uid: 179, id: 'move_heavy' }, { uid: 180, id: 'inj_system' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'inj_system', 'prioritizes inj_system against Agent boss');
+
+  // Indie boss: `fork_alt` prioritizes cracking 40 shell; with `trial` taunt minion, peels 1-HP trial with cheap println before nuke!
+  ab.enemies[0] = { i: 0, id: 'indie', hp: 160, maxHp: 160, block: 0, alive: true, st: { shell: 40 }, key: 'live', move: { dmg: 6, times: 3 }, def: {} };
+  ab.enemies[1] = { i: 1, id: 'trial', hp: 1, maxHp: 1, block: 0, alive: true, st: {}, key: 'pop', move: { dmg: 2, times: 1 }, def: { minion: true, taunt: true } };
+  ab.energy = 2;
+  ab.hand = [{ uid: 181, id: 'move_heavy' }, { uid: 182, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'println', 'peels 1-HP trial taunt minion with cheap println before throwing move_heavy');
+  assert.equal(ab.played.at(-1).target, 1, 'targets trial taunt minion');
+
+  ab.enemies[1].alive = false;
+  ab.energy = 2;
+  ab.hand = [{ uid: 183, id: 'move_heavy' }, { uid: 184, id: 'fork_alt' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'fork_alt', 'prioritizes fork_alt to crack indie 40 shell');
+
+  // Cite fake rules: refuses suicidal attack under `rule_atk` when HP <= 2
+  ab.enemies[0] = { i: 0, id: 'cite', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'peer', move: { block: 8 }, def: {} };
+  ab.player.hp = 2; ab.player.block = 0; ab.player.st = { rule_atk: 1 };
+  ab.energy = 1;
+  ab.hand = [{ uid: 185, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 28, 'refuses suicidal attack under cite rule_atk when HP <= 2');
+  ab.player.st = {}; ab.player.hp = 50;
+
+  // Chapter 2 `k_deprecated` (pic: deprecated) plays BEFORE `macro`; `fork_army` waits for cheaper cards; `fork_upstream` skips on empty discard
+  ab.energy = 2;
+  ab.hand = [{ uid: 186, id: 'macro' }, { uid: 187, id: 'k_deprecated' }, { uid: 188, id: 'move_heavy' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'k_deprecated', 'Chapter 2 k_deprecated plays BEFORE macro');
+
+  ab.energy = 2; ab.playedThisTurn = 0;
+  ab.hand = [{ uid: 189, id: 'fork_army' }, { uid: 190, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'println', 'plays cheaper card before fork_army to scale hit count');
+
+  ab.discard = []; ab.energy = 1;
+  ab.hand = [{ uid: 191, id: 'fork_upstream' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 29, 'skips fork_upstream when discard has no eligible cards');
+
+  // Chapter 2 Tab completion: preserves craft >= 4 when !artisan; replays strong `b.last` when craft is low!
+  ab.ch2 = true; ab.tabs = 1; ab.last = { uid: 192, id: 'move_heavy' }; ab.hand = []; ab.energy = 0;
+  ab.player.st = { craft: 5 };
+  autoApi.stepAutoBattle();
+  assert.equal(ab.tabbed.length, 0, 'preserves high craft stacks (>=4) instead of wiping them with Tab');
+  assert.equal(abv.ended, 30, 'ends turn cleanly to keep craft stacks');
+
+  ab.player.st = {}; ab.tabs = 1; ab.hand = []; ab.energy = 0;
+  autoApi.stepAutoBattle();
+  assert.deepEqual(ab.tabbed, ['move_heavy'], 'uses Chapter 2 Copilot Tab to replay b.last when safe');
+
+  // DeepSeek generate (`b.gen`): picks highest rarity card from `b.recent`
+  ab.gen = true; ab.tabs = 1; ab.recent = [{ uid: 193, id: 'println' }, { uid: 194, id: 'fork_army' }]; ab.hand = []; ab.energy = 0;
+  autoApi.stepAutoBattle();
+  assert.deepEqual(ab.generated, ['fork_army'], 'uses Chapter 2 DeepSeek generate to copy highest value recent card');
+  ab.ch2 = false; ab.gen = false; ab.tabs = 0;
+
+  // 5u. Chapter 2 deep mechanics (confuse/inject 0-threat, Ultraman 15% coup bounce & s_prompt burn guard, solo ultraman skip, tab_prompt before Tab, hand_kata craft>=3, inj_err vs viberust)
+  ab.turn++;
+  ab.draw_ = []; ab.discard = []; ab.player.st = {}; ab.flags = {}; ab.playedThisTurn = 0; ab.ch2 = false; ab.tabs = 0; ab.gen = false; ab.tabbed = [];
+
+  // Injected Agent hits itself (0 threat to player) -> attacks with move_heavy instead of wasting energy blocking with borrowck!
+  ab.enemies[0] = { i: 0, id: 'agent', hp: 200, maxHp: 300, block: 0, alive: true, st: { inject: 2 }, key: 'retry', move: { dmg: 22, times: 1 }, def: {} };
+  ab.enemies[1].alive = false;
+  ab.player.hp = 30; ab.player.block = 0; ab.energy = 1;
+  ab.hand = [{ uid: 200, id: 'borrowck' }, { uid: 201, id: 'move_heavy' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'move_heavy', 'attacks injected Agent instead of wasting energy blocking 0 real threat');
+
+  // Ultraman near 15% board-coup bounce (20% = 100/500, !coup): plays small `s_exodus` to pop coup instead of wasting `s_audit` + `s_report`!
+  ab.flags = { val: { v: 100, start: 500, top: 500, coup: false } };
+  ab.enemies[0] = { i: 0, id: 'ultraman', hp: 999, maxHp: 999, block: 0, alive: true, st: { hype: 5 }, key: 'sora', move: { dmg: 20, times: 1 }, def: { ultra: true } };
+  ab.player.hp = 50; ab.energy = 2;
+  ab.hand = [{ uid: 202, id: 's_audit' }, { uid: 203, id: 's_report' }, { uid: 204, id: 's_exodus' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 's_exodus', 'pops Ultraman 15% board-coup bounce with small s_exodus instead of wasting s_audit/s_report');
+
+  // Doesn't overwrite an audited 12%/turn `s_prompt` burn with a weaker 6%/turn un-audited `s_prompt`, and skips pure attacks vs solo immune Ultraman
+  ab.flags = { val: { v: 200, start: 500, top: 500, coup: true }, burnPct: 12 };
+  ab.enemies[0].st = { burnv: 3 };
+  ab.energy = 2;
+  ab.hand = [{ uid: 205, id: 's_prompt' }, { uid: 206, id: 'hand_line' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 31, 'refuses to downgrade audited 12% s_prompt burn and skips pure attack vs solo immune Ultraman');
+  ab.flags = {};
+
+  // `tab_prompt` (`tabless` + `tabsure`) plays BEFORE Copilot `b.tab()` fires so Tab gets 0% hallucination + full power!
+  ab.ch2 = true; ab.tabs = 1; ab.last = { uid: 207, id: 'move_heavy' }; ab.relics = new Set(['duck']); ab.flags = {};
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
+  ab.energy = 1; ab.hand = [{ uid: 208, id: 'tab_prompt' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'tab_prompt', 'plays tabless tab_prompt BEFORE firing Copilot Tab');
+  assert.equal(ab.tabbed.length, 0, 'did not prematurely fire Tab before tab_prompt');
+  ab.ch2 = false; ab.tabs = 0; ab.relics = new Set();
+
+  // `hand_kata` waits for `hand_comment` when craft === 2 so `hand_kata` hits 3 times at craft >= 3!
+  ab.player.st = { craft: 2 }; ab.energy = 1;
+  ab.hand = [{ uid: 209, id: 'hand_kata' }, { uid: 210, id: 'hand_comment' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'hand_comment', 'stacks craft to 3 with hand_comment BEFORE firing hand_kata for 3rd hit');
+  ab.player.st = {};
+
+  // `inj_err` beats `println` against `viberust` (15% self-panic + dazed skip!)
+  ab.enemies[0] = { i: 0, id: 'viberust', hp: 260, maxHp: 260, block: 0, alive: true, st: {}, key: 'big', move: { dmg: 24, times: 1 }, def: { panic: 0.2, dazes: true } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 211, id: 'println' }, { uid: 212, id: 'inj_err' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'inj_err', 'prioritizes inj_err against viberust for massive panic/daze value');
+
+  // `hand_offline` (拔网线写代码): plays BEFORE `hand_kata` (肌肉记忆) and does NOT fire Tab to wipe existing craft!
+  ab.ch2 = true; ab.tabs = 1; ab.last = { uid: 213, id: 'move_heavy' }; ab.tabbed = [];
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
+  ab.player.st = { craft: 2 }; ab.energy = 2;
+  ab.hand = [{ uid: 214, id: 'hand_kata' }, { uid: 215, id: 'hand_offline' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'hand_offline', 'plays hand_offline BEFORE hand_kata to unlock 3rd hit and boost all hits');
+  assert.equal(ab.tabbed.length, 0, 'does not trigger Tab to wipe existing craft before hand_offline');
+  ab.ch2 = false; ab.tabs = 0;
+
+  // `hand_masterpiece` (编译理解) doubles craft 2 -> 4 BEFORE `hand_kata` to unlock 3rd hit!
+  ab.player.st = { craft: 2 }; ab.energy = 3;
+  ab.hand = [{ uid: 216, id: 'hand_kata' }, { uid: 217, id: 'hand_masterpiece' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'hand_masterpiece', 'plays hand_masterpiece (doubles craft 2->4) BEFORE hand_kata');
+  ab.player.st = {};
+
+  // `fork_pr` (提 PR) fires BEFORE spending `temp` `contrib` cards so `fork_pr` gets full `+per * tempInHand`!
+  ab.energy = 1;
+  ab.hand = [{ uid: 218, id: 'contrib', temp: true }, { uid: 219, id: 'contrib', temp: true }, { uid: 220, id: 'fork_pr' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'fork_pr', 'plays fork_pr BEFORE spending temp contrib cards to keep temp bonus');
+
+  // Unupgraded 1-cost `inj_roleplay` skips when no enemy intends to attack
+  ab.enemies[0].move = { block: 8 };
+  ab.energy = 1;
+  ab.hand = [{ uid: 221, id: 'inj_roleplay' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 32, 'skips 1-cost inj_roleplay when no enemy intends to attack');
+
+  // 5v. Ends turn cleanly when out of energy
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
   ab.energy = 0;
   ab.player.hp = 40;
-  ab.hand = [{ uid: 170, id: 'println' }];
+  ab.hand = [{ uid: 229, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 28, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 33, 'ends turn when no playable cards remain');
 
-  console.log('  [PASS] all 81 smart Auto Battle AI assertions passed!');
+  console.log('  [PASS] all 109 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

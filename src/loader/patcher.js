@@ -110,6 +110,11 @@ export function extractGameSymbols(code) {
         )
       : null;
 
+  const codexList = codexM?.[2] || null;
+  const codexList2 = codexList
+    ? pick(new RegExp(`\\b${esc(codexList)}=Object\\.keys\\([A-Za-z0-9_$]+\\),([A-Za-z0-9_$]+)=Object\\.keys\\(`))
+    : null;
+
   return {
     BattleEngine: pick(/([A-Za-z0-9_$]+)=class\{constructor\(\{run:\w+,ids:\w+/),
     BattleView: pick(/\.bv=new ([A-Za-z0-9_$]+)\(/),
@@ -117,10 +122,12 @@ export function extractGameSymbols(code) {
     CARDS: pick(/\.filter\(\(\{c:\w+\}\)=>!\w+\.up&&([A-Za-z0-9_$]+)\[\w+\.id\]\.up\)/),
     RELICS: pick(/([A-Za-z0-9_$]+)=\{bodhi:\{/),
     RELIC_TEXT: pick(/([A-Za-z0-9_$]+)=\{bodhi:\[/),
-    CODEX_LIST: codexM?.[2] || null,
+    CODEX_LIST: codexList,
+    CODEX_LIST2: codexList2,
     codexCheck: codexM?.[1] || null,
     META: meta,
     ACH_MAP: pick(/([A-Za-z0-9_$]+)=\{react:\[/),
+    ACH_MAP2: pick(/([A-Za-z0-9_$]+)=\{ch2:\[/),
     GATES:
       pick(/\bGATES:\(\)=>([A-Za-z0-9_$]+)\b/) ||
       pick(/([A-Za-z0-9_$]+)\.forEach\(\w+=>\{\w+\.name=[A-Za-z0-9_$]+\.gates\[\w+\.id\]/),
@@ -128,6 +135,7 @@ export function extractGameSymbols(code) {
     STATE: pick(/([A-Za-z0-9_$]+)=\{run:null,world:null,rng:null,wv:null,bv:null\}/),
     ENGINE: pick(/([A-Za-z0-9_$]+)\.loop\(\),await/),
     KEY_SAVE: pick(/([A-Za-z0-9_$]+)=`crab-save`/),
+    KEY_SAVE2: pick(/([A-Za-z0-9_$]+)=`crab-save-2`/),
     KEY_LOOP: pick(/([A-Za-z0-9_$]+)=`crab-loop`/),
     KEY_HARD: pick(/([A-Za-z0-9_$]+)=`crab-hard`/),
     KEY_META: keyMeta,
@@ -144,6 +152,7 @@ export function extractGameSymbols(code) {
     audioUnlock: pick(/addEventListener\(`pointerdown`,([A-Za-z0-9_$]+)\),addEventListener\(`keydown`,\1\)/),
     fightFoe: pick(/battle:\w+=>([A-Za-z0-9_$]+)\(\w+\.foe,\w+\.opening\)/),
     fightFinalBoss: pick(/\.omega_before[\s\S]{0,220}?\}\),([A-Za-z0-9_$]+)\(\w+\)\}async function \1\b/),
+    CH2: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,2\)/),
   };
 }
 

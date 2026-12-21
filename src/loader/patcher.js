@@ -1,6 +1,6 @@
-// Pure module-patching helpers shared by runtime loader (src/main.js) and automated tests.
+// Pure module-patching helpers shared by runtime loader and automated tests.
 
-function resolveSplitEntry(entryUrl, entryCode) {
+export function resolveSplitEntry(entryUrl, entryCode) {
   const gameM = entryCode.match(
     /\bimport\(\s*(['"`])(\.\.?\/[^'"`]*game[^'"`]*\.m?js(?:\?[^'"`]*)?)\1\s*\)/
   );
@@ -28,7 +28,7 @@ function resolveSplitEntry(entryUrl, entryCode) {
   return { gameUrl, cssUrls };
 }
 
-function rewriteModuleImports(code, baseUrl) {
+export function rewriteModuleImports(code, baseUrl) {
   const abs = rel => JSON.stringify(new URL(rel, baseUrl).href);
 
   // 1. Rewrite ONLY leading top-level static ES imports (never touches in-game flavor strings like "../hoc")
@@ -86,7 +86,7 @@ function rewriteModuleImports(code, baseUrl) {
   return out;
 }
 
-function extractGameSymbols(code) {
+export function extractGameSymbols(code) {
   const pick = (re, idx = 1) => {
     const m = code.match(re);
     return m ? m[idx] : null;
@@ -147,7 +147,7 @@ function extractGameSymbols(code) {
   };
 }
 
-function patchGameCode(rawCode, baseUrl) {
+export function patchGameCode(rawCode, baseUrl) {
   // Extract symbols BEFORE rewriting localStorage.setItem
   const symbols = extractGameSymbols(rawCode);
 

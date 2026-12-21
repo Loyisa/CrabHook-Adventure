@@ -1,0 +1,65 @@
+export const CFG_KEY = 'crabhook-adv-cfg-v1';
+
+export const PROTECT_KEYS = new Set([
+  'crab-save',
+  'crab-loop',
+  'crab-hard',
+  'crab-meta',
+  'crab-settings',
+  'crab-tape',
+]);
+
+export const DEFAULT_CFG = {
+  // Combat
+  autoBattle: false,
+  godMode: false,
+  oneShot: false,
+  infEnergy: false,
+  dmgMult: 1,
+  noPopups: false,
+  noJunk: false,
+  // Deck
+  cardUpgraded: false,
+  // World
+  freezeFoes: false,
+  // Misc
+  speedMult: 1,
+  noVisualFx: false,
+  watermark: true,
+  // UI state
+  menuOpen: true,
+  menuCollapsed: false,
+  activeTab: 'combat',
+};
+
+export function loadCfg() {
+  const out = { ...DEFAULT_CFG };
+  try {
+    const saved = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
+    if (saved && typeof saved === 'object') {
+      for (const k of Object.keys(DEFAULT_CFG)) {
+        if (typeof saved[k] === typeof DEFAULT_CFG[k]) out[k] = saved[k];
+      }
+    }
+  } catch {}
+  return out;
+}
+
+export function saveCfg(cfg) {
+  try {
+    localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  } catch {}
+}
+
+export function detectMobile() {
+  const nav = typeof navigator !== 'undefined' ? navigator : null;
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const small = Math.min(window.innerWidth || 9999, window.innerHeight || 9999) <= 700;
+  const ua = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(nav?.userAgent || '');
+  return !!(coarse || ua || (small && ((nav?.maxTouchPoints || 0) > 0 || 'ontouchstart' in window)));
+}
+
+export function detectMac() {
+  const nav = typeof navigator !== 'undefined' ? navigator : null;
+  return /Mac/i.test(nav?.platform || nav?.userAgent || '');
+}

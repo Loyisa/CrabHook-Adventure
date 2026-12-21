@@ -1,50 +1,68 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
 
 const pkg = JSON.parse(fs.readFileSync('./package.json', 'utf8'));
-const mainSrc = fs.readFileSync('./src/main.js', 'utf8');
-const patcherSrc = fs.readFileSync('./src/patcher.js', 'utf8');
-const bridgeSrc = fs.readFileSync('./src/bridge.js', 'utf8');
 const styleSrc = fs.readFileSync('./src/style.css', 'utf8');
-
-const indent = (src, pad = '  ') =>
-  src
-    .trim()
-    .split(/\r?\n/)
-    .map(l => (l ? pad + l : ''))
-    .join('\n');
-
-const combinedSrc = mainSrc
-  .replace('/*__PATCHER_FN__*/', () => indent(patcherSrc).trimStart())
-  .replace('/*__BRIDGE_FN__*/', () => indent(bridgeSrc).trimStart());
+const { code: minCss } = await transform(styleSrc, { loader: 'css', minify: true });
 
 const distDir = path.resolve('./dist');
 fs.mkdirSync(distDir, { recursive: true });
 
+const compactTemplatePlugin = {
+  name: 'compact-template',
+  setup(b) {
+    b.onLoad({ filter: /[\\/]ui[\\/]template\.js$/ }, async args => {
+      const src = await fs.promises.readFile(args.path, 'utf8');
+      const compacted = src.replace(
+        /(return\s*`)([\s\S]*?)(`;)/,
+        (_, head, html, tail) => head + html.replace(/>\s+</g, '><').replace(/\s*\r?\n\s*/g, '') + tail
+      );
+      return { contents: compacted, loader: 'js' };
+    });
+  },
+};
+
+const readableBanner = `/*
+ * CrabHook Adventure - ImGui trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
+ * Desktop: press INS to toggle menu (macOS: Right Shift) | Mobile: tap "Menu" button
+ */
+(function __CHA_ENTRY__() {`;
+
 // 1. Readable single-file bundle: dist/CrabHook-Adventure.js
-const readable = combinedSrc.replace('${__STYLE_CSS__}', () => styleSrc.trim());
-fs.writeFileSync(path.join(distDir, 'CrabHook-Adventure.js'), readable, 'utf8');
+const readableRes = await build({
+  entryPoints: ['./src/main.js'],
+  bundle: true,
+  format: 'iife',
+  target: 'es2020',
+  minify: false,
+  write: false,
+  banner: { js: readableBanner },
+  footer: { js: '})();' },
+  define: {
+    __STYLE_CSS__: JSON.stringify(styleSrc.trim()),
+  },
+});
+const readableBundle = readableRes.outputFiles[0].text;
+fs.writeFileSync(path.join(distDir, 'CrabHook-Adventure.js'), readableBundle, 'utf8');
 
 // 2. Minified bundle: dist/CrabHook-Adventure.min.js
-const { code: minCss } = await transform(styleSrc, { loader: 'css', minify: true });
-
-const combinedForMin = combinedSrc.replace(
-  /(shadow\.innerHTML\s*=\s*`)([\s\S]*?)(`;)/,
-  (_, head, html, tail) => head + html.replace(/>\s+</g, '><').replace(/\s*\r?\n\s*/g, '') + tail
-);
-
-const { code: minBundleRaw } = await transform(combinedForMin, {
-  loader: 'js',
-  minify: true,
+const minRes = await build({
+  entryPoints: ['./src/main.js'],
+  bundle: true,
+  format: 'iife',
   target: 'es2020',
+  minify: true,
+  write: false,
+  plugins: [compactTemplatePlugin],
+  banner: { js: '(function __CHA_ENTRY__(){' },
+  footer: { js: '})();' },
   define: {
     __STYLE_CSS__: JSON.stringify(minCss.trim()),
   },
 });
-
-const minBundle = minBundleRaw.trim();
+const minBundle = minRes.outputFiles[0].text.trim();
 fs.writeFileSync(path.join(distDir, 'CrabHook-Adventure.min.js'), minBundle + '\n', 'utf8');
 
 // 3. Userscript (Tampermonkey / Violentmonkey / ScriptCat / Safari Userscripts / Via)

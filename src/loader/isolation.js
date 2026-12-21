@@ -1,0 +1,270 @@
+// Generation-tagged isolation guards for rAF, localStorage, Web Audio, HTMLAudio, and DOM/WebGL cleanup.
+// Guarantees ZERO overlapping BGM, ZERO duplicate render loops, and ZERO corrupted saves on hot-reload.
+
+import { PROTECT_KEYS } from '../config.js';
+
+const makeSilentParam = () => ({
+  value: 0,
+  setValueAtTime() { return this; },
+  setTargetAtTime() { return this; },
+  linearRampToValueAtTime() { return this; },
+  exponentialRampToValueAtTime() { return this; },
+  cancelScheduledValues() { return this; },
+});
+
+const makeSilentNode = () => ({
+  connect() { return this; },
+  disconnect() {},
+  start() {},
+  stop() {},
+  buffer: null,
+  loop: false,
+  type: 'sine',
+  gain: makeSilentParam(),
+  frequency: makeSilentParam(),
+  detune: makeSilentParam(),
+  Q: makeSilentParam(),
+  playbackRate: makeSilentParam(),
+});
+
+export function installIsolation({
+  win = window,
+  doc = document,
+  storageProto = Storage.prototype,
+  localStore = localStorage,
+  KeyboardEventCtor = typeof KeyboardEvent !== 'undefined' ? KeyboardEvent : null,
+  silenceImmediately = false,
+} = {}) {
+  const GEN = Date.now() ^ Math.floor(Math.random() * 1e9);
+
+  // 1. requestAnimationFrame isolation
+  const origRAF = win.requestAnimationFrame.bind(win);
+  win.requestAnimationFrame = cb => {
+    if (cb && cb.__chaGen === GEN) return origRAF(cb);
+    return 0;
+  };
+  const taggedRAF = cb => {
+    if (typeof cb === 'function') cb.__chaGen = GEN;
+    return origRAF(cb);
+  };
+  const taggedRAFOn = (ctx, cb) => {
+    if (ctx === win || ctx == null) return taggedRAF(cb);
+    return ctx.requestAnimationFrame(cb);
+  };
+
+  // 2. localStorage.setItem protection against old module writes
+  const origSetItem = storageProto.setItem;
+  storageProto.setItem = function (k, v) {
+    if (this === localStore && PROTECT_KEYS.has(k)) return;
+    return origSetItem.call(this, k, v);
+  };
+  const safeSetItem = (k, v) => origSetItem.call(localStore, k, v);
+
+  // 3. Web Audio & HTMLAudio isolation (prevents overlapping BGM)
+  const OrigAudioCtx = win.AudioContext || win.webkitAudioContext;
+  const OrigWebkitAudioCtx = win.webkitAudioContext;
+  const OrigAudio = win.Audio;
+  const BaseAudioCtxProto = (win.BaseAudioContext || OrigAudioCtx)?.prototype;
+  const AudioCtxProto = OrigAudioCtx?.prototype;
+  const origClose = AudioCtxProto?.close;
+  const origSuspend = AudioCtxProto?.suspend;
+  const origResume = AudioCtxProto?.resume;
+  const origStateDesc = BaseAudioCtxProto && Object.getOwnPropertyDescriptor(BaseAudioCtxProto, 'state');
+  const origTimeDesc = BaseAudioCtxProto && Object.getOwnPropertyDescriptor(BaseAudioCtxProto, 'currentTime');
+  const origBufStart = win.AudioBufferSourceNode?.prototype?.start;
+  const origOscStart = win.OscillatorNode?.prototype?.start;
+  const origMediaPlay = win.HTMLMediaElement?.prototype?.play;
+
+  const killOldAudioCtx = ctx => {
+    if (!ctx || ctx.__chaGen === GEN || ctx.__chaKilled) return;
+    ctx.__chaKilled = true;
+    try { origSuspend?.call(ctx)?.catch?.(() => {}); } catch {}
+    try { origClose?.call(ctx)?.catch?.(() => {}); } catch {}
+  };
+
+  function SilentAudioCtx() {
+    return {
+      __chaKilled: true,
+      state: 'running',
+      currentTime: -1e9,
+      sampleRate: 44100,
+      destination: makeSilentNode(),
+      resume: () => Promise.resolve(),
+      suspend: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+      createGain: makeSilentNode,
+      createDynamicsCompressor: makeSilentNode,
+      createBiquadFilter: makeSilentNode,
+      createBufferSource: makeSilentNode,
+      createOscillator: makeSilentNode,
+      createMediaElementSource: makeSilentNode,
+      createAnalyser: makeSilentNode,
+      createStereoPanner: makeSilentNode,
+      createBuffer: (_ch, len) => ({ getChannelData: () => new Float32Array(Math.min(len || 1, 16)) }),
+      decodeAudioData: () => new Promise(() => {}),
+    };
+  }
+  function PatchedAudioCtx(...args) {
+    const ctx = new OrigAudioCtx(...args);
+    ctx.__chaGen = GEN;
+    return ctx;
+  }
+  function SilentAudio() {
+    const el = new OrigAudio();
+    el.muted = true;
+    el.volume = 0;
+    el.play = () => Promise.resolve();
+    return el;
+  }
+  function PatchedAudio(...args) {
+    const el = new OrigAudio(...args);
+    el.__chaGen = GEN;
+    return el;
+  }
+
+  if (OrigAudioCtx) {
+    win.AudioContext = SilentAudioCtx;
+    if (OrigWebkitAudioCtx) win.webkitAudioContext = SilentAudioCtx;
+  }
+  if (OrigAudio) {
+    win.Audio = SilentAudio;
+  }
+  if (origStateDesc?.get) {
+    Object.defineProperty(BaseAudioCtxProto, 'state', {
+      configurable: true,
+      enumerable: origStateDesc.enumerable,
+      get() {
+        if (this.__chaGen !== GEN) {
+          killOldAudioCtx(this);
+          return 'running';
+        }
+        return origStateDesc.get.call(this);
+      },
+    });
+  }
+  if (origTimeDesc?.get) {
+    Object.defineProperty(BaseAudioCtxProto, 'currentTime', {
+      configurable: true,
+      enumerable: origTimeDesc.enumerable,
+      get() {
+        if (this.__chaGen !== GEN) {
+          killOldAudioCtx(this);
+          return -1e9;
+        }
+        return origTimeDesc.get.call(this);
+      },
+    });
+  }
+  if (origResume) {
+    AudioCtxProto.resume = function () {
+      if (this.__chaGen !== GEN) {
+        killOldAudioCtx(this);
+        return Promise.resolve();
+      }
+      return origResume.call(this);
+    };
+  }
+  if (origBufStart) {
+    win.AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.context && this.context.__chaGen !== GEN) {
+        killOldAudioCtx(this.context);
+        return;
+      }
+      return origBufStart.apply(this, args);
+    };
+  }
+  if (origOscStart) {
+    win.OscillatorNode.prototype.start = function (...args) {
+      if (this.context && this.context.__chaGen !== GEN) {
+        killOldAudioCtx(this.context);
+        return;
+      }
+      return origOscStart.apply(this, args);
+    };
+  }
+  if (origMediaPlay) {
+    win.HTMLMediaElement.prototype.play = function (...args) {
+      if (this.__chaGen !== GEN) {
+        this.muted = true;
+        try { this.pause(); } catch {}
+        return Promise.resolve();
+      }
+      return origMediaPlay.apply(this, args);
+    };
+  }
+
+  const restore = () => {
+    win.requestAnimationFrame = origRAF;
+    storageProto.setItem = origSetItem;
+    if (OrigAudioCtx) win.AudioContext = OrigAudioCtx;
+    if (OrigWebkitAudioCtx) win.webkitAudioContext = OrigWebkitAudioCtx;
+    if (OrigAudio) win.Audio = OrigAudio;
+    if (origStateDesc && BaseAudioCtxProto) Object.defineProperty(BaseAudioCtxProto, 'state', origStateDesc);
+    if (origTimeDesc && BaseAudioCtxProto) Object.defineProperty(BaseAudioCtxProto, 'currentTime', origTimeDesc);
+    if (origResume && AudioCtxProto) AudioCtxProto.resume = origResume;
+    if (origBufStart) win.AudioBufferSourceNode.prototype.start = origBufStart;
+    if (origOscStart) win.OscillatorNode.prototype.start = origOscStart;
+    if (origMediaPlay) win.HTMLMediaElement.prototype.play = origMediaPlay;
+  };
+
+  // Trigger old module's window keydown audio handler (`ae`) with a harmless key so any
+  // already-running old AudioContext is closed immediately (or locked to SilentAudioCtx).
+  const silenceOldAudio = () => {
+    try {
+      if (KeyboardEventCtor) {
+        win.dispatchEvent(new KeyboardEventCtor('keydown', { key: 'Unidentified', code: '' }));
+      }
+    } catch {}
+    try {
+      doc.querySelectorAll('audio').forEach(a => {
+        if (a.__chaGen !== GEN) { a.muted = true; a.pause(); a.src = ''; }
+      });
+    } catch {}
+  };
+
+  if (silenceImmediately) silenceOldAudio();
+
+  // Dispose old WebGL canvas & DOM nodes left by the unpatched initial module
+  const cleanupOldDom = (keepBootCover = false) => {
+    silenceOldAudio();
+    if (!doc.body) return;
+    for (const child of [...doc.body.children]) {
+      if (child.id === 'crabhook-adv-root') continue;
+      if (keepBootCover && child.id === 'boot' && child.dataset?.chaCover === '1') continue;
+      if (
+        child.tagName === 'CANVAS' ||
+        child.id === 'ui' ||
+        child.id === 'flash' ||
+        child.id === 'tip' ||
+        child.id === 'boot' ||
+        child.classList?.contains('world') ||
+        child.classList?.contains('battle') ||
+        child.classList?.contains('story') ||
+        child.classList?.contains('modal') ||
+        child.classList?.contains('popup')
+      ) {
+        if (child.tagName === 'CANVAS') {
+          try {
+            const gl = child.getContext('webgl2') || child.getContext('webgl');
+            gl?.getExtension('WEBGL_lose_context')?.loseContext();
+          } catch {}
+        }
+        child.remove();
+      }
+    }
+    doc.body.classList.remove('dragging', 'talking', 'stripped');
+  };
+
+  return {
+    GEN,
+    taggedRAF,
+    taggedRAFOn,
+    safeSetItem,
+    PatchedAudioCtx,
+    PatchedAudio,
+    SilentAudioCtx,
+    silenceOldAudio,
+    cleanupOldDom,
+    restore,
+  };
+}

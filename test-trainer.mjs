@@ -4,12 +4,40 @@ import path from 'node:path';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
 
+import { resolveSplitEntry, patchGameCode } from './src/loader/patcher.js';
+import { installIsolation } from './src/loader/isolation.js';
+import { attachCrabHookBridge } from './src/runtime/bridge.js';
+
 const distDir = path.resolve('./dist');
 const bundleDir = process.env.CRABHOOK_BUNDLE_DIR || '';
 
 function testSyntax(name, code) {
   new vm.Script(code, { filename: name });
   console.log(`  [PASS] syntax valid: ${name} (${code.length} chars)`);
+}
+
+function testMobileIframeForwarding(name, code) {
+  let forwarded = null;
+  const ctx = {
+    window: {},
+    console: { log() {}, warn() {}, error() {} },
+    matchMedia: () => ({ matches: true }),
+    location: { search: '' },
+    URLSearchParams,
+    document: {
+      readyState: 'complete',
+      querySelector: sel =>
+        sel.includes('iframe')
+          ? { contentWindow: { Function: src => () => { forwarded = src; } } }
+          : null,
+      getElementById: () => null,
+    },
+  };
+  vm.runInNewContext(code, ctx);
+  assert.ok(typeof forwarded === 'string' && forwarded.length > 1000, `${name} forwards full entry into ?in iframe`);
+  assert.ok(forwarded.startsWith('(function __CHA_ENTRY__'), `${name} forwarded payload keeps __CHA_ENTRY__ wrapper`);
+  new vm.Script(forwarded, { filename: `${name}-forwarded` });
+  console.log(`  [PASS] mobile ?in iframe forwarding verified: ${name} (${forwarded.length} chars)`);
 }
 
 // 1. Validate all 4 build artifacts
@@ -23,6 +51,8 @@ const bookmarklet = fs.readFileSync(path.join(distDir, 'CrabHook-Adventure.bookm
 testSyntax('CrabHook-Adventure.js', readable);
 testSyntax('CrabHook-Adventure.min.js', minified);
 testSyntax('CrabHook-Adventure.user.js', userscript);
+testMobileIframeForwarding('CrabHook-Adventure.js', readable);
+testMobileIframeForwarding('CrabHook-Adventure.min.js', minified);
 
 assert.ok(userscript.includes('@match        https://cubk.cn/rust-adventure/*'), 'userscript @match');
 assert.ok(userscript.includes('@run-at       document-start'), 'userscript @run-at document-start');
@@ -34,15 +64,6 @@ assert.ok(b64Match, 'bookmarklet base64 payload');
 const inflated = zlib.gunzipSync(Buffer.from(b64Match[1], 'base64')).toString('utf8');
 assert.equal(inflated.trim(), minified.trim(), 'bookmarklet gunzip matches min.js');
 console.log(`  [PASS] bookmarklet gzip roundtrip (${bookmarklet.length} chars)`);
-
-// Load pure patcher functions directly from src/patcher.js
-const patcherCtx = { URL, Set, RegExp, Object, JSON };
-vm.runInNewContext(
-  fs.readFileSync('./src/patcher.js', 'utf8') +
-    '\n;this.api = { resolveSplitEntry, rewriteModuleImports, extractGameSymbols, patchGameCode };',
-  patcherCtx
-);
-const { resolveSplitEntry, patchGameCode } = patcherCtx.api;
 
 // 2. Test patching directly against BOTH old monolithic and new Vite code-split live bundles
 console.log('\n=== 2. Live Bundle Patching, Dynamic Symbol Extraction & ES Module Parse ===');
@@ -59,7 +80,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
   assert.ok(split, 'split entry detected for v3 index-Aoa5eUoL.js');
   assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-BWoYfcxx.js', 'resolved v3 game chunk URL');
   assert.deepEqual(
-    [...split.cssUrls],
+    split.cssUrls,
     ['https://cubk.cn/rust-adventure/js/game-C9Dy0gUs.css'],
     'resolved v3 split CSS URL'
   );
@@ -81,7 +102,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v3');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v3.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v3 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log(`  [PASS] V3 game-BWoYfcxx.js (Hard Mode): 31/31 symbols extracted, static imports absolute, 0 syntax errors`);
+  console.log('  [PASS] V3 game-BWoYfcxx.js (Hard Mode): 31/31 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
@@ -91,7 +112,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   assert.ok(split, 'split entry detected for index-DIplcjlx.js');
   assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-ButFJBCY.js', 'resolved game chunk URL');
   assert.deepEqual(
-    [...split.cssUrls],
+    split.cssUrls,
     ['https://cubk.cn/rust-adventure/js/game-D0w2MBgX.css'],
     'resolved split CSS URL'
   );
@@ -132,7 +153,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-new.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `all static deps absolute: ${mod.dependencySpecifiers}`);
   console.log(
-    `  [PASS] NEW game-ButFJBCY.js: 30/30 symbols extracted, static+dynamic imports absolute, 0 syntax errors`
+    '  [PASS] NEW game-ButFJBCY.js: 30/30 symbols extracted, static+dynamic imports absolute, 0 syntax errors'
   );
 } else {
   console.log('  [SKIP] set CRABHOOK_BUNDLE_DIR to verify live split bundles');
@@ -161,188 +182,188 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
 
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-index-old.js' });
   assert.ok(mod, 'old patched ES module parses cleanly');
-  console.log(`  [PASS] OLD index-C6bPeMgK.js: 30/30 symbols extracted, 0 syntax errors`);
+  console.log('  [PASS] OLD index-C6bPeMgK.js: 30/30 symbols extracted, 0 syntax errors');
 }
 
-// 3. Functional unit test of parameterized attachCrabHookBridge
+// 3. Functional unit test of modular attachCrabHookBridge
 console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
-const bridgeCode = fs.readFileSync('./src/bridge.js', 'utf8');
+{
+  const storage = new Map();
+  const env = {
+    doc: { querySelectorAll: () => [] },
+    storage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: k => storage.delete(k),
+    },
+    loc: { reload: () => {} },
+  };
 
-const storage = new Map();
-const sandbox = {
-  document: { querySelectorAll: () => [] },
-  localStorage: {
-    getItem: k => (storage.has(k) ? storage.get(k) : null),
-    setItem: (k, v) => storage.set(k, String(v)),
-    removeItem: k => storage.delete(k),
-  },
-  location: { reload: () => {} },
-};
+  const CARDS = {
+    println: { name: 'println!', cost: 1, rarity: 'common', school: 'neutral', up: { dmg: 9 } },
+    leakmem: { name: 'Memory Leak', cost: 0, rarity: 'junk', school: 'junk', type: 'junk', up: null },
+  };
+  const RELICS = {
+    bodhi: { rarity: 'gift' },
+    plush: { rarity: 'common', gain: r => { r.maxHp += 10; r.hp += 10; } },
+  };
+  const RELIC_TEXT = { bodhi: ['Bodhi'], plush: ['Plush'] };
+  const CODEX_LIST = ['ferris', 'react', 'cplusplus', 'unsafe'];
+  const ACH_MAP = { react: ['a', 'b'], end: ['c', 'd'] };
+  const GATES = [{ id: 'g1' }, { id: 'g2' }];
+  const SPEEDS = [1, 1.8];
+  const META = { seen: ['ferris'], achieved: [], wins: 0 };
 
-const CARDS = {
-  println: { name: 'println!', cost: 1, rarity: 'common', school: 'neutral', up: { dmg: 9 } },
-  leakmem: { name: 'Memory Leak', cost: 0, rarity: 'junk', school: 'junk', type: 'junk', up: null },
-};
-const RELICS = {
-  bodhi: { rarity: 'gift' },
-  plush: { rarity: 'common', gain: r => { r.maxHp += 10; r.hp += 10; } },
-};
-const RELIC_TEXT = { bodhi: ['Bodhi'], plush: ['Plush'] };
-const CODEX_LIST = ['ferris', 'react', 'cplusplus', 'unsafe'];
-const ACH_MAP = { react: ['a', 'b'], end: ['c', 'd'] };
-const GATES = [{ id: 'g1' }, { id: 'g2' }];
-const SPEEDS = [1, 1.8];
-const META = { seen: ['ferris'], achieved: [], wins: 0 };
-
-class BattleEngine {
-  constructor() {
-    this.energy = 3; this.maxEnergy = 3; this.turn = 1; this.over = null; this.paused = null;
-    this.flags = {}; this.popupCount = 2; this.relics = new Set();
-    this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2 } };
-    this.enemies = [{ id: 'react', hp: 100, maxHp: 100, alive: true, def: {} }];
-    this.hand = [{ uid: 1, id: 'println', up: false }];
-    this.draw_ = [{ uid: 2, id: 'leakmem', up: false }];
-    this.discard = []; this.exhaust = [];
+  class BattleEngine {
+    constructor() {
+      this.energy = 3; this.maxEnergy = 3; this.turn = 1; this.over = null; this.paused = null;
+      this.flags = {}; this.popupCount = 2; this.relics = new Set();
+      this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2 } };
+      this.enemies = [{ id: 'react', hp: 100, maxHp: 100, alive: true, def: {} }];
+      this.hand = [{ uid: 1, id: 'println', up: false }];
+      this.draw_ = [{ uid: 2, id: 'leakmem', up: false }];
+      this.discard = []; this.exhaust = [];
+    }
+    alive() { return this.enemies.filter(e => e.alive); }
+    cost(c) { return CARDS[c.id].cost; }
+    play() { this.energy -= 1; return true; }
+    outgoing(n) { return n; }
+    wound(n) { this.player.hp -= n; }
+    loseHp(n) { this.player.hp -= n; }
+    popups(n) { this.popupCount += n; }
+    add(id) { this.hand.push({ uid: 9, id, up: false }); }
+    gainBlock(n) { this.player.block += n; }
+    draw(n) { for (let i = 0; i < n; i++) this.hand.push({ uid: 10 + i, id: 'println', up: false }); }
+    win() { this.over = 'win'; }
+    crash() { this.over = 'win'; }
+    snap() { return { turn: this.turn }; }
   }
-  alive() { return this.enemies.filter(e => e.alive); }
-  cost(c) { return CARDS[c.id].cost; }
-  play() { this.energy -= 1; return true; }
-  outgoing(n) { return n; }
-  wound(n) { this.player.hp -= n; }
-  loseHp(n) { this.player.hp -= n; }
-  popups(n) { this.popupCount += n; }
-  add(id) { this.hand.push({ uid: 9, id, up: false }); }
-  gainBlock(n) { this.player.block += n; }
-  draw(n) { for (let i = 0; i < n; i++) this.hand.push({ uid: 10 + i, id: 'println', up: false }); }
-  win() { this.over = 'win'; }
-  crash() { this.over = 'win'; }
-  snap() { return { turn: this.turn }; }
+  class BattleView {
+    constructor(b) { this.b = b; this.redCount = 0; this.renders = 0; this.pumps = 0; }
+    red() { this.redCount++; }
+    render() { this.renders++; }
+    pump() { this.pumps++; }
+  }
+  class World {
+    constructor() { this.seen = new Uint8Array(1600); this.s = { x: 1, z: 1, gates: {}, used: { a: 1 }, talked: { b: 1 }, foes: [] }; }
+    foesMove() { return { moved: true }; }
+  }
+
+  const runObj = { hp: 50, maxHp: 75, gold: 60, relics: [], deck: [{ id: 'println', up: false }, { id: 'leakmem', up: false }] };
+  const battle = new BattleEngine();
+  const bv = new BattleView(battle);
+  const world = new World();
+  const STATE = { run: runObj, bv, world, wv: { sync() {}, minimap() {}, stop() {} } };
+  const ENGINE = { fps: 120, shakes: 0, shake() { this.shakes++; }, kick() {}, punch() {} };
+
+  let resumedSteps = [];
+  const mockSymbols = {
+    BattleEngine,
+    BattleView,
+    World,
+    CARDS,
+    RELICS,
+    RELIC_TEXT,
+    CODEX_LIST,
+    ACH_MAP,
+    GATES,
+    SPEEDS,
+    STATE,
+    META,
+    ENGINE,
+    KEY_SAVE: 'crab-save',
+    KEY_LOOP: 'crab-loop',
+    KEY_HARD: 'crab-hard',
+    KEY_META: 'crab-meta',
+    makeCard: (id, up) => ({ uid: Math.random(), id, up: !!up }),
+    addRelic: (run, id) => { if (!run.relics.includes(id)) { run.relics.push(id); RELICS[id].gain?.(run); } },
+    addCard: (run, id, up) => run.deck.push({ id, up: !!up }),
+    saveMeta: () => {},
+    codexCheck: () => {},
+    hud: () => {},
+    saveRun: () => {},
+    adopt: (r, w) => resumedSteps.push(['adopt', r.hp, w.x]),
+    title: () => resumedSteps.push(['title']),
+    openMap: async () => resumedSteps.push(['openMap']),
+    arrive: () => resumedSteps.push(['arrive']),
+    audioUnlock: () => resumedSteps.push(['audioUnlock']),
+    fightFoe: () => {},
+    fightFinalBoss: () => {},
+  };
+
+  let boundApi = null;
+  const mockH = {
+    _noAutoLoop: true,
+    cfg: { godMode: true, oneShot: false, infEnergy: true, dmgMult: 5, noPopups: true, noJunk: true, freezeFoes: true, speedMult: 2.5, noVisualFx: true, autoBattle: false },
+    _bind(api) { boundApi = api; },
+  };
+
+  attachCrabHookBridge(mockH, mockSymbols, env);
+  assert.ok(boundApi, 'bridge bound cleanly');
+
+  // Check battle hooks
+  assert.equal(battle.cost({ id: 'println' }), 0, 'infEnergy makes card cost 0');
+  assert.equal(battle.outgoing(10), 50, 'dmgMult 5x');
+  mockH.cfg.oneShot = true;
+  assert.equal(battle.outgoing(10), 99990, 'oneShot 9999x');
+  battle.wound(40);
+  battle.loseHp(40);
+  assert.equal(battle.player.hp, 50, 'godMode blocks wound & loseHp');
+  battle.popups(3);
+  assert.equal(battle.popupCount, 2, 'noPopups blocks new popups');
+  battle.add('leakmem');
+  assert.equal(battle.hand.length, 1, 'noJunk blocks adding junk');
+  ENGINE.shake(1);
+  assert.equal(ENGINE.shakes, 0, 'noVisualFx blocks shake');
+  bv.red(1);
+  assert.equal(bv.redCount, 0, 'noVisualFx blocks red flash');
+  assert.equal(world.foesMove([]), null, 'freezeFoes suppresses foesMove');
+  assert.equal(SPEEDS[0], 2.5, 'speedMult applied');
+
+  // Check actions
+  boundApi.clearPopupsAndDebuffs();
+  assert.equal(battle.popupCount, 0, 'clearPopups');
+  assert.equal(battle.player.st.weak, undefined, 'clearDebuffs');
+  assert.equal(boundApi.upgradeAllDeck(), 1, 'upgradeAllDeck');
+  assert.equal(boundApi.purgeJunk(), 2, 'purgeJunk removes deck + draw pile junk');
+  assert.equal(boundApi.unlockAllRelics(), 2, 'unlockAllRelics');
+  assert.equal(runObj.maxHp, 85, 'plush relic gain applied');
+  boundApi.revealMap();
+  assert.equal(world.seen[1599], 1, 'revealMap');
+  boundApi.unlockGates();
+  assert.equal(world.s.gates.g2, 1, 'unlockGates');
+  boundApi.unlockCodex();
+  assert.equal(META.seen.length, 4, 'unlockCodex');
+  boundApi.unlockAchievements();
+  assert.equal(META.achieved.length, 2, 'unlockAchievements');
+  boundApi.unlockEndless();
+  assert.ok(META.wins >= 1 && META.loop, 'unlockEndless');
+  assert.equal(boundApi.instantWin(), true, 'instantWin');
+  assert.equal(battle.over, 'win', 'battle marked win');
+  assert.equal(bv.pumps, 1, 'bv.pump() triggered');
+
+  // Check seamless auto-resume for Console/Bookmarklet mode (normal + hard mode)
+  env.storage.setItem('crab-save', JSON.stringify({ run: { hp: 66, flags: {} }, world: { x: 12 } }));
+  await boundApi.resumeRun('normal');
+  assert.deepEqual(
+    resumedSteps,
+    [['audioUnlock'], ['adopt', 66, 12], ['openMap'], ['arrive']],
+    'resumeRun unlocks audio, adopts saved run, opens map, and arrives seamlessly'
+  );
+  resumedSteps = [];
+  env.storage.setItem('crab-hard', JSON.stringify({ run: { hp: 55, hard: { left: 10 }, flags: {} }, world: { x: 7 } }));
+  await boundApi.resumeRun('hard');
+  assert.deepEqual(
+    resumedSteps,
+    [['audioUnlock'], ['adopt', 55, 7], ['openMap'], ['arrive']],
+    'resumeRun supports Hard Mode crab-hard save seamlessly'
+  );
+
+  console.log('  [PASS] all 26 functional bridge & auto-resume assertions passed!');
 }
-class BattleView {
-  constructor(b) { this.b = b; this.redCount = 0; this.renders = 0; this.pumps = 0; }
-  red() { this.redCount++; }
-  render() { this.renders++; }
-  pump() { this.pumps++; }
-}
-class World {
-  constructor() { this.seen = new Uint8Array(1600); this.s = { x: 1, z: 1, gates: {}, used: { a: 1 }, talked: { b: 1 }, foes: [] }; }
-  foesMove() { return { moved: true }; }
-}
 
-const runObj = { hp: 50, maxHp: 75, gold: 60, relics: [], deck: [{ id: 'println', up: false }, { id: 'leakmem', up: false }] };
-const battle = new BattleEngine();
-const bv = new BattleView(battle);
-const world = new World();
-const STATE = { run: runObj, bv, world, wv: { sync() {}, minimap() {}, stop() {} } };
-const ENGINE = { fps: 120, shakes: 0, shake() { this.shakes++; }, kick() {}, punch() {} };
-
-let resumedSteps = [];
-const mockSymbols = {
-  BattleEngine,
-  BattleView,
-  World,
-  CARDS,
-  RELICS,
-  RELIC_TEXT,
-  CODEX_LIST,
-  ACH_MAP,
-  GATES,
-  SPEEDS,
-  STATE,
-  META,
-  ENGINE,
-  KEY_SAVE: 'crab-save',
-  KEY_LOOP: 'crab-loop',
-  KEY_META: 'crab-meta',
-  makeCard: (id, up) => ({ uid: Math.random(), id, up: !!up }),
-  addRelic: (run, id) => { if (!run.relics.includes(id)) { run.relics.push(id); RELICS[id].gain?.(run); } },
-  addCard: (run, id, up) => run.deck.push({ id, up: !!up }),
-  saveMeta: () => {},
-  codexCheck: () => {},
-  hud: () => {},
-  saveRun: () => {},
-  adopt: (r, w) => resumedSteps.push(['adopt', r.hp, w.x]),
-  title: () => resumedSteps.push(['title']),
-  openMap: async () => resumedSteps.push(['openMap']),
-  arrive: () => resumedSteps.push(['arrive']),
-  audioUnlock: () => resumedSteps.push(['audioUnlock']),
-  fightFoe: () => {},
-  fightFinalBoss: () => {},
-};
-
-let boundApi = null;
-const mockH = {
-  _noAutoLoop: true,
-  cfg: { godMode: true, oneShot: false, infEnergy: true, dmgMult: 5, noPopups: true, noJunk: true, freezeFoes: true, speedMult: 2.5, noVisualFx: true, autoBattle: false },
-  _bind(api) { boundApi = api; },
-};
-
-vm.runInNewContext(bridgeCode + '\n;this.attach = attachCrabHookBridge;', sandbox);
-sandbox.attach(mockH, mockSymbols);
-assert.ok(boundApi, 'bridge bound cleanly');
-
-// Check battle hooks
-assert.equal(battle.cost({ id: 'println' }), 0, 'infEnergy makes card cost 0');
-assert.equal(battle.outgoing(10), 50, 'dmgMult 5x');
-mockH.cfg.oneShot = true;
-assert.equal(battle.outgoing(10), 99990, 'oneShot 9999x');
-battle.wound(40);
-battle.loseHp(40);
-assert.equal(battle.player.hp, 50, 'godMode blocks wound & loseHp');
-battle.popups(3);
-assert.equal(battle.popupCount, 2, 'noPopups blocks new popups');
-battle.add('leakmem');
-assert.equal(battle.hand.length, 1, 'noJunk blocks adding junk');
-ENGINE.shake(1);
-assert.equal(ENGINE.shakes, 0, 'noVisualFx blocks shake');
-bv.red(1);
-assert.equal(bv.redCount, 0, 'noVisualFx blocks red flash');
-assert.equal(world.foesMove([]), null, 'freezeFoes suppresses foesMove');
-assert.equal(SPEEDS[0], 2.5, 'speedMult applied');
-
-// Check actions
-boundApi.clearPopupsAndDebuffs();
-assert.equal(battle.popupCount, 0, 'clearPopups');
-assert.equal(battle.player.st.weak, undefined, 'clearDebuffs');
-assert.equal(boundApi.upgradeAllDeck(), 1, 'upgradeAllDeck');
-assert.equal(boundApi.purgeJunk(), 2, 'purgeJunk removes deck + draw pile junk');
-assert.equal(boundApi.unlockAllRelics(), 2, 'unlockAllRelics');
-assert.equal(runObj.maxHp, 85, 'plush relic gain applied');
-boundApi.revealMap();
-assert.equal(world.seen[1599], 1, 'revealMap');
-boundApi.unlockGates();
-assert.equal(world.s.gates.g2, 1, 'unlockGates');
-boundApi.unlockCodex();
-assert.equal(META.seen.length, 4, 'unlockCodex');
-boundApi.unlockAchievements();
-assert.equal(META.achieved.length, 2, 'unlockAchievements');
-boundApi.unlockEndless();
-assert.ok(META.wins >= 1 && META.loop, 'unlockEndless');
-assert.equal(boundApi.instantWin(), true, 'instantWin');
-assert.equal(battle.over, 'win', 'battle marked win');
-assert.equal(bv.pumps, 1, 'bv.pump() triggered');
-
-// Check seamless auto-resume for Console/Bookmarklet mode (normal + hard mode)
-sandbox.localStorage.setItem('crab-save', JSON.stringify({ run: { hp: 66, flags: {} }, world: { x: 12 } }));
-await boundApi.resumeRun('normal');
-assert.deepEqual(
-  resumedSteps,
-  [['audioUnlock'], ['adopt', 66, 12], ['openMap'], ['arrive']],
-  'resumeRun unlocks audio, adopts saved run, opens map, and arrives seamlessly'
-);
-resumedSteps = [];
-sandbox.localStorage.setItem('crab-hard', JSON.stringify({ run: { hp: 55, hard: { left: 10 }, flags: {} }, world: { x: 7 } }));
-await boundApi.resumeRun('hard');
-assert.deepEqual(
-  resumedSteps,
-  [['audioUnlock'], ['adopt', 55, 7], ['openMap'], ['arrive']],
-  'resumeRun supports Hard Mode crab-hard save seamlessly'
-);
-
-console.log('  [PASS] all 26 functional bridge & auto-resume assertions passed!');
-
-// 4. End-to-end simulation of AudioContext / HTMLAudio isolation (prevents double BGM!)
-console.log('\n=== 4. Audio Isolation & Double-BGM Prevention Verification ===');
+// 4. Direct unit test of installIsolation (rAF, localStorage, Web Audio, HTMLAudio -> zero double BGM!)
+console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
 {
   class FakeBaseAudioContext {
     constructor() { this._state = 'running'; this._time = 12.5; this.suspended = 0; this.closed = 0; }
@@ -372,6 +393,7 @@ console.log('\n=== 4. Audio Isolation & Double-BGM Prevention Verification ===')
   const oldCtx = new FakeAudioContext();
   const oldAudio = new FakeHTMLMediaElement('assets/bgm/title.mp3');
   let oldAeCalled = 0;
+  let rafCalls = 0;
 
   const listeners = new Map();
   const fakeWin = {
@@ -381,7 +403,7 @@ console.log('\n=== 4. Audio Isolation & Double-BGM Prevention Verification ===')
     OscillatorNode: FakeOscillatorNode,
     HTMLMediaElement: FakeHTMLMediaElement,
     Audio: FakeHTMLMediaElement,
-    requestAnimationFrame: cb => 1,
+    requestAnimationFrame: () => ++rafCalls,
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type).push(fn);
@@ -396,31 +418,18 @@ console.log('\n=== 4. Audio Isolation & Double-BGM Prevention Verification ===')
     if (oldCtx.state !== 'running') oldCtx.resume();
   });
 
-  // Run just the audio-isolation portion against fakeWin
-  const mainSrc = fs.readFileSync('./src/main.js', 'utf8');
-  const startIdx = mainSrc.indexOf('// Audio isolation:');
-  const endIdx = mainSrc.indexOf('const cleanupOldDom');
-  assert.ok(startIdx > 0 && endIdx > startIdx, 'audio isolation block located');
-  const isoSnippet = mainSrc.slice(startIdx, endIdx);
+  const written = new Map();
+  const fakeStorageProto = { setItem(k, v) { written.set(k, v); } };
+  const fakeLocalStore = Object.create(fakeStorageProto);
 
-  const isoEnv = {
-    GEN: 424242,
-    origRAF: () => 0,
-    origSetItem: () => {},
-    origStillBooting: false,
-    Storage: { prototype: { setItem: () => {} } },
-    KeyboardEvent: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
-    window: fakeWin,
-    document: { querySelectorAll: () => [] },
-    Float32Array,
-    Object,
-    Math,
-    Promise,
-  };
-  vm.runInNewContext(
-    isoSnippet + '\n;this.exported = { PatchedAudioCtx, PatchedAudio, SilentAudioCtx };',
-    isoEnv
-  );
+  const iso = installIsolation({
+    win: fakeWin,
+    doc: { querySelectorAll: () => [] },
+    storageProto: fakeStorageProto,
+    localStore: fakeLocalStore,
+    KeyboardEventCtor: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
+    silenceImmediately: true,
+  });
 
   // Verify old already-running AudioContext was immediately killed by silenceOldAudio()!
   assert.equal(oldAeCalled, 1, 'old ae() listener triggered via synthetic keydown');
@@ -447,18 +456,27 @@ console.log('\n=== 4. Audio Isolation & Double-BGM Prevention Verification ===')
   assert.equal(oldAudio.pauses, 1, 'old HTMLAudioElement paused');
 
   // Verify patched module's tagged AudioContext & Audio work normally!
-  const newCtx = new isoEnv.exported.PatchedAudioCtx();
+  const newCtx = new iso.PatchedAudioCtx();
   assert.equal(newCtx.state, 'running', 'patched AudioContext state works normally');
   assert.equal(newCtx.currentTime, 12.5, 'patched AudioContext currentTime works normally');
   assert.equal(newCtx.closed, 0, 'patched AudioContext NOT closed');
   const newSrcNode = new FakeAudioBufferSourceNode(newCtx);
   newSrcNode.start();
   assert.equal(newSrcNode.started, 1, 'patched AudioBufferSourceNode.start works normally');
-  const newAudio = new isoEnv.exported.PatchedAudio('assets/bgm/map.mp3');
+  const newAudio = new iso.PatchedAudio('assets/bgm/map.mp3');
   await newAudio.play();
   assert.equal(newAudio.plays, 1, 'patched HTMLAudioElement.play works normally');
 
-  console.log('  [PASS] all 15 audio isolation & double-BGM prevention assertions passed!');
+  // Verify rAF & localStorage isolation
+  assert.equal(fakeWin.requestAnimationFrame(() => {}), 0, 'untagged old rAF blocked');
+  assert.equal(iso.taggedRAF(() => {}), 1, 'generation-tagged rAF allowed');
+  fakeLocalStore.setItem('crab-hard', 'corrupt');
+  assert.equal(written.has('crab-hard'), false, 'old module blocked from overwriting protected save key');
+  iso.safeSetItem('crab-hard', 'clean');
+  assert.equal(written.get('crab-hard'), 'clean', 'safeSetItem writes protected save key');
+  iso.restore();
+
+  console.log('  [PASS] all 19 audio, rAF & storage isolation assertions passed!');
 }
 
 // 5. Smart Auto Battle AI Verification
@@ -569,9 +587,9 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   };
   const autoState = { run: { hp: 40, maxHp: 75, gold: 0, deck: [], relics: [] }, bv: abv };
   const autoEnv = {
-    document: { querySelector: () => null, querySelectorAll: () => [] },
-    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-    location: { reload: () => {} },
+    doc: { querySelector: () => null, querySelectorAll: () => [] },
+    storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    loc: { reload: () => {} },
   };
   let autoApi = null;
   const autoH = {
@@ -579,8 +597,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     cfg: { autoBattle: true, godMode: false, oneShot: false, infEnergy: false, dmgMult: 1, noPopups: false, noJunk: false, freezeFoes: false, speedMult: 1, noVisualFx: false },
     _bind(api) { autoApi = api; },
   };
-  vm.runInNewContext(bridgeCode + '\n;this.attach = attachCrabHookBridge;', autoEnv);
-  autoEnv.attach(autoH, { BattleEngine: AutoBattleEngine, CARDS: autoCards, STATE: autoState, SPEEDS: [1, 1.8] });
+  attachCrabHookBridge(autoH, { BattleEngine: AutoBattleEngine, CARDS: autoCards, STATE: autoState, SPEEDS: [1, 1.8] }, autoEnv);
 
   // 5a. Auto-closes popups first
   ab.popupCount = 2;
@@ -721,14 +738,12 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(ab.played.at(-1).id, 'fearless', 'plays real X-cost fearless when energy > 0');
 
   // 5k. Anti-suicide buff & conflict protection
-  // - Skip `leak` when no extra energy is needed (prevents burning HP for unused energy)
   ab.energy = 3;
   ab.player.hp = 50;
   ab.hand = [{ uid: 61, id: 'leak' }];
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 7, 'skips self-damaging leak when extra energy is not needed');
 
-  // - Skip `leak` & `nightly` under infEnergy (no need to self-bleed for energy)
   autoH.cfg.infEnergy = true;
   ab.energy = 3;
   ab.player.hp = 60;
@@ -737,21 +752,18 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(abv.ended, 8, 'skips leak & nightly when infEnergy is on and godMode is off');
   autoH.cfg.infEnergy = false;
 
-  // - Skip `nightly` when HP is low
   ab.energy = 2;
   ab.player.hp = 20;
   ab.hand = [{ uid: 64, id: 'nightly' }];
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 9, 'skips nightly bleed buff when HP is low');
 
-  // - Never suicide into `conflict` recoil with a 0-cost card when HP <= conflictCount
   ab.energy = 0;
   ab.player.hp = 2;
   ab.hand = [{ uid: 65, id: 'conflict' }, { uid: 66, id: 'conflict' }, { uid: 67, id: 'macro' }];
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 10, 'skips 0-cost card when conflict recoil would kill player');
 
-  // - Never suicide via `unsafe` even on a lethal hit when HP <= unsafe HP cost (loseHp fires BEFORE dmg!)
   ab.energy = 2;
   ab.player.hp = 6;
   ab.enemies[0].hp = 10;
@@ -766,7 +778,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.player.hp = 40;
   ab.enemies[0].hp = 50; ab.enemies[0].move = { dmg: 10, times: 1 };
   ab.enemies[1].hp = 50; ab.enemies[1].alive = true; ab.enemies[1].move = { block: 8 };
-  // x_ship skips when 0 junk in hand, plays when ai_sorry is in hand
   ab.hand = [{ uid: 70, id: 'x_ship' }];
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 12, 'skips x_ship when 0 junk cards in hand');
@@ -774,7 +785,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_ship', 'plays x_ship when ai_sorry junk is in hand (does not waste ai_sorry first)');
 
-  // x_short skips when hand.length > 3, plays when hand.length <= 3
   ab.energy = 2;
   ab.hand = [
     { uid: 73, id: 'x_short' },
@@ -788,20 +798,17 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_short', 'plays x_short before attack when hand.length <= 3');
 
-  // x_idle targets non-attacking enemy (e1) for 3x damage
   ab.energy = 2;
   ab.hand = [{ uid: 79, id: 'x_idle' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).target, 1, 'x_idle targets non-attacking enemy for 3x damage');
 
-  // x_paste respects pickOf (only attacks, skips borrowck)
   ab.energy = 2;
   ab.hand = [{ uid: 80, id: 'x_paste' }, { uid: 81, id: 'borrowck' }, { uid: 82, id: 'println' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_paste', 'plays x_paste setup card');
   assert.equal(ab.played.at(-1).pick, 82, 'x_paste pickOf selects attack println, not skill borrowck');
 
-  // Hard Mode `halt` bug plays LAST (after normal x_hit), and `blood` bug won't suicide at low HP
   ab.energy = 2;
   ab.player.hp = 40;
   ab.hand = [{ uid: 83, id: 'x_hit', bugs: ['halt'] }, { uid: 84, id: 'x_hit' }];
@@ -820,12 +827,10 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.player.block = 0;
   ab.enemies[0] = { i: 0, id: 'e404', hp: 50, maxHp: 70, block: 0, alive: true, st: { dodge: 1 }, key: 'none', move: { dmg: 14, times: 1 }, def: {} };
   ab.enemies[1] = { i: 1, id: 'git', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 8, times: 1 }, def: {} };
-  // Normal attack targets non-dodge git first instead of 50%-miss e404
   ab.hand = [{ uid: 86, id: 'println' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).target, 1, 'normal attack targets non-dodge enemy over e404');
 
-  // Solo e404: strongly prefers 100%-accurate sure/AoE (turbofish) or RIIR over higher-raw missable attack (move_heavy)
   ab.enemies[1].alive = false;
   ab.energy = 2;
   ab.hand = [{ uid: 87, id: 'move_heavy' }, { uid: 88, id: 'turbofish' }];
@@ -837,20 +842,17 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'riir', 'prefers guaranteed RIIR over missable println vs e404');
 
-  // Solo e404 with only normal attack: still attacks (never stalls forever)
   ab.energy = 1;
   ab.hand = [{ uid: 91, id: 'println' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'println', 'still plays normal attack vs e404 when no sure/AoE/RIIR in hand');
 
-  // Svelte (slim caps 1st hit to 1): peels slim with cheap println before throwing move_heavy
   ab.enemies[0] = { i: 0, id: 'svelte', hp: 35, maxHp: 35, block: 0, alive: true, slim: true, st: {}, key: 'atk', move: { dmg: 9, times: 1 }, def: {} };
   ab.energy = 2;
   ab.hand = [{ uid: 92, id: 'move_heavy' }, { uid: 93, id: 'println' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'println', 'peels svelte slim shield with cheap println before nuke');
 
-  // Corro (thorns): refuses to suicide into thorns when HP is low and unblocked
   ab.enemies[0] = { i: 0, id: 'corro', hp: 80, maxHp: 105, block: 0, alive: true, st: { thorns: 5 }, key: 'poke', move: { dmg: 13, times: 1 }, def: {} };
   ab.player.hp = 5;
   ab.player.block = 0;
@@ -859,7 +861,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 15, 'refuses to suicide into corro thorns recoil when HP <= thorns');
 
-  // JavaScript (hidden intent): sees through undefined intent and blocks incoming damage
   ab.enemies[0] = { i: 0, id: 'javascript', hp: 44, maxHp: 44, block: 0, alive: true, st: {}, key: 'plus', move: { dmg: 15, times: 1 }, def: { hidden: true } };
   ab.player.hp = 30;
   ab.player.block = 0;
@@ -868,7 +869,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'borrowck', 'sees through javascript hidden intent and blocks incoming 15 dmg');
 
-  // C (core dumped 10 dmg on death BEFORE checkWin): refuses to kill C when HP+block <= 10, blocks first!
   ab.enemies[0] = { i: 0, id: 'c', hp: 6, maxHp: 64, block: 0, alive: true, st: {}, key: 'cpy', move: { block: 5 }, def: {} };
   ab.player.hp = 8;
   ab.player.block = 0;
@@ -877,7 +877,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'borrowck', 'blocks before killing C so core-dumped 10 dmg does not kill player');
 
-  // Redis (cache break 8 dmg on 1st shield break): refuses to break shield and suicide at 6 HP
   ab.enemies[0] = { i: 0, id: 'redis', hp: 46, maxHp: 46, block: 8, hole: false, alive: true, st: { keep: 1 }, key: 'set', move: { block: 5 }, def: {} };
   ab.player.hp = 6;
   ab.player.block = 0;
@@ -886,7 +885,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 16, 'refuses to break redis shield when cache-break 8 dmg would kill player');
 
-  // PHP (unrevived): does NOT treat killing unrevived PHP as battle-ending killsAll for suicidal unsafe card
   ab.enemies[0] = { i: 0, id: 'php', hp: 20, maxHp: 60, block: 0, alive: true, revived: false, st: {}, key: 'query', move: { dmg: 10, times: 1 }, def: { revive: () => 20 } };
   ab.player.hp = 10;
   ab.player.block = 0;
@@ -895,7 +893,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 17, 'does not treat unrevived PHP as killsAll for risky unsafe self-damage');
 
-  // Vue.js (two-way binding): skips unnecessary pure block card when vuejs is not attacking
   ab.enemies[0] = { i: 0, id: 'vuejs', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'comp', move: { block: 5 }, def: {} };
   ab.player.hp = 40;
   ab.player.block = 0;
@@ -904,9 +901,8 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 18, 'skips pure block card vs non-attacking vuejs to avoid feeding it free block');
 
-  // 5n. Card synergy & anti-waste checks (`x_heal` full HP, `deprecated`->`macro`->nuke, `martyr`->`flyer`, full-hand draw, `d_catch` vs big hit)
+  // 5n. Card synergy & anti-waste checks
   ab.turn++;
-  // - x_heal skipped at full HP even when 0-cost
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
   ab.player.hp = 75;
   ab.player.maxHp = 75;
@@ -917,7 +913,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 19, 'skips exhaustable x_heal at full HP even at 0 cost');
 
-  // - deprecated plays BEFORE macro, and once macro is active, big nuke (move_heavy) uses macro instead of deprecated
   ab.player.hp = 50;
   ab.energy = 3;
   ab.hand = [{ uid: 104, id: 'macro' }, { uid: 105, id: 'deprecated' }, { uid: 106, id: 'move_heavy' }];
@@ -929,13 +924,11 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(ab.played.at(-1).id, 'move_heavy', 'when macro is active, fires heavy attack instead of letting deprecated steal 2x');
   ab.player.st = {};
 
-  // - martyr plays BEFORE flyer so flyer gets extra RIIR stacks
   ab.energy = 2;
   ab.hand = [{ uid: 109, id: 'flyer' }, { uid: 110, id: 'martyr' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'martyr', 'plays martyr power BEFORE flyer so flyer gains bonus RIIR');
 
-  // - pure draw card (`zero_cost`) skipped when hand is full (10 cards -> avoids burning draw & exhausting card)
   ab.energy = 0;
   ab.hand = [
     { uid: 111, id: 'zero_cost' },
@@ -946,25 +939,22 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 20, 'skips pure draw card when hand is already full (10 cards)');
 
-  // - d_catch triggers against massive unblocked hit (>=15) even outside Omega `free`
   ab.enemies[0].move = { dmg: 36, times: 1 };
   ab.energy = 1;
   ab.hand = [{ uid: 121, id: 'd_catch' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'd_catch', 'uses d_catch to nullify massive 36-dmg incoming hit');
 
-  // 5o. Relic & Hard Mode bug ordering (`keyboard` multi-hit, `usb` 3-cost first, `firewall` free 6 block, `n2` play-early)
+  // 5o. Relic & Hard Mode bug ordering
   ab.turn++;
   ab.enemies[0] = { i: 0, id: 'e0', hp: 100, maxHp: 100, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 5, times: 1 }, def: {} };
   ab.player.hp = 50; ab.player.block = 0; ab.player.st = {};
-  // - `firewall` covers <=6 dmg for free: attack with println instead of wasting energy on borrowck
   ab.relics = new Set(['firewall']);
   ab.energy = 1;
   ab.hand = [{ uid: 123, id: 'borrowck' }, { uid: 124, id: 'println' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'println', 'attacks instead of blocking <=6 dmg already covered by firewall relic');
 
-  // - `keyboard` (+8/hit on 1st attack): plays 4-hit x_loop (+32 bonus dmg) before single-hit deprecated
   ab.relics = new Set(['keyboard']);
   ab.flags = {};
   ab.energy = 2;
@@ -972,7 +962,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_loop', 'uses 4-hit x_loop to maximize keyboard +8/hit before deprecated');
 
-  // - `usb` (1st >=2-cost card free): picks 3-cost x_rewrite over 2-cost mut_borrow
   ab.relics = new Set(['usb']);
   ab.flags = {};
   ab.energy = 1;
@@ -981,18 +970,16 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(ab.played.at(-1).id, 'x_rewrite', 'uses usb free-cast on 3-cost x_rewrite over 2-cost mut_borrow');
   ab.relics = new Set();
 
-  // - `n2` bug plays early before cost balloons
   ab.energy = 2;
   ab.hand = [{ uid: 129, id: 'x_hit' }, { uid: 130, id: 'x_hit', bugs: ['n2'] }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).uid, 130, 'plays n2-bugged card early before its cost escalates');
 
-  // 5p. Thorns survival (`corro` / `lint`): never chip yourself into lethal enemy attack, count multi-hit `fearless`/`gc` thorns, shield before hitting, prefer RIIR!
+  // 5p. Thorns survival (`corro` / `lint`)
   ab.turn++;
   ab.relics = new Set();
   ab.flags = {};
   ab.player.st = {};
-  // - `corro` attacking for 16 with thorns=2; player has 18 HP + 2 Block. Attacking eats the 2 Block -> takes 16 -> 2 HP (critical <=4) -> MUST NOT attack!
   ab.enemies[0] = { i: 0, id: 'corro', hp: 80, maxHp: 105, block: 0, alive: true, st: { thorns: 2 }, key: 'poke', move: { dmg: 16, times: 1 }, def: {} };
   ab.enemies[1].alive = false;
   ab.player.hp = 18;
@@ -1002,7 +989,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 21, 'refuses to attack corro when thorns eating block would leave player dying to enemy attack');
 
-  // - `fearless` (x=3) into corro (thorns=4 -> 3*4=12 thorns!) when player has 10 HP & 0 Block: MUST NOT suicide!
   ab.enemies[0] = { i: 0, id: 'corro', hp: 90, maxHp: 105, block: 0, alive: true, st: { thorns: 4 }, key: 'ball', move: { block: 16 }, def: {} };
   ab.player.hp = 10;
   ab.player.block = 0;
@@ -1011,7 +997,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 22, 'counts 3x fearless hitAll thorns (12 dmg) and blocks suicide');
 
-  // - Non-attacking corro (thorns=2), player has 0 Block + [println, borrowck]: puts up borrowck FIRST to absorb thorns!
   ab.player.hp = 40;
   ab.player.block = 0;
   ab.energy = 2;
@@ -1019,7 +1004,6 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'borrowck', 'puts up block BEFORE attacking thorns enemy so block absorbs thorns');
 
-  // - Against corro (thorns=2), prefers thorn-free RIIR skill over eating thorns with println
   ab.player.hp = 40;
   ab.player.block = 0;
   ab.energy = 1;
@@ -1027,7 +1011,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'riir', 'prefers thorn-free RIIR skill over eating thorns with println');
 
-  // 5q. Martyr (殉道者光环): skips when deck has 0 RIIR/consensus, beats 0-cost `online` even vs e404, and scales multi-hit `issues` when active
+  // 5q. Martyr (殉道者光环)
   ab.turn++;
   ab.draw_ = []; ab.discard = [];
   ab.player.st = {};
@@ -1037,13 +1021,11 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 23, 'skips martyr when deck has zero RIIR cards and no consensus');
 
-  // Even vs e404 with low HP, martyr strictly plays BEFORE 0-cost `online` so online gains bonus RIIR
   ab.energy = 1;
   ab.hand = [{ uid: 138, id: 'online' }, { uid: 139, id: 'martyr' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'martyr', 'plays martyr strictly BEFORE 0-cost online even vs e404');
 
-  // When martyr (+3) is active, 3-hit `issues` (3*(4+3)=21 RIIR) beats 10-dmg `println`
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { block: 5 }, def: {} };
   ab.player.st = { martyr: 3 };
   ab.energy = 1;
@@ -1052,7 +1034,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(ab.played.at(-1).id, 'issues', 'counts active st.martyr bonus on multi-hit issues over println');
   ab.player.st = {};
 
-  // 5r. Dead-power skipping (`own_system`/`arcmutex`/`pain` with 0 triggers), `x_same` before breaking shield, `rfc` multi-hit target
+  // 5r. Dead-power skipping, `x_same` before breaking shield, `rfc` multi-hit target, life-saving block
   ab.turn++;
   ab.draw_ = []; ab.discard = []; ab.player.st = {};
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} };
@@ -1062,13 +1044,11 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 24, 'skips own_system, arcmutex, and pain when deck has zero matching trigger cards');
 
-  // `rfc` targets 4-hit attacker (e1, saves 8 dmg) over 1-hit attacker (e0, saves 2 dmg)
   ab.energy = 1;
   ab.hand = [{ uid: 145, id: 'rfc' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).target, 1, 'rfc targets multi-hit attacker to maximize pride-reduction value');
 
-  // `x_same` copies big enemy block (20) BEFORE attack (`move_heavy`) breaks it
   ab.enemies[1].alive = false;
   ab.enemies[0] = { i: 0, id: 'redis', hp: 50, maxHp: 50, block: 20, hole: false, alive: true, st: { keep: 1 }, key: 'set', move: { dmg: 18, times: 1 }, def: {} };
   ab.player.hp = 40; ab.player.block = 0;
@@ -1077,14 +1057,12 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_same', 'plays x_same to copy big enemy block BEFORE attack breaks it');
 
-  // `own_system` plays BEFORE 0-cost `zero_cost` (`move` card) so zero_cost grants bonus block!
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
   ab.energy = 1;
   ab.hand = [{ uid: 148, id: 'zero_cost' }, { uid: 149, id: 'own_system' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'own_system', 'plays own_system BEFORE 0-cost move draw card zero_cost');
 
-  // Life-saving block card is ALLOWED even when `react` useEffect (+2 ping) leaves projected HP <= 4 (improves over dying!)
   ab.enemies[0] = { i: 0, id: 'react', hp: 80, maxHp: 124, block: 0, alive: true, count: 1, st: {}, key: 'strict', move: { dmg: 22, times: 1 }, def: {} };
   ab.player.hp = 14; ab.player.block = 0;
   ab.energy = 1;

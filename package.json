@@ -1,6 +1,6 @@
 {
   "name": "crabhook-adventure",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "type": "module",
   "description": "ImGui trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)",

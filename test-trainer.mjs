@@ -478,7 +478,15 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     d_quit: { id: 'd_quit', type: 'skill', target: 'enemy', cost: 1, rarity: 'dirty', school: 'dirty', kw: ['exhaust'], n: {} },
     asm: { id: 'asm', type: 'attack', target: 'enemy', cost: 1, rarity: 'legendary', school: 'unsafe', kw: ['unsafe'], n: { hp: 6, dmg: 38 } },
     gc: { id: 'gc', type: 'attack', target: 'all', cost: 1, rarity: 'rare', school: 'unsafe', kw: [], n: { dmg: 6 }, up: { dmg: 9 } },
-    bench: { id: 'bench', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'riir', kw: ['sure'], n: { mul: 2 } },
+    bench: { id: 'bench', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'riir', kw: ['sure'], n: { mul: 2 }, up: { mul: 3 } },
+    flyer: { id: 'flyer', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'riir', kw: [], n: { riir: 4 }, up: { riir: 6 } },
+    deprecated: { id: 'deprecated', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'riir', kw: [], n: { dmg: 5, vuln: 2 } },
+    martyr: { id: 'martyr', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'riir', kw: [], n: { v: 2 } },
+    zero_cost: { id: 'zero_cost', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: ['move'], n: { draw: 3 } },
+    x_heal: { id: 'x_heal', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', ai: true, kw: ['exhaust'], n: { heal: 9 } },
+    x_loop: { id: 'x_loop', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { dmg: 5, times: 4 } },
+    x_rewrite: { id: 'x_rewrite', type: 'attack', target: 'enemy', cost: 3, rarity: 'legendary', school: 'ai', ai: true, kw: [], n: { dmg: 60 } },
+    mut_borrow: { id: 'mut_borrow', type: 'attack', target: 'enemy', cost: 2, rarity: 'uncommon', school: 'own', kw: ['borrow'], n: { dmg: 15 } },
     turbofish: { id: 'turbofish', type: 'attack', target: 'all', cost: 1, rarity: 'uncommon', school: 'neutral', kw: ['sure'], n: { dmg: 7 }, up: { dmg: 10 } },
     riir: { id: 'riir', type: 'skill', target: 'enemy', cost: 1, rarity: 'common', school: 'riir', kw: [], n: { riir: 6 }, up: { riir: 9 } },
     move_heavy: { id: 'move_heavy', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: ['move'], n: { dmg: 17 } },
@@ -497,7 +505,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   class AutoBattleEngine {
     constructor() {
       this.turn = 1; this.energy = 2; this.maxEnergy = 3; this.over = null; this.paused = null;
-      this.flags = {}; this.popupCount = 0; this.inspector = null;
+      this.flags = {}; this.popupCount = 0; this.inspector = null; this.relics = new Set();
       this.player = { hp: 40, maxHp: 75, block: 0, st: {} };
       this.enemies = [
         { i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 5, times: 1 }, def: {} },
@@ -509,6 +517,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       this.trash = [];
       this.played = [];
     }
+    has(id) { return this.relics.has(id); }
     alive() { return this.enemies.filter(e => e.alive); }
     anyAttack() { return this.alive().some(e => e.move?.dmg != null); }
     intentView(e) {
@@ -516,10 +525,13 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       return e.move ? { dmg: e.move.dmg, times: e.move.times || 1 } : null;
     }
     incoming(e, n) { return n; }
-    outgoing(n) { return n; }
+    outgoing(n) { return n + (this.has('keyboard') && !this.flags.keyed ? 8 : 0); }
     cost(c) {
       const base = autoCards[c.id].cost;
-      return base === 'X' ? (c.free ? 0 : 'X') : (c.free ? 0 : base);
+      if (base === 'X') return c.free ? 0 : 'X';
+      if (c.free) return 0;
+      if (typeof base === 'number' && base >= 2 && this.has('usb') && !this.flags.usb) return 0;
+      return base;
     }
     canPlay(c) {
       const d = autoCards[c.id];
@@ -629,19 +641,45 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(ab.played.at(-1).id, 'gc', 'plays gc when junk exists in discard pile');
   ab.discard = [];
 
-  // 5h. Bench skips when no enemy has RIIR stacks, and plays when RIIR > 0
+  // 5h. Bench preserves RIIR stacks on healthy enemies, plays RIIR cards first, and fires on lethal / end-of-turn finish / big stacks
   ab.energy = 1;
-  ab.enemies.forEach(e => { e.st = {}; });
+  ab.enemies[0].hp = 120; ab.enemies[0].block = 0; ab.enemies[0].st = {};
+  ab.enemies[1].st = {};
   ab.hand = [{ uid: 49, id: 'bench' }];
   autoApi.stepAutoBattle();
   assert.equal(abv.ended, 3, 'skips bench when no enemy has riir stacks');
 
+  // Healthy enemy (120 HP) with only 8 RIIR: holds bench instead of halving stacks to 4!
   ab.energy = 1;
   ab.enemies[0].st = { riir: 8 };
   ab.hand = [{ uid: 51, id: 'bench' }];
   autoApi.stepAutoBattle();
-  assert.equal(ab.played.at(-1).id, 'bench', 'plays bench when target has riir');
+  assert.equal(abv.ended, 4, 'holds bench on healthy enemy with low/medium RIIR (8) so stacks keep ticking');
+
+  // Even with high RIIR (20), plays playable RIIR-stacking flyer FIRST before detonating bench!
+  ab.energy = 2;
+  ab.enemies[0].st = { riir: 20 };
+  ab.hand = [{ uid: 510, id: 'bench' }, { uid: 511, id: 'flyer' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'flyer', 'stacks flyer BEFORE detonating bench even at high RIIR (20)');
+
+  // Fires bench when dmg + end-of-turn halved RIIR tick finishes enemy (24 HP <= 10*2 + 5)
+  ab.energy = 1;
+  ab.enemies[0].hp = 24;
+  ab.enemies[0].st = { riir: 10 };
+  ab.hand = [{ uid: 512, id: 'bench' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'bench', 'fires bench as finisher when bench dmg + remaining RIIR tick kills target');
   assert.equal(ab.played.at(-1).target, 0, 'bench targets enemy with riir');
+
+  // Fires bench+ with vuln (1.5x) exact lethal: 10 * 3 * 1.5 = 45 >= 45
+  ab.energy = 1;
+  ab.enemies[0].hp = 45;
+  ab.enemies[0].st = { riir: 10, vuln: 2 };
+  ab.hand = [{ uid: 513, id: 'bench', up: true }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'bench', 'accounts for vuln 1.5x on bench+ lethal');
+  ab.enemies[0].hp = 50;
   ab.enemies[0].st = {};
 
   // 5i. d_quit skips when no enemy is attacking; d_btw plays before attacks
@@ -649,7 +687,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.enemies.forEach(e => { e.move = { block: 5 }; });
   ab.hand = [{ uid: 52, id: 'd_quit' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 4, 'skips d_quit when no enemy intends to attack');
+  assert.equal(abv.ended, 5, 'skips d_quit when no enemy intends to attack');
 
   ab.energy = 2;
   ab.enemies[0].move = { dmg: 10, times: 1 };
@@ -662,7 +700,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.energy = 3;
   ab.hand = [{ uid: 55, id: 'fearless', free: true }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 5, 'skips 0-cost/free fearless because x=0 deals 0 damage');
+  assert.equal(abv.ended, 6, 'skips 0-cost/free fearless because x=0 deals 0 damage');
 
   ab.energy = 2;
   ab.hand = [{ uid: 56, id: 'clone' }, { uid: 57, id: 'fearless' }, { uid: 58, id: 'println' }];
@@ -681,7 +719,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.player.hp = 50;
   ab.hand = [{ uid: 61, id: 'leak' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 6, 'skips self-damaging leak when extra energy is not needed');
+  assert.equal(abv.ended, 7, 'skips self-damaging leak when extra energy is not needed');
 
   // - Skip `leak` & `nightly` under infEnergy (no need to self-bleed for energy)
   autoH.cfg.infEnergy = true;
@@ -689,7 +727,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.player.hp = 60;
   ab.hand = [{ uid: 62, id: 'leak' }, { uid: 63, id: 'nightly' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 7, 'skips leak & nightly when infEnergy is on and godMode is off');
+  assert.equal(abv.ended, 8, 'skips leak & nightly when infEnergy is on and godMode is off');
   autoH.cfg.infEnergy = false;
 
   // - Skip `nightly` when HP is low
@@ -697,14 +735,14 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.player.hp = 20;
   ab.hand = [{ uid: 64, id: 'nightly' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 8, 'skips nightly bleed buff when HP is low');
+  assert.equal(abv.ended, 9, 'skips nightly bleed buff when HP is low');
 
   // - Never suicide into `conflict` recoil with a 0-cost card when HP <= conflictCount
   ab.energy = 0;
   ab.player.hp = 2;
   ab.hand = [{ uid: 65, id: 'conflict' }, { uid: 66, id: 'conflict' }, { uid: 67, id: 'macro' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 9, 'skips 0-cost card when conflict recoil would kill player');
+  assert.equal(abv.ended, 10, 'skips 0-cost card when conflict recoil would kill player');
 
   // - Never suicide via `unsafe` even on a lethal hit when HP <= unsafe HP cost (loseHp fires BEFORE dmg!)
   ab.energy = 2;
@@ -713,7 +751,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.enemies[1].alive = false;
   ab.hand = [{ uid: 68, id: 'asm' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 10, 'blocks unsafe card when hp <= unsafe hp cost even if attack would kill enemy');
+  assert.equal(abv.ended, 11, 'blocks unsafe card when hp <= unsafe hp cost even if attack would kill enemy');
   ab.enemies[1].alive = true;
 
   // 5l. Hard Mode new cards & AI bugs (`x_ship`, `x_short`, `x_idle`, `x_paste`, `blood`, `halt`, `ai_sorry`)
@@ -724,7 +762,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   // x_ship skips when 0 junk in hand, plays when ai_sorry is in hand
   ab.hand = [{ uid: 70, id: 'x_ship' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 11, 'skips x_ship when 0 junk cards in hand');
+  assert.equal(abv.ended, 12, 'skips x_ship when 0 junk cards in hand');
   ab.hand = [{ uid: 71, id: 'x_ship' }, { uid: 72, id: 'ai_sorry' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_ship', 'plays x_ship when ai_sorry junk is in hand (does not waste ai_sorry first)');
@@ -738,7 +776,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     { uid: 76, id: 'ai_sorry' },
   ];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 12, 'skips x_short when hand has > 3 cards (would do nothing)');
+  assert.equal(abv.ended, 13, 'skips x_short when hand has > 3 cards (would do nothing)');
   ab.hand = [{ uid: 77, id: 'x_short' }, { uid: 78, id: 'println' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_short', 'plays x_short before attack when hand.length <= 3');
@@ -767,7 +805,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.player.hp = 4;
   ab.hand = [{ uid: 85, id: 'x_hit', bugs: ['blood'] }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 13, 'blocks blood-bugged card when HP would drop to 0');
+  assert.equal(abv.ended, 14, 'blocks blood-bugged card when HP would drop to 0');
 
   // 5m. e404 (找不到蟹 / dodge), svelte (slim), and corro (thorns) adaptation
   ab.energy = 2;
@@ -812,7 +850,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.energy = 1;
   ab.hand = [{ uid: 94, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 14, 'refuses to suicide into corro thorns recoil when HP <= thorns');
+  assert.equal(abv.ended, 15, 'refuses to suicide into corro thorns recoil when HP <= thorns');
 
   // JavaScript (hidden intent): sees through undefined intent and blocks incoming damage
   ab.enemies[0] = { i: 0, id: 'javascript', hp: 44, maxHp: 44, block: 0, alive: true, st: {}, key: 'plus', move: { dmg: 15, times: 1 }, def: { hidden: true } };
@@ -839,7 +877,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.energy = 1;
   ab.hand = [{ uid: 99, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 15, 'refuses to break redis shield when cache-break 8 dmg would kill player');
+  assert.equal(abv.ended, 16, 'refuses to break redis shield when cache-break 8 dmg would kill player');
 
   // PHP (unrevived): does NOT treat killing unrevived PHP as battle-ending killsAll for suicidal unsafe card
   ab.enemies[0] = { i: 0, id: 'php', hp: 20, maxHp: 60, block: 0, alive: true, revived: false, st: {}, key: 'query', move: { dmg: 10, times: 1 }, def: { revive: () => 20 } };
@@ -848,7 +886,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.energy = 2;
   ab.hand = [{ uid: 100, id: 'asm' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 16, 'does not treat unrevived PHP as killsAll for risky unsafe self-damage');
+  assert.equal(abv.ended, 17, 'does not treat unrevived PHP as killsAll for risky unsafe self-damage');
 
   // Vue.js (two-way binding): skips unnecessary pure block card when vuejs is not attacking
   ab.enemies[0] = { i: 0, id: 'vuejs', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'comp', move: { block: 5 }, def: {} };
@@ -857,16 +895,139 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.energy = 1;
   ab.hand = [{ uid: 101, id: 'borrowck' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 17, 'skips pure block card vs non-attacking vuejs to avoid feeding it free block');
+  assert.equal(abv.ended, 18, 'skips pure block card vs non-attacking vuejs to avoid feeding it free block');
 
-  // 5n. Ends turn cleanly when out of energy
+  // 5n. Card synergy & anti-waste checks (`x_heal` full HP, `deprecated`->`macro`->nuke, `martyr`->`flyer`, full-hand draw, `d_catch` vs big hit)
+  ab.turn++;
+  // - x_heal skipped at full HP even when 0-cost
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
+  ab.player.hp = 75;
+  ab.player.maxHp = 75;
+  ab.player.block = 0;
+  ab.player.st = {};
+  ab.energy = 1;
+  ab.hand = [{ uid: 103, id: 'x_heal' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 19, 'skips exhaustable x_heal at full HP even at 0 cost');
+
+  // - deprecated plays BEFORE macro, and once macro is active, big nuke (move_heavy) uses macro instead of deprecated
+  ab.player.hp = 50;
+  ab.energy = 3;
+  ab.hand = [{ uid: 104, id: 'macro' }, { uid: 105, id: 'deprecated' }, { uid: 106, id: 'move_heavy' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'deprecated', 'plays deprecated (vuln) BEFORE macro so deprecated does not steal macro 2x');
+  ab.player.st = { macro: 1 };
+  ab.hand = [{ uid: 107, id: 'deprecated' }, { uid: 108, id: 'move_heavy' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'move_heavy', 'when macro is active, fires heavy attack instead of letting deprecated steal 2x');
+  ab.player.st = {};
+
+  // - martyr plays BEFORE flyer so flyer gets extra RIIR stacks
+  ab.energy = 2;
+  ab.hand = [{ uid: 109, id: 'flyer' }, { uid: 110, id: 'martyr' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'martyr', 'plays martyr power BEFORE flyer so flyer gains bonus RIIR');
+
+  // - pure draw card (`zero_cost`) skipped when hand is full (10 cards -> avoids burning draw & exhausting card)
+  ab.energy = 0;
+  ab.hand = [
+    { uid: 111, id: 'zero_cost' },
+    { uid: 112, id: 'nullptr' }, { uid: 113, id: 'nullptr' }, { uid: 114, id: 'nullptr' },
+    { uid: 115, id: 'nullptr' }, { uid: 116, id: 'nullptr' }, { uid: 117, id: 'nullptr' },
+    { uid: 118, id: 'nullptr' }, { uid: 119, id: 'nullptr' }, { uid: 120, id: 'nullptr' },
+  ];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 20, 'skips pure draw card when hand is already full (10 cards)');
+
+  // - d_catch triggers against massive unblocked hit (>=15) even outside Omega `free`
+  ab.enemies[0].move = { dmg: 36, times: 1 };
+  ab.energy = 1;
+  ab.hand = [{ uid: 121, id: 'd_catch' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'd_catch', 'uses d_catch to nullify massive 36-dmg incoming hit');
+
+  // 5o. Relic & Hard Mode bug ordering (`keyboard` multi-hit, `usb` 3-cost first, `firewall` free 6 block, `n2` play-early)
+  ab.turn++;
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 100, maxHp: 100, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 5, times: 1 }, def: {} };
+  ab.player.hp = 50; ab.player.block = 0; ab.player.st = {};
+  // - `firewall` covers <=6 dmg for free: attack with println instead of wasting energy on borrowck
+  ab.relics = new Set(['firewall']);
+  ab.energy = 1;
+  ab.hand = [{ uid: 123, id: 'borrowck' }, { uid: 124, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'println', 'attacks instead of blocking <=6 dmg already covered by firewall relic');
+
+  // - `keyboard` (+8/hit on 1st attack): plays 4-hit x_loop (+32 bonus dmg) before single-hit deprecated
+  ab.relics = new Set(['keyboard']);
+  ab.flags = {};
+  ab.energy = 2;
+  ab.hand = [{ uid: 125, id: 'deprecated' }, { uid: 126, id: 'x_loop' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'x_loop', 'uses 4-hit x_loop to maximize keyboard +8/hit before deprecated');
+
+  // - `usb` (1st >=2-cost card free): picks 3-cost x_rewrite over 2-cost mut_borrow
+  ab.relics = new Set(['usb']);
+  ab.flags = {};
+  ab.energy = 1;
+  ab.hand = [{ uid: 127, id: 'mut_borrow' }, { uid: 128, id: 'x_rewrite' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'x_rewrite', 'uses usb free-cast on 3-cost x_rewrite over 2-cost mut_borrow');
+  ab.relics = new Set();
+
+  // - `n2` bug plays early before cost balloons
+  ab.energy = 2;
+  ab.hand = [{ uid: 129, id: 'x_hit' }, { uid: 130, id: 'x_hit', bugs: ['n2'] }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).uid, 130, 'plays n2-bugged card early before its cost escalates');
+
+  // 5p. Thorns survival (`corro` / `lint`): never chip yourself into lethal enemy attack, count multi-hit `fearless`/`gc` thorns, shield before hitting, prefer RIIR!
+  ab.turn++;
+  ab.relics = new Set();
+  ab.flags = {};
+  ab.player.st = {};
+  // - `corro` attacking for 16 with thorns=2; player has 18 HP + 2 Block. Attacking eats the 2 Block -> takes 16 -> 2 HP (critical <=4) -> MUST NOT attack!
+  ab.enemies[0] = { i: 0, id: 'corro', hp: 80, maxHp: 105, block: 0, alive: true, st: { thorns: 2 }, key: 'poke', move: { dmg: 16, times: 1 }, def: {} };
+  ab.enemies[1].alive = false;
+  ab.player.hp = 18;
+  ab.player.block = 2;
+  ab.energy = 1;
+  ab.hand = [{ uid: 131, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 21, 'refuses to attack corro when thorns eating block would leave player dying to enemy attack');
+
+  // - `fearless` (x=3) into corro (thorns=4 -> 3*4=12 thorns!) when player has 10 HP & 0 Block: MUST NOT suicide!
+  ab.enemies[0] = { i: 0, id: 'corro', hp: 90, maxHp: 105, block: 0, alive: true, st: { thorns: 4 }, key: 'ball', move: { block: 16 }, def: {} };
+  ab.player.hp = 10;
+  ab.player.block = 0;
+  ab.energy = 3;
+  ab.hand = [{ uid: 132, id: 'fearless' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 22, 'counts 3x fearless hitAll thorns (12 dmg) and blocks suicide');
+
+  // - Non-attacking corro (thorns=2), player has 0 Block + [println, borrowck]: puts up borrowck FIRST to absorb thorns!
+  ab.player.hp = 40;
+  ab.player.block = 0;
+  ab.energy = 2;
+  ab.hand = [{ uid: 133, id: 'println' }, { uid: 134, id: 'borrowck' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'borrowck', 'puts up block BEFORE attacking thorns enemy so block absorbs thorns');
+
+  // - Against corro (thorns=2), prefers thorn-free RIIR skill over eating thorns with println
+  ab.player.hp = 40;
+  ab.player.block = 0;
+  ab.energy = 1;
+  ab.hand = [{ uid: 135, id: 'println' }, { uid: 136, id: 'riir' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'riir', 'prefers thorn-free RIIR skill over eating thorns with println');
+
+  // 5q. Ends turn cleanly when out of energy
   ab.energy = 0;
   ab.player.hp = 40;
-  ab.hand = [{ uid: 102, id: 'println' }];
+  ab.hand = [{ uid: 137, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 18, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 23, 'ends turn when no playable cards remain');
 
-  console.log('  [PASS] all 45 smart Auto Battle AI assertions passed!');
+  console.log('  [PASS] all 62 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

@@ -222,6 +222,28 @@ export function createAutoHelpers(H, S) {
     return alive.reduce((best, e) => (e.hp > best.hp ? e : best), alive[0]).i;
   };
 
+  const getTransmuteTargetRank = (b, c) => {
+    if (!c || c.id === 'transmute') return Infinity;
+    const d = CARDS?.[c.id];
+    if (!d) return Infinity;
+    // Never overwrite `nullptr` during C++ Cheater boss (needed for instant BSOD!)
+    if (c.id === 'nullptr' && b.inspector) return Infinity;
+    // Tier 0: C++ negated cards (even epic/legendary!), junk cards, or 0-cost bricked X-cost cards
+    if (c.neg) return 0;
+    if (isJunkCard(CARDS, c.id)) return 0;
+    if (d.cost === 'X' && b.cost(c) !== 'X') return 0;
+    // Protect epic, legendary, dirty, final, and normal rare engine cards (`bench`, `gc`, `clone`, etc.)
+    const r = d.rarity;
+    if (r === 'legendary' || r === 'epic' || r === 'dirty' || r === 'final') return Infinity;
+    // Tier 1: `halt`-bugged cards or basic starter cards
+    if (c.bugs?.includes('halt')) return 1;
+    if (r === 'rare') return Infinity;
+    if (c.id === 'println' || c.id === 'borrowck' || c.id === 'x_hit' || c.id === 'x_def') return 1;
+    // Tier 2: other common/uncommon cards only when unplayable this turn (e.g. out of energy)
+    if (!b.canPlay(c)) return 2;
+    return Infinity;
+  };
+
   const pickSecondaryCard = (b, card, def) => {
     const others = b.hand.filter(c => c.uid !== card.uid && (!def.pickOf || def.pickOf(c)));
     if (!others.length) return null;
@@ -259,17 +281,13 @@ export function createAutoHelpers(H, S) {
       return candidates[0].uid;
     }
     if (def.id === 'transmute') {
-      const candidates = others.filter(c => {
-        if (c.id === 'transmute') return false;
-        const r = CARDS?.[c.id]?.rarity;
-        return r !== 'legendary' && r !== 'epic' && r !== 'dirty' && r !== 'final';
-      });
+      const candidates = others.filter(c => getTransmuteTargetRank(b, c) < Infinity);
       if (!candidates.length) return null;
-      candidates.sort((a, c) => {
-        const ja = isJunkCard(CARDS, a.id) ? 0 : (a.id === 'println' || a.id === 'borrowck' || a.id === 'x_hit' || a.id === 'x_def') ? 1 : 2;
-        const jc = isJunkCard(CARDS, c.id) ? 0 : (c.id === 'println' || c.id === 'borrowck' || c.id === 'x_hit' || c.id === 'x_def') ? 1 : 2;
-        return ja - jc;
-      });
+      candidates.sort(
+        (a, c) =>
+          getTransmuteTargetRank(b, a) - getTransmuteTargetRank(b, c) ||
+          (Number(!!a.up) - Number(!!c.up))
+      );
       return candidates[0].uid;
     }
     return others[0].uid;
@@ -288,6 +306,7 @@ export function createAutoHelpers(H, S) {
     canMissTarget,
     estimateCardDamage,
     pickBestTarget,
+    getTransmuteTargetRank,
     pickSecondaryCard,
   };
 }

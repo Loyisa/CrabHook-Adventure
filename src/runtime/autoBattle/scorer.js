@@ -13,6 +13,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     canMissTarget,
     estimateCardDamage,
     pickBestTarget,
+    getTransmuteTargetRank,
     pickSecondaryCard,
   } = helpers;
 
@@ -467,7 +468,12 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : (costNum === 0 ? 610 : 120);
     }
     if (def.id === 'transmute') {
-      score += 55;
+      if (bsodNearCap && !H.cfg.godMode && playerBlock < 36) return null;
+      const picked = pickUid != null ? b.hand.find(c => c.uid === pickUid) : null;
+      const rank = getTransmuteTargetRank(b, picked);
+      if (rank === 0) score += 260;      // Turn junk / C++ neg / bricked X-cost into 0-cost epic/legendary early!
+      else if (rank === 1) score += 75;  // Upgrade starter / halt-bugged card after urgent block & combos
+      else score += 60;                  // Upgrade leftover unplayable common/uncommon card at 0 energy
     }
     if (rawCost === 'X' && b.energy < 2 && !H.cfg.infEnergy && !killsAll) {
       score -= 40;
@@ -493,7 +499,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
     if (bugs.includes('rm') && !killsAll) score -= 35;
     if (bugs.includes('forget') && b.hand.length > 5 && needBlock > 0) score -= 30;
-    if (costNum === 0) score += 18;
+    if (costNum === 0 && score > 0) score += 18;
   }
 
   return score > 0 ? { card, targetIdx, pickUid, score } : null;

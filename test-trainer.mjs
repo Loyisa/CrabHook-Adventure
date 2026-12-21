@@ -517,6 +517,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     move_heavy: { id: 'move_heavy', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: ['move'], n: { dmg: 17 } },
     fearless: { id: 'fearless', type: 'attack', target: 'all', cost: 'X', rarity: 'epic', school: 'own', kw: [], n: { dmg: 8 }, up: { dmg: 11 } },
     leak: { id: 'leak', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'unsafe', kw: ['unsafe'], n: { hp: 3, en: 2 } },
+    transmute: { id: 'transmute', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'unsafe', kw: ['unsafe'], pick: true, n: { hp: 2 }, up: { upRare: 1 } },
     nightly: { id: 'nightly', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'unsafe', kw: [], n: { v: 1 } },
     x_hit: { id: 'x_hit', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'ai', ai: true, kw: [], n: { dmg: 8 } },
     x_ship: { id: 'x_ship', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'ai', ai: true, kw: [], n: { dmg: 8, times: 0 } },
@@ -1070,14 +1071,74 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'borrowck', 'still plays life-saving block against react useEffect when it strictly improves survival');
 
-  // 5s. Ends turn cleanly when out of energy
+  // 5s. Transmute optimization (protects rare/nullptr, washes C++ neg & junk early, converts unplayable uncommon at 0E, respects urgent block)
+  ab.turn++;
+  ab.draw_ = []; ab.discard = []; ab.player.st = {}; ab.inspector = null;
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 100, maxHp: 100, block: 0, alive: true, st: { riir: 8 }, key: 'atk', move: { dmg: 12, times: 1 }, def: {} };
+  ab.enemies[1].alive = false;
+  ab.player.hp = 50; ab.player.block = 0;
+
+  // Protects held rare `bench` from being overwritten by transmute
+  ab.energy = 1;
+  ab.hand = [{ uid: 151, id: 'transmute' }, { uid: 152, id: 'bench' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 25, 'transmute skips rather than overwriting held rare card bench');
+
+  // Protects `nullptr` when C++ Boss Inspector is present (even if locked)
+  ab.inspector = { locked: true, buf: [] };
+  ab.energy = 1;
+  ab.hand = [{ uid: 153, id: 'transmute' }, { uid: 154, id: 'nullptr' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 26, 'transmute protects nullptr during C++ boss fight');
+  ab.inspector = null;
+
+  // Washes C++ negated legendary (`asm`, neg: true) into a fresh 0-cost epic/legendary BEFORE ordinary attacks!
+  ab.energy = 1;
+  ab.hand = [{ uid: 155, id: 'transmute' }, { uid: 156, id: 'asm', neg: true }, { uid: 157, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'transmute', 'plays transmute early when washing a negated card');
+  assert.equal(ab.played.at(-1).pick, 156, 'transmute washes C++ negated legendary asm instead of println');
+
+  // Turns bricked 0-cost `fearless` (`free: true`) into a fresh 0-cost epic/legendary!
+  ab.energy = 1;
+  ab.hand = [{ uid: 158, id: 'transmute' }, { uid: 159, id: 'fearless', free: true }, { uid: 160, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'transmute', 'plays transmute early on bricked 0-cost fearless');
+  assert.equal(ab.played.at(-1).pick, 159, 'transmute picks bricked 0-cost fearless over println');
+
+  // Urgent block (`borrowck`) plays BEFORE transmuting `borrowck` when enemy attacks!
+  ab.energy = 1;
+  ab.hand = [{ uid: 161, id: 'transmute' }, { uid: 162, id: 'borrowck' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'borrowck', 'plays needed borrowck block BEFORE transmuting it');
+
+  // Unplayable uncommon (`move_heavy`, 1E) IS transmuted when out of energy (0E -> free epic/legendary), but NOT destroyed when playable!
+  ab.energy = 1;
+  ab.hand = [{ uid: 163, id: 'transmute' }, { uid: 164, id: 'move_heavy' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'move_heavy', 'plays playable uncommon move_heavy instead of transmuting it');
+  ab.energy = 0;
+  ab.hand = [{ uid: 165, id: 'transmute' }, { uid: 166, id: 'move_heavy' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'transmute', 'transmutes unplayable uncommon move_heavy when at 0 energy');
+  assert.equal(ab.played.at(-1).pick, 166, 'picks unplayable uncommon move_heavy at 0 energy');
+
+  // Skips transmute when BSOD is at >=96% progress and unblocked (< 36 block)
+  ab.enemies[0] = { i: 0, id: 'bsod', hp: 80, maxHp: 80, block: 0, alive: true, st: { progress: 98 }, key: 'upd', move: { block: 5 }, def: {} };
+  ab.player.hp = 50; ab.player.block = 0; ab.energy = 1;
+  ab.hand = [{ uid: 167, id: 'transmute' }, { uid: 168, id: 'leakmem' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 27, 'skips transmute when BSOD progress >= 96% and unblocked');
+
+  // 5t. Ends turn cleanly when out of energy
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
   ab.energy = 0;
   ab.player.hp = 40;
-  ab.hand = [{ uid: 151, id: 'println' }];
+  ab.hand = [{ uid: 170, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 25, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 28, 'ends turn when no playable cards remain');
 
-  console.log('  [PASS] all 70 smart Auto Battle AI assertions passed!');
+  console.log('  [PASS] all 81 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

@@ -833,7 +833,11 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     x_ship: { id: 'x_ship', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'ai', ai: true, kw: [], n: { dmg: 8, times: 0 } },
     x_short: { id: 'x_short', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: {} },
     x_idle: { id: 'x_idle', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { dmg: 10 } },
-    x_paste: { id: 'x_paste', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], pick: true, pickOf: c => autoCards[c.id].type === 'attack', n: {} },
+    x_paste: { id: 'x_paste', type: 'skill', target: 'self', cost: 1, up: { cost: 0 }, rarity: 'rare', school: 'ai', ai: true, kw: [], pick: true, pickOf: c => autoCards[c.id].type === 'attack', n: {} },
+    x_free: { id: 'x_free', type: 'attack', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'ai', ai: true, kw: [], n: { dmg: 9 } },
+    x_mock: { id: 'x_mock', type: 'skill', target: 'all', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { weak: 2 } },
+    inj_tokens: { id: 'inj_tokens', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: [], n: { weak: 2, vuln: 2 } },
+    d_important: { id: 'd_important', type: 'attack', target: 'enemy', cost: 1, rarity: 'dirty', school: 'dirty', kw: ['sure'], n: { dmg: 40 } },
     ai_sorry: { id: 'ai_sorry', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', ai: true, kw: ['stay'], n: {} },
     leakmem: { id: 'leakmem', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
     debt: { id: 'debt', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
@@ -931,7 +935,8 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     incoming(e, n) { return n; }
     outgoing(n) { return n + (this.has('keyboard') && !this.flags.keyed ? 8 : 0); }
     cost(c) {
-      const base = autoCards[c.id].cost;
+      const def = autoCards[c.id];
+      const base = c.up && def.up?.cost != null ? def.up.cost : def.cost;
       if (base === 'X') return c.free ? 0 : 'X';
       if (c.free) return 0;
       if (typeof base === 'number' && base >= 2 && this.has('usb') && !this.flags.usb) return 0;
@@ -1185,10 +1190,10 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(ab.played.at(-1).target, 1, 'x_idle targets non-attacking enemy for 3x damage');
 
   ab.energy = 2;
-  ab.hand = [{ uid: 80, id: 'x_paste' }, { uid: 81, id: 'borrowck' }, { uid: 82, id: 'println' }];
+  ab.hand = [{ uid: 80, id: 'x_paste' }, { uid: 81, id: 'borrowck' }, { uid: 82, id: 'mut_borrow' }];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_paste', 'plays x_paste setup card');
-  assert.equal(ab.played.at(-1).pick, 82, 'x_paste pickOf selects attack println, not skill borrowck');
+  assert.equal(ab.played.at(-1).pick, 82, 'x_paste pickOf selects 2-cost attack mut_borrow, not skill borrowck');
 
   ab.energy = 2;
   ab.player.hp = 40;
@@ -1755,16 +1760,16 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).target, 1, 'focuses deadlock holding higher-value locked card / lower HP to unlock it fastest');
 
-  // `x_paste` skips deadlock-locked card and picks unlocked attack instead!
+  // `x_paste` skips deadlock-locked card and picks unlocked 2E attack instead!
   ab.energy = 2;
   ab.hand = [
     { uid: 233, id: 'x_paste' },
     { uid: 234, id: 'hand_masterpiece', lock: 1 },
-    { uid: 235, id: 'println' },
+    { uid: 235, id: 'mut_borrow' },
   ];
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'x_paste', 'plays x_paste');
-  assert.equal(ab.played.at(-1).pick, 235, 'x_paste skips deadlock-locked hand_masterpiece and picks unlocked println');
+  assert.equal(ab.played.at(-1).pick, 235, 'x_paste skips deadlock-locked hand_masterpiece and picks unlocked mut_borrow');
 
   // `indie` with 8 shell left and attacking for 18 dmg: cracks shell with `println` (stuns & cancels 18 dmg!) instead of blocking with `borrowck`!
   ab.enemies[0] = { i: 0, id: 'indie', hp: 100, maxHp: 160, block: 0, alive: true, st: { shell: 8 }, key: 'live', move: { dmg: 6, times: 3 }, def: {} };
@@ -2285,7 +2290,97 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.cardId, 'macro', 'hints macro before move_heavy');
   assert.equal(hint.reason, '2X NEXT ATK', 'labels macro as 2X NEXT ATK');
 
-  console.log('  [PASS] all 209 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z6) Deep Auto Battle correctness checks:
+  //   1) Active `player.st.catcher = 1` (from `d_catch`) negates Omega P2 999-dmg attack -> attacks instead of panic-blocking!
+  ab.player.hp = 40; ab.player.block = 0; ab.player.st = { catcher: 1 }; ab.energy = 1;
+  ab.enemies[0] = { i: 0, id: 'omega', hp: 200, maxHp: 500, block: 0, alive: true, st: {}, key: 'free', move: { dmg: 999, times: 1 }, def: { omega: true } };
+  ab.hand = [{ uid: 354, id: 'borrowck' }, { uid: 355, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'println', 'active catcher=1 zeroes caught 999-dmg incoming attack so AI attacks instead of panic-blocking');
+  ab.player.st = {};
+
+  //   2) `x_short` (1E, 1-turn `focus`) skips when 2E hand only has `mut_borrow (2E)` (cannot afford attack after `x_short`!)
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.energy = 2;
+  ab.hand = [{ uid: 356, id: 'x_short' }, { uid: 357, id: 'mut_borrow' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'mut_borrow', 'skips 1E x_short at 2E so it never strands 2E mut_borrow unplayable');
+  ab.energy = 3;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'x_short', 'plays 1E x_short at 3E when 2E mut_borrow is affordable afterward');
+
+  //   3) `inj_tokens` (1E) does NOT steal last 1E from an attack on non-attacking turn, but plays FIRST at 2E!
+  ab.energy = 1;
+  ab.hand = [{ uid: 358, id: 'inj_tokens' }, { uid: 359, id: 'move_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'move_heavy', 'attacks with move_heavy on last 1E instead of letting inj_tokens strand it');
+  ab.energy = 2;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'inj_tokens', 'plays inj_tokens FIRST at 2E before move_heavy hits for 1.5x');
+
+  //   4) `x_paste`: 1E skips when only 0E/1E attacks exist; 0E `x_paste+` picks 1E `println` over 0E `x_free` (never 0-value 0E target)!
+  ab.energy = 2;
+  ab.hand = [{ uid: 360, id: 'x_paste' }, { uid: 361, id: 'x_free' }, { uid: 362, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.cardId, 'x_paste', '1E x_paste skips when only 0E/1E attacks exist (0 extra hits, 0 net energy)');
+  ab.hand = [{ uid: 363, id: 'x_paste', up: true }, { uid: 364, id: 'x_free' }, { uid: 365, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'x_paste', '0E x_paste+ plays to discount a 1E attack');
+  assert.equal(hint.pickUid, 365, '0E x_paste+ picks 1E println over 0E x_free (never wastes echo on 0-cost attack)');
+
+  //   5) `x_mock` recognized as AoE `vuln` maker: plays BEFORE 2E `mut_borrow` AND prevents un-risen zombie revive!
+  ab.energy = 3;
+  ab.hand = [{ uid: 366, id: 'mut_borrow' }, { uid: 367, id: 'x_mock' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'x_mock', 'plays x_mock BEFORE 2E mut_borrow for 1.5x vuln damage');
+  ab.run = { dark: { light: 60 } };
+  ab.enemies[0] = { i: 0, id: 'zb_wrapper', hp: 14, maxHp: 50, block: 0, alive: true, rose: false, st: {}, key: 'call', move: { dmg: 8, times: 1 }, def: { zombie: true } };
+  ab.hand = [{ uid: 368, id: 'mut_borrow' }, { uid: 369, id: 'x_mock' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'x_mock', 'plays x_mock BEFORE lethal mut_borrow on un-risen zombie to prevent 50% revive');
+  assert.equal(hint.reason, 'ANTI-REVIVE', 'labels x_mock against un-risen zombie as ANTI-REVIVE');
+  ab.run = { dark: null };
+
+  //   6) `d_important` strips `block` ONLY (NOT `st.shell`!): does NOT falsely claim KILL ALL on 35-HP + 14-shell wrapper!
+  ab.enemies[0] = { i: 0, id: 'wrapper', hp: 35, maxHp: 50, block: 20, alive: true, st: { shell: 14 }, key: 'call', move: { dmg: 8, times: 1 }, def: {} };
+  ab.energy = 1;
+  ab.hand = [{ uid: 370, id: 'd_important' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.reason, 'KILL ALL', 'd_important strips block but NOT shell (35+14=49 > 40 dmg)');
+
+  //   7) Hard Mode `vuln` bug anti-suicide & `limit` bug ordering (`headphone` immune to weak)!
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 14, times: 1 }, def: {} };
+  ab.player.hp = 18; ab.player.block = 0; ab.player.st = {}; ab.energy = 1;
+  ab.hand = [{ uid: 371, id: 'println', bugs: ['vuln'] }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'blocks self-vuln bugged attack when 14*1.5=21 incoming would kill 18-HP player');
+
+  ab.player.hp = 60; ab.energy = 2;
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.hand = [{ uid: 372, id: 'println', bugs: ['limit'] }, { uid: 373, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 373, 'plays clean attack BEFORE limit-bugged attack so remaining attacks avoid -25% weak');
+  ab.relics.add('headphone');
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 372, 'with headphone (weak-immune), limit-bugged 1.35x attack is no longer delayed');
+  ab.relics.delete('headphone');
+
+  //   8) Full 10-card hand (`freeHandSlots === 1`): plays non-exhausting 0-cost `dk_manual` when it is the ONLY playable card, delays when another playable card exists!
+  ab.energy = 0;
+  ab.hand = [
+    { uid: 374, id: 'dk_manual' },
+    { uid: 375, id: 'nullptr' }, { uid: 376, id: 'nullptr' }, { uid: 377, id: 'nullptr' },
+    { uid: 378, id: 'nullptr' }, { uid: 379, id: 'nullptr' }, { uid: 380, id: 'nullptr' },
+    { uid: 381, id: 'nullptr' }, { uid: 382, id: 'nullptr' }, { uid: 383, id: 'nullptr' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'dk_manual', 'plays non-exhausting 0-cost dk_manual at 10-card hand when no other card is playable');
+  ab.energy = 1;
+  ab.hand[1] = { uid: 384, id: 'println' };
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'println', 'plays println first at 10-card hand before drawing with dk_manual');
+
+  console.log('  [PASS] all 232 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification

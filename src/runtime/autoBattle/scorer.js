@@ -207,8 +207,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'fork_upstream' && (discardUpstreamEligible <= 0 || freeHandSlots <= 0)) return null;
   if ((def.id === 'ds_open' || def.id === 'ds_distill') && freeHandSlots < 1) return null;
   if (
-    (baseId === 'zero_cost' || baseId === 'baozi' || def.id === 'x_dump' || def.id === 'd_npm' || def.id === 'dk_manual') &&
-    freeHandSlots < 2
+    ((baseId === 'zero_cost' || def.id === 'x_dump' || def.id === 'd_npm') && freeHandSlots < 2) ||
+    ((baseId === 'baozi' || def.id === 'dk_manual') && freeHandSlots < 1)
   ) {
     return null;
   }
@@ -225,6 +225,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'dk_reboot' && costNum > 0 && b.energy <= costNum && !hasZeroCostInDeck) return null;
   if (def.id === 'dk_soda' && playerHp >= playerMaxHp && (freeHandSlots < 1 || (b.energy <= 0 && !hasCostlyCardInHand && !hasPlayableFreeDraw))) return null;
   const hasFollowUpAttack = hasFollowUpAttackAfter(card, costNum);
+  // `x_short` grants 1-turn `focus` (expires at end of turn!) -> never waste energy if no attack is playable afterward!
+  if (def.id === 'x_short' && !hasFollowUpAttack) return null;
 
   // Total immediate self-HP loss BEFORE/DURING card execution (conflict + unsafe + unwrap + Hard Mode bugs + Chapter 2 `cite` rules)
   const bugs = card.bugs || [];
@@ -444,7 +446,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       }
       const targetKind = enemyKind(targetObj);
       const effHp =
-        baseId === 'd_important' || cracksShellInstant(def.id)
+        cracksShellInstant(def.id)
           ? (targetObj?.hp || 0)
           : stripsBlock(def.id)
             ? (targetObj?.hp || 0) + (targetObj?.st?.shell || 0)
@@ -582,7 +584,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
 
   // Newly spawned wave enemies start asleep (`kind: 'sleep'`), so `clearsCurrentWave` zeroes combat damage this turn,
   // while `endTurnSelfDmg` / `rule_save` STILL apply unless `!hasMoreWaves` (`killsAll`)!
-  const remIncoming = clearsCurrentWave ? 0 : Math.max(0, incomingDmg - killedThreatDmg) + mateRageExtraDmg;
+  const selfVulnBug = Boolean(bugs.includes('vuln') && !b.player?.st?.vuln && !killsAll && !clearsCurrentWave);
+  const rawRemIncoming = clearsCurrentWave ? 0 : Math.max(0, incomingDmg - killedThreatDmg) + mateRageExtraDmg;
+  const vulnBugExtraDmg = selfVulnBug && rawRemIncoming > 0 ? Math.floor(rawRemIncoming * 0.5) : 0;
+  const remIncoming = rawRemIncoming + vulnBugExtraDmg;
   const projectedBlockAtEnd = blockAfterRecoil + maxExtraBlockAfter;
   const fwEndBlock = b.has?.('firewall') && projectedBlockAtEnd === 0 ? 6 : 0;
   const ruleSaveAfter = hasRuleSave && !killsAll && !killsLastCite ? remEnergyAfter * 3 : 0;
@@ -597,9 +602,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   // Strict anti-suicide checks (when !godMode):
   // 1) Never die during card execution (e.g. `c` core-dumped blast fires BEFORE `checkWin()`, `thorns` fires on hit!)
   if (!H.cfg.godMode && !isLastStand && (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0) && hpAfterCard <= 0) return null;
-  // 2) Never let self-damage OR thorns/redis/react recoil leave projected post-turn HP in lethal/critical range (<= 4),
+  // 2) Never let self-damage, self-vuln bug, OR thorns/redis/react recoil leave projected post-turn HP in lethal/critical range (<= 4),
   //    EXCEPT when this card genuinely saves you from death (`projectedHpAfterTurn > 0 && projectedHpAfterTurn > baselineProjectedHp`)!
-  if (!H.cfg.godMode && !killsAll && !isLastStand && (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0)) {
+  if (!H.cfg.godMode && !killsAll && !isLastStand && (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0 || vulnBugExtraDmg > 0)) {
     const savesLife = projectedHpAfterTurn > 0 && projectedHpAfterTurn > baselineProjectedHp;
     if (projectedHpAfterTurn <= 4 && !savesLife) return null;
     if (effectiveSelfHpCost > 0 && !(savesLife && baselineProjectedHp <= 0) && playerHp <= effectiveSelfHpCost + hpReserve) return null;
@@ -783,20 +788,24 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         score += hasFollowUpAttack || hasPlayableHighbeam ? 240 : 45;
       }
     }
-    if (def.id === 'inj_tokens' && (hasPlayableAttack || needBlock > 0)) score += 650;
-    if (def.id === 'x_mock') score += (hasPlayableAttack || needBlock > 0) ? 655 : 120;
+    if (def.id === 'inj_tokens') {
+      score += hasFollowUpAttack || hasPlayableHighbeam || needBlock > 0 || mateNeedsBlock || coopAllyCanAttack ? 650 : 45;
+    }
+    if (def.id === 'x_mock') {
+      score += hasFollowUpAttack || hasPlayableHighbeam || needBlock > 0 || mateNeedsBlock || coopAllyCanAttack ? 655 : 50;
+    }
     if (def.id === 'martyr') {
       if (hasPlayableRiir) score += 850; // Always play BEFORE `online` / `flyer` / `riir` / `issues` / `sermon` even vs e404!
       else if ((b.player?.st?.consensus || 0) > 0) score += 110; // Buffs every turn's consensus AoE RIIR
     }
     if (def.id === 'own_system' && hasPlayableMove) score += 740;
     if (def.id === 'arcmutex' && hasPlayableBorrow) score += 740;
-    if (def.id === 'macro') score += hasPlayableAttack ? 625 : 35;
+    if (def.id === 'macro') score += hasFollowUpAttack ? 625 : 45;
     if (def.id === 'x_paste') score += 590;
     if (def.id === 'x_blame') score += hasPlayableSelfDmg ? 710 : 120;
     if (def.id === 'x_runs') score += playerFlawCount >= 2 && hasPlayableAttack ? 670 : 110;
     if (def.id === 'x_jit' && hasPlayableAttack) score += 580;
-    if (def.id === 'x_short') score += hasPlayableAttack ? 570 : 40;
+    if (def.id === 'x_short') score += 570;
     if (def.id === 'd_btw' || def.id === 'x_readme') score += hasPlayableAttack ? 560 : 150;
     if (def.id === 'd_kubectl' || def.id === 'x_scale') score += (needBlock > 0 || totalEnemyHp > 20) ? 190 : 90;
     if (def.id === 'x_reset') {
@@ -1050,7 +1059,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           const od = CARDS[oc.id];
           if (!od) return false;
           const ost = getCardStats(b, oc, od);
-          if (!(ost.vuln > 0)) return false;
+          if (!(ost.vuln > 0) && od.id !== 'x_mock') return false;
           const oDmg = estimateCardDamage(b, oc, od, ost, zTarget, junkCount, b.cost(oc), handJunkCount);
           return oDmg < zEffHp;
         });
@@ -1116,11 +1125,16 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         const od = CARDS[oc.id];
         if (!od) return false;
         const ost = getCardStats(b, oc, od);
-        if (!(ost.vuln > 0)) return false;
+        if (!(ost.vuln > 0) && od.id !== 'x_mock') return false;
         const oCost = Number(b.cost(oc)) || 0;
         return b.energy >= costNum + oCost;
       });
       if (hasAffordableVulnFirst) delayScore(160);
+    }
+    // Non-exhausting 0-cost multi-draw cards (`baozi`/`dk_manual`): if hand is full (`freeHandSlots === 1`),
+    // delay behind another playable card to avoid overdraw, while still drawing 1 free card if nothing else is playable!
+    if ((baseId === 'baozi' || def.id === 'dk_manual') && freeHandSlots === 1 && playableNonJunkCount >= 2) {
+      delayScore(650);
     }
     // Conserve finite `wear` durability (`dk_kr`/`dk_crowbar`/`dk_brick`/`dk_tape`/`dk_extinguisher`):
     // 1) Never break a `wear` attack finishing a low-HP target when a permanent non-wear attack also kills it!
@@ -1130,9 +1144,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       const lastUse = card.wear === 1;
       if (def.type === 'attack' && (killsAll || clearsCurrentWave || killsThreat || killsAny) && targetObj) {
         const zEffHp =
-          baseId === 'd_important'
+          cracksShellInstant(def.id)
             ? targetObj.hp
-            : targetObj.hp + (targetObj.block || 0) + (targetObj.st?.shell || 0);
+            : stripsBlock(def.id)
+              ? targetObj.hp + (targetObj.st?.shell || 0)
+              : targetObj.hp + (targetObj.block || 0) + (targetObj.st?.shell || 0);
         const nonWearAlsoKills = b.hand.some(oc => {
           if (oc === card || oc.neg || oc.bugs?.includes('json') || !b.canPlay(oc)) return false;
           const od = CARDS[oc.id];
@@ -1291,6 +1307,13 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (bugs.includes('customs') && b.hand.length >= 4 && !killsAll) delayScore(45); // Play customs cards AFTER thinning hand!
     if (hasHaltBug && !killsAll && hasNonHaltPlayable) {
       delayScore(500); // Play halt-bugged cards LAST in the turn!
+    }
+    if (bugs.includes('limit') && !b.player?.st?.weak && !b.has?.('headphone') && !killsAll && hasFollowUpAttack) {
+      // `limit` applies `weak 2` (-25% atk dmg) -> play non-limit attacks BEFORE triggering self-weak!
+      delayScore(150);
+    }
+    if (vulnBugExtraDmg > 0 && !H.cfg.godMode) {
+      score -= vulnBugExtraDmg * 4;
     }
     if (bugs.includes('rm') && !killsAll) score -= 35;
     if (bugs.includes('forget') && b.hand.length > 5 && needBlock > 0) score -= 30;

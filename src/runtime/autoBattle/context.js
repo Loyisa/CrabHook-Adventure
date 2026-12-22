@@ -5,7 +5,15 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const { enemyKind, getCardStats, getEnemyThreat, getSeatIncomingDmg, willEnemyRevive, countAllJunk, countHandShipJunk } = helpers;
 
   let incomingDmg = 0;
-  for (const e of alive) incomingDmg += getEnemyThreat(b, e);
+  let catcherLeft = b.player?.st?.catcher || 0;
+  for (const e of alive) {
+    const th = getEnemyThreat(b, e);
+    if (th > 0 && catcherLeft > 0) {
+      catcherLeft--;
+      continue;
+    }
+    incomingDmg += th;
+  }
 
   const playerHp = b.player?.hp || 0;
   const playerMaxHp = b.player?.maxHp || 75;
@@ -149,9 +157,9 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     return hb ? (getCardStats(b, hb, CARDS.dk_highbeam).light || 4) : 4;
   })();
   const isVulnMakerId = id =>
-    id === 'dk_strobe' || id === 'dk_torch' || id === 'ds_roar' || id === 'dk_smack' || id === 'ds_kick' || id === 'deprecated' || id === 'k_deprecated' || id === 'inj_tokens' || id === 'p_light';
+    id === 'dk_strobe' || id === 'dk_torch' || id === 'ds_roar' || id === 'x_mock' || id === 'dk_smack' || id === 'ds_kick' || id === 'deprecated' || id === 'k_deprecated' || id === 'inj_tokens' || id === 'p_light';
   const hasPlayablePureVulnMaker = b.hand.some(
-    c => (c.id === 'dk_strobe' || c.id === 'dk_torch' || c.id === 'ds_roar') && !c.neg && b.canPlay(c)
+    c => (c.id === 'dk_strobe' || c.id === 'dk_torch' || c.id === 'ds_roar' || c.id === 'x_mock') && !c.neg && b.canPlay(c)
   );
   const hasPlayableVulnMaker = b.hand.some(c => isVulnMakerId(c.id) && !c.neg && b.canPlay(c));
   const hasLightSafeVulnMakerForHighbeam = b.hand.some(c => {

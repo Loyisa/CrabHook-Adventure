@@ -16,7 +16,7 @@ export function createAutoHelpers(H, S) {
   };
   const enemyKind = e => ZOMBIE_BASE[e?.id] || e?.id;
   // `strip(e)` removes ONLY `e.block`; ONLY `fork_alt` also calls `crackShell(e)` to remove `e.st.shell`!
-  const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge';
+  const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge' || id === 'd_important';
   const cracksShellInstant = id => id === 'fork_alt';
 
   const isCardLocked = (b, c) =>
@@ -79,12 +79,21 @@ export function createAutoHelpers(H, S) {
     const alive = aliveList || b.alive?.() || [];
     const meVuln = Boolean(b.player?.st?.vuln);
     const meHalf = Boolean(b.player?.st?.half);
+    const meCatcher = b.player?.st?.catcher || 0;
     const seatVuln = Boolean(seat?.st?.vuln);
     const seatHalf = Boolean(seat?.st?.half);
-    if (seatVuln === meVuln && seatHalf === meHalf) {
+    let catcherLeft = seat?.st?.catcher || 0;
+    if (seatVuln === meVuln && seatHalf === meHalf && catcherLeft === meCatcher) {
       if (baseIncoming != null) return baseIncoming;
       let sum = 0;
-      for (const e of alive) sum += getEnemyThreat(b, e);
+      for (const e of alive) {
+        const th = getEnemyThreat(b, e);
+        if (th > 0 && catcherLeft > 0) {
+          catcherLeft--;
+          continue;
+        }
+        sum += th;
+      }
       return sum;
     }
     const darkUnseen = Boolean(b.run?.dark && !b.run.dark.slay && (b.run.dark.light ?? 100) <= 0);
@@ -133,7 +142,12 @@ export function createAutoHelpers(H, S) {
       if (seatVuln) h = Math.floor(h * 1.5);
       h = Math.max(0, h);
       if (seatHalf) h = Math.ceil(h / 2);
-      total += h * effTimes;
+      const dmg = h * effTimes;
+      if (dmg > 0 && catcherLeft > 0) {
+        catcherLeft--;
+        continue;
+      }
+      total += dmg;
     }
     return total;
   };
@@ -359,7 +373,7 @@ export function createAutoHelpers(H, S) {
         if (willEnemyRevive(b, e)) continue; // Unrevived `php` / `old` affix / non-vuln zombie resurrects instead of dying
         if (e.def?.ultra) continue;
         const effHp =
-          id === 'd_important' || cracksShellInstant(def.id)
+          cracksShellInstant(def.id)
             ? e.hp
             : stripsBlock(def.id)
               ? e.hp + (e.st?.shell || 0)
@@ -568,24 +582,31 @@ export function createAutoHelpers(H, S) {
     const others = b.hand.filter(c => c.uid !== card.uid && (!def.pickOf || def.pickOf(c)));
     if (!others.length) return null;
     if (def.id === 'x_paste') {
-      // Echo replays the picked attack `cost` times for free — pick the highest-impact unlocked, non-neg, non-X-cost attack!
-      const candidates = others.filter(
-        c =>
-          !c.neg &&
-          !isCardLocked(b, c) &&
-          CARDS?.[c.id]?.cost !== 'X' &&
-          c.id !== 'gc' &&
-          c.id !== 'x_ship'
+      // Echo replays the picked attack `cost` times for free (`echo = max(1, +cost)`):
+      // skip 0-cost (0 extra hits, 0E saved), already-echoed attacks, and 1-cost attacks when `x_paste` costs >=1
+      // unless a free extra card play still triggers `dongle` / `d_effect` / `fork_army`!
+      const pasteCost = Number(b.cost(card)) || 0;
+      const freePlayPaysOff = Boolean(
+        b.has?.('dongle') || b.player?.st?.effect || b.hand.some(h => h.id === 'fork_army')
       );
+      const minTargetCost = pasteCost >= 1 && !freePlayPaysOff ? 2 : 1;
+      const candidates = others.filter(c => {
+        if (c.neg || isCardLocked(b, c) || (c.echo || 1) >= 2) return false;
+        const d = CARDS?.[c.id];
+        if (!d || d.cost === 'X' || c.id === 'gc' || c.id === 'x_ship') return false;
+        const curC = Number(b.cost(c)) || 0;
+        return curC >= minTargetCost;
+      });
       if (!candidates.length) return null;
       const alive = b.alive();
       const refFoe = alive[0];
-      candidates.sort((a, c) => {
-        const da = CARDS[a.id], dc = CARDS[c.id];
-        const ea = estimateCardDamage(b, a, da, getCardStats(b, a, da), refFoe) * Math.max(1, Number(b.cost(a)) || 1);
-        const ec = estimateCardDamage(b, c, dc, getCardStats(b, c, dc), refFoe) * Math.max(1, Number(b.cost(c)) || 1);
-        return ec - ea;
-      });
+      const pasteVal = c => {
+        const d = CARDS[c.id];
+        const curC = Number(b.cost(c)) || 0;
+        const baseDmg = estimateCardDamage(b, c, d, getCardStats(b, c, d), refFoe);
+        return baseDmg * Math.max(0, curC - 1) + curC * 10;
+      };
+      candidates.sort((a, c) => pasteVal(c) - pasteVal(a));
       return candidates[0].uid;
     }
     if (def.id === 'clone' || def.id === 'fork_fork') {

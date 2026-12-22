@@ -75,6 +75,69 @@ export function createAutoHelpers(H, S) {
     return 0;
   };
 
+  const getSeatIncomingDmg = (b, seat, aliveList = null, baseIncoming = null) => {
+    const alive = aliveList || b.alive?.() || [];
+    const meVuln = Boolean(b.player?.st?.vuln);
+    const meHalf = Boolean(b.player?.st?.half);
+    const seatVuln = Boolean(seat?.st?.vuln);
+    const seatHalf = Boolean(seat?.st?.half);
+    if (seatVuln === meVuln && seatHalf === meHalf) {
+      if (baseIncoming != null) return baseIncoming;
+      let sum = 0;
+      for (const e of alive) sum += getEnemyThreat(b, e);
+      return sum;
+    }
+    const darkUnseen = Boolean(b.run?.dark && !b.run.dark.slay && (b.run.dark.light ?? 100) <= 0);
+    let total = 0;
+    for (const foe of alive) {
+      if (!foe?.alive || foe.st?.inject) continue;
+      const confuse = foe.st?.confuse || 0;
+      const iv = b.intentView?.(foe);
+      let perHit = null;
+      let effTimes = 0;
+      if (iv && iv.dmg != null) {
+        effTimes = Math.max(0, (iv.times || 1) - confuse);
+        let base = iv.dmg;
+        if (meHalf) base *= 2;
+        if (meVuln) base = Math.round(base / 1.5);
+        perHit = base;
+      } else {
+        const mv = foe?.move;
+        if (mv && mv.dmg != null) {
+          const rawDmg = typeof mv.dmg === 'function' ? mv.dmg(b, foe) : mv.dmg;
+          const rawTimes = typeof mv.times === 'function' ? mv.times(b, foe) : (mv.times || 1);
+          effTimes = Math.max(0, Math.max(1, rawTimes) - confuse);
+          let base = typeof b.incoming === 'function' ? b.incoming(foe, rawDmg) : rawDmg;
+          if (meHalf) base *= 2;
+          if (meVuln) base = Math.round(base / 1.5);
+          perHit = base;
+        } else if (
+          b.far &&
+          iv?.kind === 'unknown' &&
+          !foe.def?.ultra &&
+          (b.rule?.hide || foe.def?.hidden || darkUnseen)
+        ) {
+          if (confuse >= 1) continue;
+          const depth = Number(b.run?.loop?.depth || 1);
+          const depthMul = depth > 1 ? 1 + Math.min(8, depth - 1) * 0.12 : 1;
+          let est = (foe.def?.boss ? 18 : foe.def?.elite ? 14 : foe.def?.minion ? 6 : 10) * depthMul;
+          est += foe.st?.pride || 0;
+          if (b.rule?.dmg) est *= b.rule.dmg;
+          if (foe.st?.weak) est *= 0.75;
+          perHit = Math.max(0, Math.floor(est));
+          effTimes = 1;
+        }
+      }
+      if (perHit == null || effTimes <= 0) continue;
+      let h = perHit;
+      if (seatVuln) h = Math.floor(h * 1.5);
+      h = Math.max(0, h);
+      if (seatHalf) h = Math.ceil(h / 2);
+      total += h * effTimes;
+    }
+    return total;
+  };
+
   const willEnemyRevive = (b, e) => {
     if (!e) return false;
     if (e.def?.zombie) {
@@ -578,6 +641,7 @@ export function createAutoHelpers(H, S) {
     isCardLocked,
     getCardStats,
     getEnemyThreat,
+    getSeatIncomingDmg,
     willEnemyRevive,
     countAllJunk,
     countHandShipJunk,

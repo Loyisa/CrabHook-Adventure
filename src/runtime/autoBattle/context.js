@@ -2,7 +2,7 @@
 
 export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const { CARDS, STATE } = S;
-  const { enemyKind, getCardStats, getEnemyThreat, willEnemyRevive, countAllJunk, countHandShipJunk } = helpers;
+  const { enemyKind, getCardStats, getEnemyThreat, getSeatIncomingDmg, willEnemyRevive, countAllJunk, countHandShipJunk } = helpers;
 
   let incomingDmg = 0;
   for (const e of alive) incomingDmg += getEnemyThreat(b, e);
@@ -13,7 +13,31 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const curBlock = b.player?.block || 0;
   // `firewall` relic grants 6 free block at endTurn when player has 0 block — don't waste energy blocking <= 6 dmg!
   const firewallCovers = !!(b.has?.('firewall') && curBlock === 0 && incomingDmg > 0 && incomingDmg <= 6);
-  const needBlock = H.cfg.godMode || firewallCovers ? 0 : Math.max(0, incomingDmg - curBlock);
+  const rawNeedBlock = H.cfg.godMode || firewallCovers ? 0 : Math.max(0, incomingDmg - curBlock);
+  const hasThornsFoeEarly = alive.some(e => (e.st?.thorns || 0) > 0);
+  // In Co-op, if a Tank teammate has active `cover`/`coverall` with surplus shield covering both their own hits
+  // and all other non-covering mates' unblocked damage, subtract that guaranteed cover surplus from our `needBlock`!
+  let mateCoverSurplus = 0;
+  if ((b.far || Array.isArray(b.seats)) && Array.isArray(b.seats) && rawNeedBlock > 0 && !b.player?.st?.cover && !b.player?.st?.coverall) {
+    const meIdx = b.meSeat ?? 0;
+    let totalCoverSpare = 0;
+    let otherNonCoverUnblocked = 0;
+    for (let i = 0; i < b.seats.length; i++) {
+      if (i === meIdx) continue;
+      const s = b.seats[i];
+      if (!s || s.out || s.down) continue;
+      const sInc = getSeatIncomingDmg(b, s, alive, incomingDmg);
+      if (s.st?.cover || s.st?.coverall) {
+        if (s.ended || !hasThornsFoeEarly) {
+          totalCoverSpare += Math.max(0, (s.block || 0) - sInc - (hasThornsFoeEarly ? 6 : 0));
+        }
+      } else {
+        otherNonCoverUnblocked += Math.max(0, sInc - (s.block || 0));
+      }
+    }
+    mateCoverSurplus = Math.max(0, totalCoverSpare - otherNonCoverUnblocked);
+  }
+  const needBlock = Math.max(0, rawNeedBlock - mateCoverSurplus);
   const totalEnemyHp = alive.reduce((s, e) => s + e.hp + (e.block || 0), 0);
   const junkCount = countAllJunk(b);
   const handJunkCount = countHandShipJunk(b);
@@ -56,7 +80,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     alive.length + (b.rule.late[0]?.list?.length || 1) <= (b.rule.crowd || 4)
   );
   const isLastStand = !!(typeof b.lastStand === 'function' ? b.lastStand() : (b.rule?.rescue && b.wave === b.lastWave));
-  const hasMoreWaves = !!((b.waves?.length || 0) > 0 || (isLastStand && b.rule?.horde && !b.flags?.rescued));
+  const hasMoreWaves = !!((b.waves?.length || 0) > 0 || (isLastStand && (b.rule?.horde || b.far) && !b.flags?.rescued));
 
   const isUsefulAttackCard = c => {
     const d = CARDS[c.id];
@@ -364,14 +388,18 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     : [{ hp: playerHp, maxHp: playerMaxHp, block: curBlock, st: b.player?.st || {} }];
   const weakestAllyMissingHp = Math.max(0, ...allAliveSeats.map(s => Math.max(0, (s.maxHp || 75) - (s.hp || 0))));
   const totalTeamMissingHp = allAliveSeats.reduce((sum, s) => sum + Math.max(0, (s.maxHp || 75) - (s.hp || 0)), 0);
-  const mateNeedsBlock = aliveMates.some(m => incomingDmg > (m.block || 0));
-  const mateInLethalDanger = aliveMates.some(m => incomingDmg > 0 && (m.hp || 0) + (m.block || 0) <= incomingDmg);
+  const seatIncoming = s => getSeatIncomingDmg(b, s, alive, incomingDmg);
+  const mateNeedsBlock = aliveMates.some(m => seatIncoming(m) > (m.block || 0));
+  const mateInLethalDanger = aliveMates.some(m => {
+    const mInc = seatIncoming(m);
+    return mInc > 0 && (m.hp || 0) + (m.block || 0) <= mInc;
+  });
   const maxMateUnblockedDmg = aliveMates.reduce(
-    (mx, m) => Math.max(mx, Math.max(0, incomingDmg - (m.block || 0))),
+    (mx, m) => Math.max(mx, Math.max(0, seatIncoming(m) - (m.block || 0))),
     0
   );
   const mateHasDebuff = aliveMates.some(m => (m.st?.weak || 0) > 0 || (m.st?.vuln || 0) > 0);
-  const teamUnblockedDmg = aliveMates.reduce((sum, m) => sum + Math.max(0, incomingDmg - (m.block || 0)), 0);
+  const teamUnblockedDmg = aliveMates.reduce((sum, m) => sum + Math.max(0, seatIncoming(m) - (m.block || 0)), 0);
   const hasTankCoverActive = Boolean(b.player?.st?.cover || b.player?.st?.coverall);
   const hasPlayableTankCover = b.hand.some(c => (c.id === 't_cover' || c.id === 't_anchor') && !c.neg && b.canPlay(c));
   const tankSoakNeed =
@@ -385,7 +413,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       s &&
       !s.out &&
       !s.down &&
-      ((s.st?.zero || 0) > 0 || (s.st?.keepb || 0) > 0 || (b.seatClasses?.[i] === 'tank' && !s.ended))
+      ((s.st?.zero || 0) > 0 || (s.st?.keepb || 0) > 0 || (s.st?.static_life || 0) > 0 || (b.seatClasses?.[i] === 'tank' && !s.ended))
   );
   const hasPlayableSharedBond = b.hand.some(c => c.id === 'p_shared' && !c.neg && b.canPlay(c));
   const hasPlayableZeroPower = b.hand.some(c => c.id === 't_zero' && !c.neg && b.canPlay(c));
@@ -501,6 +529,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasPlayableDsPrice,
     hasPlayableDsThink,
     isCoopBattle,
+    seatIncoming,
     aliveMates,
     fallenMate,
     anyMateNotEnded,

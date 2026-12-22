@@ -38,7 +38,18 @@ export function createAutoBattle(H, S, env = {}) {
     const foeSig = (b.alive?.() || [])
       .map(e => `${e.i}:${e.hp}:${e.block || 0}:${e.st?.vuln || 0}:${e.st?.shell || 0}`)
       .join(',');
-    return `${b.turn}|${b.energy}|${b.popupCount || 0}|${b.canTab?.() ? 1 : 0}|${handSig}|${stSig}|${foeSig}`;
+    const meIdx = b.meSeat ?? 0;
+    const seatSig = Array.isArray(b.seats)
+      ? b.seats
+          .map((s, i) =>
+            i === meIdx || !s || s.out
+              ? ''
+              : `${i}:${s.hp}:${s.block || 0}:${s.down ? 1 : 0}:${s.st?.vuln || 0}:${s.st?.weak || 0}:${s.st?.cover ? 1 : 0}:${s.st?.coverall ? 1 : 0}`
+          )
+          .filter(Boolean)
+          .join(',')
+      : '';
+    return `${b.turn}|${b.energy}|${b.popupCount || 0}|${b.canTab?.() ? 1 : 0}|${handSig}|${stSig}|${foeSig}|${seatSig}`;
   };
 
   const getEffH = () =>
@@ -455,11 +466,11 @@ export function createAutoBattle(H, S, env = {}) {
             : evaluateCard(effH, S, helpers, b, alive, ctx, dragCard);
         const dragGiftSeat =
           rawB.far && dragEval?.giftAllyBlock
-            ? chooseBestShieldGiftMate(bv, b, ctx.incomingDmg)
+            ? chooseBestShieldGiftMate(bv, b, ctx.seatIncoming)
             : -1;
         const dragMateSeat =
           rawB.far && bv.many && dragGiftSeat < 0 && V7_MATE_TO_CARDS.has(dragCard.id)
-            ? chooseBestCoopMate(bv, b, dragCard.id, ctx.incomingDmg)
+            ? chooseBestCoopMate(bv, b, dragCard.id, ctx.seatIncoming)
             : -1;
         return {
           type: 'play',
@@ -491,22 +502,22 @@ export function createAutoBattle(H, S, env = {}) {
       let toSeat = -1;
       let giveAlly = false;
       if (rawB.far && best.giftAllyBlock) {
-        const gSeat = chooseBestShieldGiftMate(bv, b, ctx.incomingDmg);
+        const gSeat = chooseBestShieldGiftMate(bv, b, ctx.seatIncoming);
         if (gSeat >= 0) {
           toSeat = gSeat;
           giveAlly = true;
         }
       } else if (rawB.far && bv.many) {
         if (MATE_TARGET_CARDS.has(best.card.id)) {
-          mateSeat = chooseBestCoopMate(bv, b, best.card.id, ctx.incomingDmg);
+          mateSeat = chooseBestCoopMate(bv, b, best.card.id, ctx.seatIncoming);
           if (V7_MATE_TO_CARDS.has(best.card.id) && mateSeat >= 0) toSeat = mateSeat;
         } else if ((b.player?.st?.merge || 0) > 0 && playsThisTurn === 0) {
-          mateSeat = chooseBestCoopMate(bv, b, 'p_power', ctx.incomingDmg);
+          mateSeat = chooseBestCoopMate(bv, b, 'p_power', ctx.seatIncoming);
         } else if ((b.player?.st?.bond || 0) > 0) {
           const bDef = CARDS[best.card.id];
           const bSt = bDef ? helpers.getCardStats(b, best.card, bDef) : {};
           if ((bSt.block || 0) > 0 || (bSt.tb || 0) > 0 || (best.card.id === 't_double' && ctx.curBlock > 0)) {
-            mateSeat = chooseBestCoopMate(bv, b, 'p_ward', ctx.incomingDmg);
+            mateSeat = chooseBestCoopMate(bv, b, 'p_ward', ctx.seatIncoming);
           }
         }
       }

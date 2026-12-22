@@ -30,17 +30,22 @@ export function isGiftableBlockCard(CARDS, card) {
   );
 }
 
+const resolveSeatIncoming = (incomingOrFn, seat) =>
+  typeof incomingOrFn === 'function' ? incomingOrFn(seat) : (Number(incomingOrFn) || 0);
+
 export function chooseBestShieldGiftMate(bv, b, incomingDmg = 0) {
   const seats = b?.seats;
-  if (!Array.isArray(seats) || seats.length < 2 || incomingDmg <= 0) return -1;
+  if (!Array.isArray(seats) || seats.length < 2) return -1;
   const me = bv?.me ?? b.meSeat ?? 0;
   const candidates = [];
   for (let i = 0; i < seats.length; i++) {
     if (i === me) continue;
     const s = seats[i];
     if (!s || s.out || s.down) continue;
+    const seatInc = resolveSeatIncoming(incomingDmg, s);
+    if (seatInc <= 0) continue;
     const blk = s.block || 0;
-    const unblocked = Math.max(0, incomingDmg - blk);
+    const unblocked = Math.max(0, seatInc - blk);
     if (unblocked <= 0) continue;
     const hp = s.hp || 1;
     const lethal = unblocked >= hp;
@@ -69,13 +74,14 @@ export function chooseBestCoopMate(bv, b, cardId, incomingDmg = 0) {
   if (!candidates.length) return -1;
 
   const shieldNeedScore = x => {
+    const seatInc = resolveSeatIncoming(incomingDmg, x.s);
     const blk = x.s.block || 0;
     const hp = x.s.hp || 1;
-    const unblocked = Math.max(0, incomingDmg - blk);
-    const lethal = incomingDmg > 0 && unblocked >= hp;
+    const unblocked = Math.max(0, seatInc - blk);
+    const lethal = seatInc > 0 && unblocked >= hp;
     const hasCover = Boolean(x.s.st?.cover || x.s.st?.coverall);
     const hasZero = (x.s.st?.zero || 0) > 0;
-    const hasKeep = (x.s.st?.keepb || 0) > 0;
+    const hasKeep = (x.s.st?.keepb || 0) > 0 || (x.s.st?.static_life || 0) > 0;
     const activeTank = x.cls === 'tank' && !x.s.ended;
     if (lethal) return 10000 + unblocked * 10 - hp;
     if (unblocked > 0) return 5000 + unblocked * 8 - hp * 2;
@@ -101,7 +107,8 @@ export function chooseBestCoopMate(bv, b, cardId, incomingDmg = 0) {
   }
   if (cardId === 'p_power' || cardId === 'p_review' || cardId === 'p_canary') {
     const scoreOffense = x => {
-      let sc = x.s.ended ? -100 : 50;
+      // `p_canary` (`macro`) persists across turns, so an already-ended Ferris is still a better target than Priest!
+      let sc = x.s.ended ? (cardId === 'p_canary' ? -15 : -100) : 50;
       if (x.cls === 'ferris') sc += 30;
       else if (x.cls === 'tank') sc += 12;
       if (cardId === 'p_canary' && x.s.st?.macro) sc -= 20;
@@ -142,6 +149,12 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     const baseEnemy = rawB.enemies?.[se.i] || {};
     const st = se.st || {};
     const iv = se.intent || null;
+    const moves = baseEnemy.def?.moves;
+    let moveKey = baseEnemy.key;
+    if (iv?.name && moves && typeof moves === 'object') {
+      const matched = Object.keys(moves).find(k => moves[k]?.name === iv.name);
+      if (matched) moveKey = matched;
+    }
     const move = iv
       ? {
           kind: iv.kind,
@@ -158,13 +171,20 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       ...baseEnemy,
       ...se,
       st,
+      key: moveKey,
       intent: iv,
       move,
       def: baseEnemy.def || {},
-      // Server tracks zombie `rose` & `php`/`old`-affix `revived`/`again` internally; synced via `hooks.js` `revive` event
+      // Server tracks zombie `rose`, `php`/`old` `revived`/`again`, `wrapper` `naked`, `svelte` `slim`,
+      // `redis` `hole`, `loopagent` `took`, and `react` `count` internally; synced via `hooks.js` event listeners.
       rose: baseEnemy.rose ?? false,
       revived: baseEnemy.revived ?? false,
       again: baseEnemy.again ?? false,
+      naked: baseEnemy.naked ?? false,
+      slim: baseEnemy.slim ?? (se.id === 'svelte' && se.alive !== false),
+      hole: baseEnemy.hole ?? false,
+      took: baseEnemy.took ?? 0,
+      count: baseEnemy.count ?? 0,
     };
   }
   const enemyList = enemies.filter(Boolean);
@@ -183,16 +203,34 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     }
   }
 
+  const snapTurn = snap.turn || rawB.turn || 0;
   const has = relicId => relicSet.has(relicId);
+  const keyedFlag = Boolean(bv?._chaKeyed);
+  const usbUsedFromHand =
+    has('usb') &&
+    hand.some(c => {
+      const d = CARDS?.[c.id];
+      if (!d || c.bugs?.includes('n2')) return false;
+      const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
+      return typeof baseC === 'number' && baseC >= 2 && typeof c.cost === 'number' && c.cost >= 2;
+    });
+  const usbFlag = Boolean(bv?._chaUsbUsed || usbUsedFromHand);
+  const tabbedFlag = Boolean(bv?._chaTabbedTurn != null && bv._chaTabbedTurn === snapTurn);
+  const haltedThisTurn = Boolean(bv?._chaHaltedTurn != null && bv._chaHaltedTurn === snapTurn);
+  const waveLastFlag = Boolean(bv?._chaWaveLast);
+  const rescuedFlag = Boolean(bv?._chaRescued);
+
   const outgoing = dmg => {
     // Matches `CoopBattle.outgoing` -> `BattleEngine.outgoing`:
-    // `rgb` (+2) and `major` are already included in `player.st.pride` by `unpack()`; only `boost` & `ferris` (+2) are added here.
+    // `rgb` (+2) and `major` are already included in `player.st.pride` by `unpack()`;
+    // `boost`, `ferris` (+2), and 1st-attack `keyboard` (+8) are added before `mine`/`focus`/`weak`.
     let v =
       (Number(dmg) || 0) +
       (player.st.pride || 0) +
       (player.st.craft || 0) +
       (player.st.boost || 0) +
       (run.cls === 'ferris' ? 2 : 0);
+    if (has('keyboard') && !keyedFlag) v += 8;
     if (rawB.rule?.mine) v *= rawB.rule.mine;
     if (player.st.focus) v *= 2;
     if (player.st.weak) v *= 0.75;
@@ -223,7 +261,8 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
           (player.st.pride || 0) +
           (player.st.craft || 0) +
           (player.st.boost || 0) +
-          (run.cls === 'ferris' ? 2 : 0);
+          (run.cls === 'ferris' ? 2 : 0) +
+          (has('keyboard') && !keyedFlag ? 8 : 0);
         const unscaled = player.st.focus ? rendered / 2 : rendered;
         const unboosted = rawB.rule?.mine ? unscaled / rawB.rule.mine : unscaled;
         const raw = player.st.weak ? Math.round(unboosted / 0.75) : Math.round(unboosted);
@@ -262,8 +301,6 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     return out;
   };
 
-  const snapTurn = snap.turn || rawB.turn || 0;
-  const haltedThisTurn = Boolean(bv?._chaHaltedTurn != null && bv._chaHaltedTurn === snapTurn);
   const anyServerPlayable = hand.some(c => c && c.playable);
   const canPlayCard = c => {
     if (!c) return false;
@@ -311,12 +348,17 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     inspector: snap.inspector || null,
     playedThisTurn: playsThisTurn,
     rule: rawB.rule || {},
-    waves: rawB.rule?.waves || [],
+    waves: waveLastFlag ? [] : (rawB.rule?.waves || []),
+    lastStand: () => Boolean(waveLastFlag && run.dark && !run.dark.slay),
     flags: {
       compile: snap.compiling || null,
       val: snap.val || rawB.flags?.val || null,
       halt: haltedThisTurn,
       phase: snap.phase || 0,
+      keyed: keyedFlag,
+      usb: usbFlag,
+      tabbed: tabbedFlag,
+      rescued: rescuedFlag,
     },
     ch2: Boolean(snap.tab),
     tabs: snap.tab?.n || 0,

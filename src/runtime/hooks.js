@@ -262,9 +262,94 @@ export function installHooks(H, S) {
       return origRed.call(this, v);
     };
   }
+  const trackBattleEvent = (bv, ev) => {
+    if (!bv || !ev) return;
+    const isMe = ev.s == null || ev.s === bv.me;
+    const snapTurn = ev.snap?.turn ?? bv.b?.turn ?? 0;
+    const foes = bv.b?.enemies;
+    if (ev.type === 'turn' && Array.isArray(foes)) {
+      for (const foe of foes) {
+        if (!foe) continue;
+        foe.took = 0;
+        if (foe.id === 'svelte' && foe.alive) foe.slim = true;
+      }
+    } else if (ev.type === 'revive' && foes?.[ev.i]) {
+      const foe = foes[ev.i];
+      foe.rose = true;
+      foe.revived = true;
+      foe.again = true;
+    } else if (ev.type === 'crack' && foes?.[ev.i]) {
+      const foe = foes[ev.i];
+      if (foe.id === 'wrapper' || foe.id === 'zb_wrapper') foe.naked = true;
+    } else if (ev.type === 'hit' && foes?.[ev.i]) {
+      const foe = foes[ev.i];
+      if (foe.id === 'svelte') foe.slim = false;
+      if (foe.id === 'loopagent' || foe.id === 'zb_loop') {
+        foe.took = (foe.took || 0) + (ev.n || 0);
+      }
+      if (foe.id === 'redis' && (ev.blocked || 0) > 0) {
+        const snapFoe = ev.snap?.enemies?.find?.(x => x.i === ev.i);
+        if (snapFoe && (snapFoe.block || 0) === 0) foe.hole = true;
+      }
+    } else if (ev.type === 'play') {
+      if (isMe) {
+        if (ev.kind === 'attack') bv._chaPendingAtkUid = ev.uid;
+        const cDef = CARDS?.[ev.id];
+        if (cDef) {
+          const baseC = ev.view?.up && cDef.up?.cost != null ? cDef.up.cost : cDef.cost;
+          if (typeof baseC === 'number' && baseC >= 2 && ev.view?.cost === 0) {
+            bv._chaPendingUsbUid = ev.uid;
+          }
+        }
+      }
+      if (Array.isArray(foes)) {
+        for (const foe of foes) {
+          if (foe?.id === 'react' && foe.alive && !foe.st?.paused) {
+            foe.count = (foe.count || 0) + 1;
+          }
+        }
+      }
+    } else if (ev.type === 'played' && isMe) {
+      if (ev.uid != null && ev.uid === bv._chaPendingAtkUid) {
+        bv._chaKeyed = true;
+        bv._chaPendingAtkUid = null;
+      }
+      if (ev.uid != null && ev.uid === bv._chaPendingUsbUid) {
+        bv._chaUsbUsed = true;
+        bv._chaPendingUsbUid = null;
+      }
+    } else if ((ev.type === 'tab' || ev.type === 'gen') && isMe) {
+      bv._chaTabbedTurn = snapTurn;
+    } else if (ev.type === 'halt' && isMe) {
+      bv._chaHaltedTurn = snapTurn;
+    } else if (ev.type === 'wave' && ev.walk && ev.last) {
+      bv._chaWaveLast = true;
+    } else if (ev.type === 'rescue') {
+      bv._chaRescued = true;
+    } else if (ev.type === 'phase2') {
+      bv._chaWaveLast = false;
+    }
+  };
+
+  const ensureSubShowHooked = bv => {
+    if (!bv?.b?.far) return;
+    const proto = Object.getPrototypeOf(bv);
+    if (!proto || proto === BattleView?.prototype || proto._chaShowHooked || typeof proto.show !== 'function') return;
+    const origSubShow = proto.show;
+    proto._chaShowHooked = true;
+    proto.show = function (ev, ...rest) {
+      if (ev && !ev._chaTracked) {
+        trackBattleEvent(this, ev);
+        try { ev._chaTracked = true; } catch {}
+      }
+      return origSubShow.call(this, ev, ...rest);
+    };
+  };
+
   if (BattleView?.prototype?.render) {
     const origRender = BattleView.prototype.render;
     BattleView.prototype.render = function (...args) {
+      ensureSubShowHooked(this);
       const res = origRender.apply(this, args);
       syncBattleDarkVisuals(this);
       return res;
@@ -273,14 +358,8 @@ export function installHooks(H, S) {
   if (BattleView?.prototype?.show) {
     const origShow = BattleView.prototype.show;
     BattleView.prototype.show = function (ev, ...rest) {
-      if (ev?.type === 'revive' && this.b?.enemies?.[ev.i]) {
-        const foe = this.b.enemies[ev.i];
-        foe.rose = true;
-        foe.revived = true;
-        foe.again = true;
-      }
-      if (ev?.type === 'halt' && (ev.s == null || ev.s === this.me)) {
-        this._chaHaltedTurn = ev.snap?.turn ?? this.b?.turn ?? 0;
+      if (ev && !ev._chaTracked) {
+        trackBattleEvent(this, ev);
       }
       return origShow.call(this, ev, ...rest);
     };

@@ -146,7 +146,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'x_reset' && (b.hand.length <= 2 || b.hand.some(c => c.id === 'd_todo' || c.id === 'd_catch' || c.id === 'nullptr'))) return null;
   if (
     def.id === 'dk_reboot' &&
-    (b.hand.length <= 1 ||
+    (((b.far ? (b.drawCount || 0) + (b.discardCount || 0) : (b.draw_?.length || 0) + (b.discard?.length || 0)) <= 0 && b.hand.length <= 1) ||
       (darkSlopCount >= 2 && b.hand.length <= darkSlopCount + 1) ||
       b.hand.some(c => c.id === 'd_todo' || c.id === 'd_catch' || c.id === 'nullptr'))
   ) {
@@ -158,25 +158,30 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'dk_nap' && playerHp >= playerMaxHp && !hasMoreWaves && totalEnemyHp <= 25) return null;
   if (def.id === 'dk_highbeam' && !hasVulnEnemy) return null; // Hits ONLY vulnerable enemies!
   if (def.id === 'dk_generator' && (!b.run?.dark || isDarkSlay || darkLight >= 85)) return null; // Conserve 1-use flashlight recharge
-  if (def.id === 'dk_strobe' && (allEnemiesVuln || (!hasPlayableAttack && !hasPlayableHighbeam && !hasPlayableFreeDraw))) return null;
+  const coopAllyCanAttack = Boolean(isCoopBattle && anyMateNotEnded);
+  if (def.id === 'dk_strobe' && (allEnemiesVuln || (!hasPlayableAttack && !hasPlayableHighbeam && !hasPlayableFreeDraw && !coopAllyCanAttack))) return null;
   if (def.id === 'ds_price' && !hasCostlyCardInHand && !hasPlayableDsThink && !hasPlayableFreeDraw) return null;
   if ((def.id === 't_slam' || def.id === 't_switch' || def.id === 't_double') && curBlock <= 0) return null;
-  if (def.id === 't_freeze' && ((incomingDmg < 12 && needBlock < 10) || b.player?.st?.half)) return null;
+  if (def.id === 't_freeze' && (b.player?.st?.half || (incomingDmg < 12 && needBlock < 10 && !mateInLethalDanger && teamUnblockedDmg < 14))) return null;
   if (def.id === 't_anchor' && b.player?.st?.coverall) return null;
   if (def.id === 'p_shared' && b.player?.st?.bond) return null;
   if (def.id === 'p_patch' && weakestAllyMissingHp <= 0) return null;
   if (def.id === 'p_rolling' && totalTeamMissingHp <= 0) return null;
   if (def.id === 'p_restore' && !fallenMate && totalTeamMissingHp < 8) return null;
-  if (isCoopBattle && (def.id === 'p_power' || def.id === 'p_canary') && !anyMateNotEnded) return null;
-  if (isCoopBattle && (def.id === 'p_ward' || def.id === 'p_undo') && !aliveMates.length) return null;
+  if (isCoopBattle && def.id === 'p_power' && !anyMateNotEnded) return null;
+  if (isCoopBattle && (def.id === 'p_ward' || def.id === 'p_undo' || def.id === 'p_canary') && !aliveMates.length) return null;
   if (def.id === 'p_ward' && (isCoopBattle ? (!mateNeedsBlock && !activeMateHasCover && !mateWantsSpareBlock) : incomingDmg === 0)) return null;
-  if (def.id === 'p_undo' && incomingDmg === 0 && !mateHasDebuff && !mateWantsSpareBlock) return null;
+  if (def.id === 'p_undo' && !mateNeedsBlock && incomingDmg === 0 && !mateHasDebuff && !mateWantsSpareBlock) return null;
   // Chapter 2 conditional skips: shorting cards outside Ultraman fight, s_report with 0 hype, fork_upstream with 0 eligible discard
   if (def.rarity === 'short' && def.id !== 's_plug' && !hasUltraFoe) return null;
   if (def.id === 's_report' && !(ultraFoe?.st?.hype > 0)) return null;
 
   const stats = getCardStats(b, card, def);
-  if (stats.wear != null && def.type === 'skill' && needBlock === 0 && (incomingDmg === 0 || !stats.weak)) return null;
+  const wearSkillHelpsTeam = Boolean(
+    isCoopBattle &&
+    (tankSoakNeed > 0 || (mateNeedsBlock && ((stats.weak || 0) > 0 || (mateInLethalDanger && isGiftableBlockCard(CARDS, card)))))
+  );
+  if (stats.wear != null && def.type === 'skill' && needBlock === 0 && !wearSkillHelpsTeam && (incomingDmg === 0 || !stats.weak)) return null;
   if (
     def.id === 'dk_strobe' &&
     b.run?.dark &&
@@ -271,9 +276,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'inj_roleplay' && costNum > 0 && Math.max(...alive.map(e => getEnemyThreat(b, e))) <= 0) return null;
   if (
     def.id === 'dk_torch' &&
-    ((!hasPlayableAttack && !hasPlayableHighbeam && !hasPlayableFreeDraw && needBlock === 0) ||
-      (targetObj && (targetObj.st?.vuln || 0) >= 2 && (needBlock === 0 || (targetObj.st?.weak || 0) >= 1)) ||
-      (b.run?.dark && !isDarkSlay && darkLight <= (stats.light || 2) && !hasUnrisenNonVulnZombie && !hasPlayableHighbeam && needBlock === 0 && !hasMoreWaves && totalEnemyHp <= 18))
+    ((!hasPlayableAttack && !hasPlayableHighbeam && !hasPlayableFreeDraw && needBlock === 0 && !coopAllyCanAttack && !mateNeedsBlock) ||
+      (targetObj && (targetObj.st?.vuln || 0) >= 2 && ((needBlock === 0 && !mateNeedsBlock) || (targetObj.st?.weak || 0) >= 1)) ||
+      (b.run?.dark && !isDarkSlay && darkLight <= (stats.light || 2) && !hasUnrisenNonVulnZombie && !hasPlayableHighbeam && needBlock === 0 && !mateNeedsBlock && !hasMoreWaves && totalEnemyHp <= 18))
   ) {
     return null;
   }
@@ -672,10 +677,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       darkLight - (stats.light || 0) < highbeamLightCost
     );
     if (def.id === 'dk_strobe') {
-      score += starvesHighbeam ? 10 : (hasUnrisenNonVulnZombie || hasPlayableHighbeam || hasPlayableAttack ? 670 : 40);
+      score += starvesHighbeam ? 10 : (hasUnrisenNonVulnZombie || hasPlayableHighbeam || hasPlayableAttack || coopAllyCanAttack ? 670 : 40);
     }
     if (def.id === 'dk_torch') {
-      score += starvesHighbeam ? 10 : (hasUnrisenNonVulnZombie || hasPlayableHighbeam || hasPlayableAttack || needBlock > 0 ? 660 : 40);
+      score += starvesHighbeam ? 10 : (hasUnrisenNonVulnZombie || hasPlayableHighbeam || hasPlayableAttack || needBlock > 0 || coopAllyCanAttack || mateNeedsBlock ? 660 : 40);
     }
     if (def.id === 'dk_paper') {
       // Permanent +2 damage per hit in Dark Mode (no Tab clears craft) + draw 1/2 -> play BEFORE attacks!
@@ -692,8 +697,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       const junkClog = darkBiteCount + conflictCount;
       score += junkClog >= 2 && playableNonJunkCount <= 2 ? 260 : playableNonJunkCount <= 1 ? 140 : 35;
     }
-    if (def.id === 't_freeze' && (needBlock >= 10 || (isCoopBattle && incomingDmg >= 12))) {
-      score += 180 + incomingDmg * 4 + (mateInLethalDanger ? 280 : 0);
+    if (def.id === 't_freeze' && (needBlock >= 10 || (isCoopBattle && (incomingDmg >= 12 || mateInLethalDanger || teamUnblockedDmg >= 14)))) {
+      score += 180 + Math.max(incomingDmg, maxMateUnblockedDmg) * 4 + (mateInLethalDanger ? 280 : 0);
     }
     // Co-op Tank (`t_*`) & Priest (`p_*`) party play logic
     if (def.id === 'p_restore') {
@@ -708,8 +713,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'p_power' && (!isCoopBattle || anyMateNotEnded)) {
       score += 620;
     }
-    if (def.id === 'p_canary' && (!isCoopBattle || anyMateNotEnded)) {
-      score += 540;
+    if (def.id === 'p_canary' && (!isCoopBattle || aliveMates.length > 0)) {
+      // `macro` persists across turns — still valuable even if teammates already ended turn!
+      score += !isCoopBattle || anyMateNotEnded ? 540 : 260;
     }
     if (def.id === 'p_pair' && freeHandSlots >= 1) {
       score += 610;
@@ -849,6 +855,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
     if (stats.err) {
       if (incomingDmg > 0) score += 65 * stats.err;
+      else if (totalEnemyHp > 25 && !targetObj?.def?.ultra) score += 30 * stats.err;
       if (targetObj?.id === 'viberust' || targetObj?.def?.dazes) score += 160; // 15% maxHP self-panic + dazed skip!
     }
 
@@ -893,7 +900,6 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         isCoopBattle &&
         !hasJsonBug &&
         ownCardBlock > 0 &&
-        incomingDmg > 0 &&
         mateNeedsBlock &&
         !hasTankCoverActive &&
         tankSoakNeed === 0 &&
@@ -930,8 +936,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       } else if (tinyNgSlayChip) {
         score += blockGain * 2;
       } else if (b.player?.st?.bond > 0 && isCoopBattle && mateNeedsBlock) {
-        // Active `p_shared` (`bond`) passes half of our gained block to our teammate!
-        score += 80 + Math.floor(blockGain / 2) * 6 + (mateInLethalDanger ? 180 : 0);
+        // Active `p_shared` (`bond`) passes half (`Math.ceil(e / 2)`) of our gained block to our teammate!
+        score += 80 + Math.ceil(blockGain / 2) * 6 + (mateInLethalDanger ? 180 : 0);
       } else if (hasThornsFoe && !H.cfg.godMode && hasPlayableAttack && curBlock < 6) {
         // Put up a shield BEFORE attacking a thorns enemy even when enemy isn't attacking -> absorbs thorns cleanly!
         score += 120 + Math.min(blockGain, 8) * 4;
@@ -959,7 +965,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'ds_upper' && killsAny) {
       score += 140;
     }
-    if (stats.weak && needBlock > 0) score += 65;
+    if (stats.weak && (needBlock > 0 || mateNeedsBlock)) score += 65;
     if (stats.down) score += incomingDmg > 0 ? 75 : (totalEnemyHp > 20 ? 45 : 0);
 
     // Offense & RIIR

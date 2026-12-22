@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import { resolveSplitEntry, patchGameCode } from './src/loader/patcher.js';
 import { installIsolation } from './src/loader/isolation.js';
 import { attachCrabHookBridge } from './src/runtime/bridge.js';
+import { adaptBattle } from './src/runtime/autoBattle/remote.js';
 import { scanActiveChoices, syncBenchDoneSlots } from './src/ui/advisorHud.js';
 
 const distDir = path.resolve('./dist');
@@ -2989,6 +2990,13 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
     dk_slop: { id: 'dk_slop', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: [], n: {} },
     dk_reboot: { id: 'dk_reboot', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { draw: 2 }, up: { cost: 0 } },
     dk_torch: { id: 'dk_torch', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'sense', kw: [], n: { light: 2, weak: 1, vuln: 3 }, up: { weak: 2 } },
+    dk_strobe: { id: 'dk_strobe', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'sense', kw: [], n: { light: 5, vuln: 3 }, up: { light: 3 } },
+    dk_tape: { id: 'dk_tape', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'sense', kw: [], n: { block: 11, wear: 4 }, up: { block: 15 } },
+    s_plug: { id: 's_plug', type: 'skill', target: 'self', cost: 0, rarity: 'short', school: 'short', kw: [], n: { block: 4 } },
+    d_catch: { id: 'd_catch', type: 'skill', target: 'self', cost: 1, rarity: 'dirty', school: 'dirty', kw: [], n: {} },
+    inj_err: { id: 'inj_err', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: [], n: { err: 3 }, up: { err: 4 } },
+    deprecated: { id: 'deprecated', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 4, vuln: 2 }, up: { dmg: 6, vuln: 3 } },
+    asm: { id: 'asm', type: 'attack', target: 'enemy', cost: 3, rarity: 'legendary', school: 'unsafe', kw: [], n: { dmg: 38 }, up: { dmg: 50 } },
     fork_upstream: { id: 'fork_upstream', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: [], n: { copies: 3 } },
     t_retry: { id: 't_retry', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'tank', kw: [], n: { dmg: 7, per: 3 }, up: { dmg: 9, per: 4 } },
     x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
@@ -3009,7 +3017,15 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
     add(id) { this.added = (this.added || 0) + 1; }
   }
   class CoopBattleViewProto {
+    render() {}
     show() {}
+  }
+  class CoopSubBattleView extends CoopBattleViewProto {
+    show(ev) {
+      // Simulates V7 `U9.prototype.brief(ev)` returning early on teammate events without calling `super.show`!
+      if (ev && ev.s != null && ev.s !== this.me) return;
+      return super.show(ev);
+    }
   }
   class CoopWorldProto {
     foesMove() { return 'moved'; }
@@ -3943,6 +3959,311 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   ch = coopApi.getBattleHint();
   assert.equal(ch.cardId, 'fork_upstream', 'plays fork_upstream in Co-op when snap.discard > 0 despite empty b.discard array');
 
+  // 7p. Deep Co-op sync (`enemy.key`, `keyboard`/`usb`/`duck`, `wave.last`, `U9` subclass `crack`/`svelte`,
+  //     per-seat `vuln` incoming damage, Tank cover surplus) & card-skip fixes (`dk_reboot` last card, `p_canary`, `dk_torch`/`dk_strobe`, `dk_tape`, `inj_err`):
+  // 1) `enemy.key` reverse-lookup restores Co-op Ultraman `s_plug` (`UNPLUG`) & Omega P2 `d_catch` (`DODGE HIT`)!
+  remoteB.turn = 8;
+  remoteB.rule = {};
+  remoteB.enemies = [{ i: 0, id: 'ultraman', def: { ultra: true, moves: { raise: { name: '新一轮融资' } } }, alive: true, hp: 999 }];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 8,
+    energy: 1,
+    val: { v: 60, start: 100, coup: false },
+    player: { hp: 60, maxHp: 62, block: 0, st: {} },
+    seats: [{ hp: 60, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false }],
+    enemies: [{ i: 0, id: 'ultraman', hp: 999, maxHp: 999, block: 0, st: {}, alive: true, intent: { kind: 'buff', name: '新一轮融资' } }],
+    hand: [
+      { uid: 80, id: 's_plug', cost: 0, playable: true },
+      { uid: 81, id: 'borrowck', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 's_plug', 'Co-op enemy.key reverse-lookup triggers s_plug against Ultraman raise');
+  assert.equal(ch.reason, 'UNPLUG', 'labels Co-op Ultraman raise counter as UNPLUG');
+
+  remoteB.enemies = [{ i: 0, id: 'omega', def: { omega: true, moves: { free: { name: '释放内存' } } }, alive: true, hp: 500 }];
+  remoteB.base = {
+    ...remoteB.base,
+    val: null,
+    enemies: [{ i: 0, id: 'omega', hp: 500, maxHp: 500, block: 0, st: {}, alive: true, intent: { kind: 'atk', name: '释放内存', dmg: 999, times: 1 } }],
+    hand: [
+      { uid: 82, id: 'd_catch', cost: 1, playable: true },
+      { uid: 83, id: 'println', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'd_catch', 'Co-op enemy.key reverse-lookup triggers d_catch against Omega Phase 2 free');
+  assert.equal(ch.reason, 'DODGE HIT', 'labels Co-op Omega Phase 2 counter as DODGE HIT');
+
+  // 2) `keyboard` (+8 dmg on 1st attack) & `_chaKeyed` tracking via `play`+`played`; `usb` used from live hand; `duck` per-turn `_chaTabbedTurn`!
+  remoteBv.run.relics = ['keyboard'];
+  remoteBv.run.cls = 'priest';
+  remoteBv._chaKeyed = false;
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 14 }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 60, maxHp: 62, block: 20, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 14, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 84, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'KILL ALL', 'Co-op keyboard relic adds +8 dmg on 1st attack (6+8=14) to spot KILL ALL');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'play', uid: 84, id: 'println', kind: 'attack', s: 0 });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'played', uid: 84, s: 0 });
+  assert.equal(remoteBv._chaKeyed, true, 'marks _chaKeyed=true after own attack resolves via play+played');
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'KILL ALL', 'after _chaKeyed=true, println deals 6 < 14 and no longer claims KILL ALL');
+
+  remoteBv.run.relics = ['usb'];
+  remoteBv._chaUsbUsed = false;
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 90 }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 3,
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'buff' } }],
+    hand: [
+      { uid: 85, id: 'x_burst', cost: 2, playable: true },
+      { uid: 86, id: 'asm', cost: 3, playable: true },
+    ],
+  };
+  const adaptedUsb = adaptBattle(
+    { CARDS: coopCards, STATE: coopState },
+    remoteBv,
+    remoteB,
+    0
+  );
+  assert.equal(adaptedUsb.flags.usb, true, 'derives flags.usb=true from live hand when 2-cost x_burst already costs 2');
+
+  remoteBv.run.relics = ['duck'];
+  remoteBv._chaTabbedTurn = -1;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 8,
+    energy: 0,
+    tab: { n: 2, last: 'x_burst', ok: true, gen: false },
+    hand: [],
+  };
+  coopCards.x_burst.name = 'x_burst';
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'SAFE REPLAY', '1st Co-op Tab with duck relic is SAFE REPLAY');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'tab', s: 0, snap: { turn: 8 } });
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'TAB REPLAY', '2nd Co-op Tab on same turn clears duck SAFE REPLAY via _chaTabbedTurn');
+  remoteB.base = { ...remoteB.base, turn: 9 };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'SAFE REPLAY', 'duck SAFE REPLAY resets cleanly on next turn 9');
+  remoteBv.run.relics = [];
+  remoteB.base.tab = null;
+
+  // 3) Co-op `wave` (`ev.walk && ev.last`) clears dummy `rule.waves: [1]` on NG+ Slay final wave (`KILL ALL`), while normal Dark Evac enters `lastStand()`!
+  remoteBv._chaWaveLast = false;
+  remoteBv._chaRescued = false;
+  remoteBv.run.dark = { ng: true, slay: true, light: 100 };
+  remoteB.rule = { waves: [1] };
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 5 }];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 9,
+    energy: 1,
+    enemies: [{ i: 0, id: 'e0', hp: 5, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 87, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'CLEAR WAVE', 'before final wave event, Co-op evacuation labels kill as CLEAR WAVE');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'wave', walk: true, last: true, n: 3 });
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'KILL ALL', 'after wave(last:true) on Co-op NG+ Slay final wave, spots true KILL ALL');
+  remoteBv.run.dark = { ng: false, slay: false, light: 100 };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'CLEAR WAVE', 'on normal Co-op Dark Evac final wave (lastStand horde), keeps CLEAR WAVE until rescue');
+  remoteBv.run.dark = null;
+  remoteB.rule = {};
+  remoteBv._chaWaveLast = false;
+
+  // 4) 3-4p `U9` subclass `show()` hook intercepts teammate `crack` (`wrapper.naked` 1.5x) & `hit` (`svelte.slim=false`) even when subclass skips `super.show`!
+  const subBv = Object.assign(new CoopSubBattleView(), remoteBv);
+  subBv.me = 0;
+  subBv.b = remoteB;
+  CoopBattleViewProto.prototype.render.call(subBv);
+  remoteB.enemies = [{ i: 0, id: 'zb_wrapper', def: {}, alive: true, hp: 9 }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    enemies: [{ i: 0, id: 'zb_wrapper', hp: 9, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 88, id: 'println', cost: 1, playable: true }],
+  };
+  coopState.bv = subBv;
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'KILL ALL', 'un-cracked zb_wrapper takes 6 < 9 HP');
+  subBv.show({ type: 'crack', i: 0, s: 1 });
+  assert.equal(remoteB.enemies[0].naked, true, 'U9 subclass hook catches teammate crack event even when brief() skips super.show');
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'KILL ALL', 'cracked zb_wrapper (naked=true -> 6*1.5=9) spots Co-op KILL ALL');
+
+  remoteB.enemies = [{ i: 0, id: 'svelte', def: {}, alive: true, hp: 6 }];
+  remoteB.base = {
+    ...remoteB.base,
+    enemies: [{ i: 0, id: 'svelte', hp: 6, maxHp: 36, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 89, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'KILL ALL', 'fresh svelte (slim=true -> 1 dmg) does NOT falsely claim KILL ALL');
+  subBv.show({ type: 'hit', i: 0, s: 1, n: 1 });
+  assert.equal(remoteB.enemies[0].slim, false, 'teammate hit clears svelte.slim via U9 subclass hook');
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'KILL ALL', 'after teammate peels svelte.slim, println (6 dmg) spots KILL ALL');
+  coopState.bv = remoteBv;
+
+  // 5) Per-seat `vuln` incoming damage + `t_freeze` saving vuln ally + Tank cover surplus!
+  remoteBv.many = true;
+  remoteBv.classes = ['priest', 'ferris', 'tank'];
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 90 }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 60, maxHp: 62, block: 20, st: {} },
+    seats: [
+      { hp: 60, maxHp: 62, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 18, maxHp: 78, block: 0, st: { vuln: 2 }, down: false, ended: false, out: false },
+      { hp: 90, maxHp: 92, block: 30, st: {}, down: false, ended: true, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 14, times: 1 } }],
+    hand: [
+      { uid: 90, id: 'println', cost: 1, playable: true },
+      { uid: 91, id: 'dk_tape', cost: 1, playable: true, wear: 3 },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'dk_tape', 'per-seat vuln calc (14*1.5=21 >= 18 HP) lets wear skill dk_tape save dying vuln Ferris');
+  assert.equal(ch.giveAlly, true, 'gifts dk_tape directly to dying vuln Ferris Seat 1');
+  assert.equal(ch.toSeat, 1, 'targets vuln Ferris Seat 1');
+  assert.equal(ch.reason, 'SAVE ALLY', 'labels vuln-ally emergency shield gift as SAVE ALLY');
+
+  // `t_freeze` plays when vuln teammate faces lethal even if own `incomingDmg` is only 10 (< 12) and own `needBlock` is 0!
+  remoteB.base = {
+    ...remoteB.base,
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    seats: [
+      { hp: 60, maxHp: 62, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 14, maxHp: 78, block: 0, st: { vuln: 2 }, down: false, ended: false, out: false },
+      { hp: 90, maxHp: 92, block: 30, st: {}, down: false, ended: true, out: false },
+    ],
+    hand: [{ uid: 92, id: 't_freeze', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 't_freeze', 'plays t_freeze to save vuln teammate (10*1.5=15 >= 14 HP) even when own incoming is 10');
+
+  // Tank Cover Surplus: when Tank Seat 2 has `cover: 1`, `block: 50`, `ended: true` vs 14 dmg, Ferris Seat 0 plays `println` instead of wasting energy on `borrowck`!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 50, maxHp: 78, block: 0, st: {} },
+    seats: [
+      { hp: 50, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 60, maxHp: 62, block: 14, st: {}, down: false, ended: true, out: false },
+      { hp: 90, maxHp: 92, block: 50, st: { cover: 1 }, down: false, ended: true, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 14, times: 1 } }],
+    hand: [
+      { uid: 93, id: 'println', cost: 1, playable: true },
+      { uid: 94, id: 'borrowck', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'println', 'attacks instead of over-blocking when covering Tank teammate has 36 surplus shield');
+
+  // 6) Card-skip fixes: sole `dk_reboot+`, `p_canary` when mates ended, `dk_torch`/`dk_strobe` for un-ended teammates, `inj_err` on buff turn, & `seats` in `buildRemoteStateSig`!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 0,
+    draw: 8,
+    discard: 4,
+    player: { hp: 60, maxHp: 62, block: 10, st: {} },
+    seats: [
+      { hp: 60, maxHp: 62, block: 10, st: {}, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 0, st: {}, down: false, ended: true, out: false },
+      { hp: 90, maxHp: 92, block: 0, st: {}, down: false, ended: true, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'buff' } }],
+    hand: [{ uid: 95, id: 'dk_reboot', up: true, cost: 0, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'dk_reboot', 'plays 0-cost dk_reboot+ even as the sole card in hand (draws 2 cards)');
+
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    hand: [{ uid: 96, id: 'p_canary', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'p_canary', 'plays p_canary even when all teammates ended turn (macro persists to next turn)');
+  assert.equal(ch.toSeat, 1, 'targets Ferris Seat 1 over Tank Seat 2 for persistent p_canary macro');
+
+  remoteBv.run.dark = { slay: false, light: 60 };
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 0,
+    seats: [
+      { hp: 60, maxHp: 62, block: 10, st: {}, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 90, maxHp: 92, block: 0, st: {}, down: false, ended: true, out: false },
+    ],
+    hand: [{ uid: 97, id: 'dk_torch', cost: 0, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'dk_torch', 'plays 0-cost dk_torch at 0E in Co-op when un-ended teammate can exploit 1.5x vuln');
+
+  remoteB.base = {
+    ...remoteB.base,
+    hand: [{ uid: 98, id: 'dk_strobe', cost: 0, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'dk_strobe', 'plays 0-cost dk_strobe at 0E in Co-op when un-ended teammate can exploit AoE 1.5x vuln');
+  remoteBv.run.dark = null;
+
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    hand: [{ uid: 99, id: 'inj_err', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'inj_err', 'plays multi-turn inj_err on healthy boss non-attacking turn');
+
+  // Teammate drops `down: true` AFTER we already un-ended once on same hand/energy/enemies -> `seatSig` triggers new un-end for `p_restore`!
+  remoteB.turn = 10;
+  remoteBv.ended = true;
+  remoteBv.locked = true;
+  remoteBv.end = function () { this.endCalls++; this.ended = !this.ended; this.locked = this.ended; };
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 10,
+    energy: 2,
+    seats: [
+      { hp: 60, maxHp: 62, block: 10, st: {}, down: false, ended: true, out: false },
+      { hp: 50, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 90, maxHp: 92, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    hand: [{ uid: 100, id: 'p_restore', cost: 2, playable: true }],
+  };
+  assert.equal(coopApi.stepAutoBattle(), true, 'un-ends once when teammate has missing HP for p_restore');
+  remoteBv.ended = true;
+  remoteBv.locked = true;
+  assert.equal(coopApi.stepAutoBattle(), false, 'same seat+hand state blocked by lastUnendSig');
+  remoteB.base = {
+    ...remoteB.base,
+    seats: [
+      { hp: 60, maxHp: 62, block: 10, st: {}, down: false, ended: true, out: false },
+      { hp: 0, maxHp: 78, block: 0, st: {}, down: true, ended: true, out: false },
+      { hp: 90, maxHp: 92, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+  };
+  assert.equal(coopApi.getBattleHint().type, 'unend', 'seatSig change when teammate falls down allows un-ending again to revive');
+  remoteBv.ended = false;
+  remoteBv.locked = false;
+  remoteBv.end = prevEndFn;
+
   // 8) Class-aware Co-op Deck Advisor (`ferris` multi-hit +2/hit, `tank` removes `println` & loves `bodhi`, `badge` team vuln)
   const upCoop = coopApi.evaluatePicks('upgrade', [{ id: 'p_ward' }, { id: 'p_power' }, { id: 'p_review' }]);
   assert.ok(upCoop.results[0].tag.includes('Block'), 'recognizes p_ward +mb block upgrade');
@@ -3969,7 +4290,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 119 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 170 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

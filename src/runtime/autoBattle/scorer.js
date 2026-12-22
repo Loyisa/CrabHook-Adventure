@@ -607,12 +607,19 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     score = 10000;
   } else if (def.id === 'd_catch') {
     if (b.enemies[0]?.key === 'free' && !b.player?.st?.catcher) score = 9000;
-    else if (!H.cfg.godMode && !b.player?.st?.catcher && needBlock >= 15) score = 260 + needBlock * 4;
+    else if (!H.cfg.godMode && !b.player?.st?.catcher && needBlock >= 8) score = 260 + needBlock * 4;
     else score = -10;
   } else if (def.id === 's_plug' && ultraFoe?.key === 'raise') {
     score = 1200; // Immediately unplug Ultraman's +15% fundraising!
-  } else if (def.id === 'inj_system' && targetObj?.id === 'agent' && !targetObj.st?.inject) {
-    score = 1100; // Rewrite Agent's CLAUDE.md: removes 50% dmg reduction & turns Agent's attacks/tools on itself!
+  } else if (def.id === 'inj_system') {
+    if (targetObj && !targetObj.st?.inject && !targetObj.def?.ultra) {
+      const th = getEnemyThreat(b, targetObj);
+      if (targetObj.id === 'agent') score = 1100;
+      else if (th > 0 || targetObj.hp >= 25) score = 240 + th * 10;
+      else score = -10;
+    } else {
+      score = -10;
+    }
   } else if (def.id === 'conflict') {
     score = H.cfg.godMode ? -10 : 800;
   } else if (def.id === 'ai_sorry') {
@@ -826,8 +833,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (cracksShellInstant(def.id) && (targetObj?.st?.shell || 0) > 0) {
       score += 380;
     }
-    if (stripsBlock(def.id) && (targetObj?.block || 0) >= 10) {
-      score += targetObj.block * 4;
+    if (stripsBlock(def.id) && (targetObj?.block || 0) > 0) {
+      score += targetObj.block * 5 + (hasFollowUpAttack ? 55 : 20);
     }
     if (def.id === 'inj_roleplay') {
       const th = getEnemyThreat(b, targetObj);
@@ -961,6 +968,17 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (totalDmg > 0) {
       const denom = Math.max(0.5, costNum);
       score += (totalDmg / denom) * 4.5 + totalDmg * 0.6;
+      // Avoid letting a lone 1-cost card strand leftover energy when a 2+ cost nuke cleanly spends all remaining energy!
+      if (costNum >= 2 && b.energy === costNum && def.type === 'attack' && totalDmg >= 14) {
+        const cheapPlayables = b.hand.filter(oc => {
+          if (oc === card || oc.neg || !b.canPlay(oc)) return false;
+          const od = CARDS[oc.id];
+          if (!od || od.type === 'junk') return false;
+          const ocst = b.cost(oc);
+          return ocst !== 'X' && (Number(ocst) || 0) > 0 && (Number(ocst) || 0) < costNum;
+        }).length;
+        if (cheapPlayables < 2) score += 26;
+      }
     } else if (hasJsonBug && stats.dmg != null) {
       score += (b.outgoing(stats.dmg) / Math.max(0.5, costNum)) * 2.5;
     }
@@ -1126,6 +1144,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         });
         if (nonWearCoversBlock) delayScore(lastUse ? 220 : 140);
       } else if (
+        def.type === 'attack' &&
+        totalEnemyHp <= 16 &&
+        !(stripsBlock(def.id) && (targetObj?.block || 0) > 0) &&
         !killsAll &&
         !clearsCurrentWave &&
         !latecomerNextTurn &&
@@ -1134,7 +1155,13 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         !breaksLungeCombo &&
         !cracksIndieShell &&
         !cracksWrapperShell &&
-        needBlock === 0
+        needBlock === 0 &&
+        b.hand.some(oc => {
+          if (oc === card || oc.neg || oc.bugs?.includes('json') || !b.canPlay(oc)) return false;
+          const od = CARDS[oc.id];
+          if (!od || od.type !== 'attack') return false;
+          return getCardStats(b, oc, od).wear == null;
+        })
       ) {
         delayScore(lastUse ? 45 : 20);
       }
@@ -1224,8 +1251,29 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       if (typeof baseC === 'number' && baseC >= 3) score += 130;
       else if (typeof baseC === 'number' && baseC === 2) delayScore(90);
     }
-    // `drop` / `raii` scale with `exhaust.length`: play `move`/`exhaust` cards first to pump them!
-    if ((def.id === 'drop' || def.id === 'raii') && hasPlayableExhaust && !killsAll) {
+    // Only delay a payoff behind a setup/enabler card when we can ACTUALLY afford to play both this turn!
+    const canAffordBefore = pred =>
+      b.hand.some(oc => {
+        if (oc === card || oc.neg || !b.canPlay(oc)) return false;
+        const od = CARDS[oc.id];
+        if (!od || !pred(oc, od)) return false;
+        const ocst = b.cost(oc);
+        if (ocst === 'X') return false;
+        const oCost = Number(ocst) || 0;
+        const ost = getCardStats(b, oc, od);
+        const oEn =
+          od.id === 'later' || od.id === 'dk_shutdown' || od.id === 'dk_nap' || od.id === 'ds_upper'
+            ? 0
+            : (ost.en || ost.e || 0);
+        return b.energy + oEn >= costNum + oCost;
+      });
+    // `drop` / `raii` scale with `exhaust.length`: play `move`/`exhaust` cards first when both are affordable!
+    if (
+      (def.id === 'drop' || def.id === 'raii') &&
+      hasPlayableExhaust &&
+      !killsAll &&
+      canAffordBefore((_oc, od) => od.kw?.includes('move') || od.kw?.includes('exhaust'))
+    ) {
       delayScore(55);
     }
     // Hard Mode AI bug penalties & ordering
@@ -1236,35 +1284,62 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
     if (bugs.includes('rm') && !killsAll) score -= 35;
     if (bugs.includes('forget') && b.hand.length > 5 && needBlock > 0) score -= 30;
-    // Chapter 2 ordering delays (always clamped to >= 1 via delayScore!)
-    if (def.id === 'hand_kata' && hasPlayableCraftMaker && !killsAll) delayScore(craft < 3 ? 220 : 120);
-    if (def.id === 'hand_refactor' && hasPlayableCraftMaker && !killsAll) delayScore(120);
-    if (def.id === 'hand_masterpiece' && hasPlayableFlatCraftMaker && !killsAll) delayScore(160);
-    if ((def.id === 'fork_pr' || def.id === 'fork_mirror') && hasPlayableTempMaker && !killsAll) delayScore(140);
+    // Chapter 2 ordering delays (always clamped to >= 1 via delayScore, and only when enabler + payoff are both affordable!)
+    const isFlatCraftMaker = (_oc, od) =>
+      od.id === 'hand_line' || od.id === 'hand_review' || od.id === 'hand_comment' || od.id === 'hand_offline' || od.id === 'hand_artisan';
+    const isCraftMaker = (oc, od) => isFlatCraftMaker(oc, od) || od.id === 'hand_masterpiece';
+    const isTempMaker = (_oc, od) => od.id === 'fork_fork' || od.id === 'fork_star' || od.id === 'fork_upstream';
+    const isConfuseMaker = (oc, od) => (getCardStats(b, oc, od).confuse || 0) > 0;
+    const isBeforeArmy = (_oc, od) => od.id !== 'fork_army' && od.type !== 'junk';
+    const isBlockForSlam = (oc, od) => {
+      if (od.id === 't_slam' || od.id === 't_switch' || od.id === 't_check') return false;
+      const ost = getCardStats(b, oc, od);
+      return (ost.block || 0) > 0 || (ost.tb || 0) > 0 || (od.id === 't_double' && curBlock > 0);
+    };
+    const isSuiteDebuff = (oc, od) => {
+      const ost = getCardStats(b, oc, od);
+      return (ost.weak || 0) > 0 || (ost.vuln || 0) > 0;
+    };
+    if (def.id === 'hand_kata' && hasPlayableCraftMaker && !killsAll && canAffordBefore(isCraftMaker)) {
+      delayScore(craft < 3 ? 220 : 120);
+    }
+    if (def.id === 'hand_refactor' && hasPlayableCraftMaker && !killsAll && canAffordBefore(isCraftMaker)) {
+      delayScore(120);
+    }
+    if (def.id === 'hand_masterpiece' && hasPlayableFlatCraftMaker && !killsAll && canAffordBefore(isFlatCraftMaker)) {
+      delayScore(160);
+    }
+    if ((def.id === 'fork_pr' || def.id === 'fork_mirror') && hasPlayableTempMaker && !killsAll && canAffordBefore(isTempMaker)) {
+      delayScore(140);
+    }
     if (card.temp && hasPlayableTempPayoff && !hasPlayableTempMaker && !killsAll && def.id !== 'fork_pr' && def.id !== 'fork_mirror') {
       // Let `fork_pr` / `fork_mirror` fire FIRST while `temp` cards are still sitting in hand!
       delayScore(240);
     }
-    if (def.id === 'fork_army' && hasPlayableBeforeArmy && !killsAll && (b.playedThisTurn || 0) < 4) delayScore(180);
-    if (def.id === 'inj_jail' && hasPlayableConfuse && !targetObj?.st?.confuse && !killsAll) delayScore(160);
-    if ((def.id === 'hand_offline' || def.id === 'tab_reject') && craft === 0 && b.canTab?.() && b.tabs > 0 && hasPlayableTabBuff) delayScore(120);
-    // Co-op sequencing: play `t_zero` BEFORE block cards, build block BEFORE `t_double`/`t_slam`/`t_switch`/`t_check`, and debuff BEFORE `p_suite`!
-    if ((def.id === 't_slam' || def.id === 't_switch') && hasPlayableBlockForSlam && !killsAll) {
-      delayScore(260);
+    if (def.id === 'fork_army' && hasPlayableBeforeArmy && !killsAll && (b.playedThisTurn || 0) < 4 && canAffordBefore(isBeforeArmy)) {
+      delayScore(180);
     }
-    if (def.id === 't_double' && hasPlayableBlockForSlam && b.energy >= costNum + 1 && !killsAll) {
+    if (def.id === 'inj_jail' && hasPlayableConfuse && !targetObj?.st?.confuse && !killsAll && canAffordBefore(isConfuseMaker)) {
       delayScore(160);
     }
-    if (def.id === 't_check' && curBlock < 10 && hasPlayableBlockForSlam) {
+    if ((def.id === 'hand_offline' || def.id === 'tab_reject') && craft === 0 && b.canTab?.() && b.tabs > 0 && hasPlayableTabBuff) delayScore(120);
+    // Co-op sequencing: play `t_zero` BEFORE block cards, build block BEFORE `t_double`/`t_slam`/`t_switch`/`t_check`, and debuff BEFORE `p_suite`!
+    if ((def.id === 't_slam' || def.id === 't_switch') && hasPlayableBlockForSlam && !killsAll && canAffordBefore(isBlockForSlam)) {
+      delayScore(260);
+    }
+    if (def.id === 't_double' && hasPlayableBlockForSlam && !killsAll && canAffordBefore(isBlockForSlam)) {
+      delayScore(160);
+    }
+    if (def.id === 't_check' && curBlock < 10 && hasPlayableBlockForSlam && canAffordBefore(isBlockForSlam)) {
       delayScore(240);
     }
-    if (hasPlayableZeroPower && def.id !== 't_zero' && blockGain > 0 && !giftAllyBlock && !killsAll) {
+    if (hasPlayableZeroPower && def.id !== 't_zero' && blockGain > 0 && !giftAllyBlock && !killsAll && canAffordBefore((_oc, od) => od.id === 't_zero')) {
       delayScore(200);
     }
-    if (hasPlayableSharedBond && def.id !== 'p_shared' && blockGain > 0 && !giftAllyBlock && !killsAll) {
+    if (hasPlayableSharedBond && def.id !== 'p_shared' && blockGain > 0 && !giftAllyBlock && !killsAll && canAffordBefore((_oc, od) => od.id === 'p_shared')) {
       delayScore(200);
     }
-    if (def.id === 'p_suite' && !(targetObj?.st?.weak || targetObj?.st?.vuln) && hasPlayableSuiteDebuff && !killsAll) {
+    if (def.id === 'p_suite' && !(targetObj?.st?.weak || targetObj?.st?.vuln) && hasPlayableSuiteDebuff && !killsAll && canAffordBefore(isSuiteDebuff)) {
       delayScore(240);
     }
     if (costNum === 0 && score > 0) score += 18;
@@ -1302,7 +1377,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'd_todo') reason = 'FINISHER';
   else if (def.id === 'd_catch') reason = 'DODGE HIT';
   else if (def.id === 's_plug' && ultraFoe?.key === 'raise') reason = 'UNPLUG';
-  else if (def.id === 'inj_system' && targetObj?.id === 'agent') reason = 'REWRITE AI';
+  else if (def.id === 'inj_system') reason = 'REWRITE AI';
   else if (def.id === 'p_restore' && fallenMate) reason = 'REVIVE ALLY';
   else if (interruptsLunge || breaksLungeCombo) reason = 'INTERRUPT';
   else if (cracksIndieShell || cracksWrapperShell) reason = 'CRACK SHELL';
@@ -1313,7 +1388,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (killsThreat || killsAny || benchFinishesTarget) reason = 'KILL';
   else if (resetsLoopAgent) reason = 'RESET LOOP';
   else if (preventsCloneSplit) reason = 'NO SPLIT';
-  else if (stripsBlock(def.id) && (targetObj?.block || 0) >= 10) reason = 'STRIP BLOCK';
+  else if (stripsBlock(def.id) && (targetObj?.block || 0) >= 6) reason = 'STRIP BLOCK';
   else if (def.id === 'ds_price') reason = '0-COST HAND';
   else if (def.id === 'ds_r1') reason = '2X FOCUS';
   else if (def.id === 'macro') reason = '2X NEXT ATK';

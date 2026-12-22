@@ -2097,6 +2097,45 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'dk_water', 'blocks 6-dmg zombie with permanent dk_water instead of burning wear on dk_tape/dk_extinguisher');
 
+  // 13c2) `dk_crowbar` (2E, 20 dmg, wear: 3, strips block):
+  //   - Swings cleanly at healthy enemies at 2E (even on `wear: 1`!) instead of letting a lone 1-cost card strand 1 energy!
+  //   - Strips moderate 6..9 enemy block BEFORE follow-up attacks slam into the shield!
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 60, maxHp: 60, block: 0, alive: true, rose: true, st: {}, key: 'hero', move: { block: 0 }, def: { zombie: true } };
+  ab.player.block = 0; ab.energy = 2;
+  ab.hand = [{ uid: 3251, id: 'dk_crowbar', wear: 1 }, { uid: 3252, id: 'dk_baidu', up: true }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_crowbar', 'plays 2-cost dk_crowbar (20 dmg) on 2E vs healthy 60-HP enemy even at wear:1 instead of stranding 1E with dk_baidu+');
+
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 60, maxHp: 60, block: 8, alive: true, rose: true, st: {}, key: 'hero', move: { block: 0 }, def: { zombie: true } };
+  ab.energy = 3;
+  ab.hand = [{ uid: 3253, id: 'dk_crowbar', wear: 3 }, { uid: 3254, id: 'dk_baidu', up: true }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_crowbar', 'plays dk_crowbar FIRST to strip 8 enemy block before dk_baidu+ hits bare HP');
+
+  // 13c3) `inj_system` works on non-`agent` enemies too; `d_catch` blocks 12-dmg hits; `canAffordBefore` prevents delaying `fork_army`/`t_slam` when last energy can't afford both!
+  ab.run.dark = null;
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 70, maxHp: 70, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} };
+  ab.player.block = 0; ab.energy = 1;
+  ab.hand = [{ uid: 3255, id: 'inj_system' }, { uid: 3256, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'inj_system', 'plays inj_system against non-agent attacking enemy to reflect its attacks for 2 turns');
+
+  ab.player.block = 0; ab.player.st = {}; ab.energy = 1;
+  ab.hand = [{ uid: 3257, id: 'd_catch' }, { uid: 3258, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'd_catch', 'plays d_catch to swallow a 12-dmg incoming hit instead of skipping below 15 dmg');
+
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 70, maxHp: 70, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.playedThisTurn = 3; ab.energy = 1;
+  ab.hand = [{ uid: 3259, id: 'fork_army' }, { uid: 3260, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'fork_army', 'fires fork_army (4x3=12 dmg) on last 1E instead of delaying behind unaffordable println');
+
+  ab.playedThisTurn = 0; ab.energy = 2;
+  ab.hand = [{ uid: 3261, id: 'mut_borrow' }, { uid: 3262, id: 'println' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'mut_borrow', 'plays 2E mut_borrow (15 dmg) on 2E instead of stranding 1E with lone 10-dmg println');
+
   // 13d) NG+ Slay Mode (`isDarkSlay`): attacks with `ds_punch` (26 dmg) instead of wasting 1E on `ds_busy` (24 block) for 2 chip dmg at 140/150 HP!
   ab.run.dark = { ng: true, slay: true, light: 100 };
   ab.player.hp = 140; ab.player.maxHp = 150; ab.player.block = 10; ab.energy = 1;
@@ -2245,7 +2284,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.cardId, 'macro', 'hints macro before move_heavy');
   assert.equal(hint.reason, '2X NEXT ATK', 'labels macro as 2X NEXT ATK');
 
-  console.log('  [PASS] all 203 smart Auto Battle + Play Advisor assertions passed!');
+  console.log('  [PASS] all 209 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification

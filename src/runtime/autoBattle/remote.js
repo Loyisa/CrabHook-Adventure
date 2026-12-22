@@ -53,7 +53,7 @@ export function chooseBestCoopMate(bv, b, cardId, incomingDmg = 0) {
   return -1;
 }
 
-export function adaptBattle(S, bv, rawB, playsThisTurn = 0) {
+export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = false } = {}) {
   if (!rawB || !rawB.far) return rawB;
 
   const { CARDS, STATE } = S;
@@ -190,13 +190,33 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0) {
     return base;
   };
 
+  const snapTurn = snap.turn || rawB.turn || 0;
+  const haltedThisTurn = Boolean(bv?._chaHaltedTurn != null && bv._chaHaltedTurn === snapTurn);
+  const anyServerPlayable = hand.some(c => c && c.playable);
+  const canPlayCard = c => {
+    if (!c) return false;
+    if (c.playable) return true;
+    // Defensive probe when `bv.ended === true`: if the server masks `c.playable = false` across
+    // the entire hand while waiting on teammates, evaluate exact `BattleEngine.canPlay` rules
+    // against live `snap.energy` / `c.lock` / `pick` / `light` so teammate energy or card draw still triggers un-end.
+    if (!allowEndedProbe || anyServerPlayable || haltedThisTurn || rawB.over || snap.over) return false;
+    const def = CARDS?.[c.id];
+    if (!def || def.kw?.includes('unplayable') || c.lock) return false;
+    if (def.pick && !hand.some(o => o !== c && (!def.pickOf || def.pickOf(o)))) return false;
+    const st = nums(c);
+    if (def.n?.light && (run.dark?.light ?? 0) < (st.light || 0)) return false;
+    const cst = c.cost !== undefined ? c.cost : (c.up && def.up?.cost != null ? def.up.cost : def.cost);
+    const en = snap.energy ?? 0;
+    return cst === 'X' ? en > 0 : en >= (Number(cst) || 0);
+  };
+
   const adapted = {
     far: true,
     raw: rawB,
     run,
     over: rawB.over || snap.over || null,
     paused: null,
-    turn: snap.turn || rawB.turn || 0,
+    turn: snapTurn,
     energy: snap.energy ?? 0,
     maxEnergy: snap.maxEnergy ?? 3,
     player,
@@ -222,7 +242,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0) {
     flags: {
       compile: snap.compiling || null,
       val: snap.val || rawB.flags?.val || null,
-      halt: false,
+      halt: haltedThisTurn,
       phase: snap.phase || 0,
     },
     ch2: Boolean(snap.tab),
@@ -231,7 +251,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0) {
     last: lastCard,
     recent: Array.isArray(rawB.recent) ? rawB.recent : [],
     alive: () => aliveList,
-    canPlay: c => Boolean(c && c.playable),
+    canPlay: canPlayCard,
     cost: c => (c?.cost !== undefined ? c.cost : 0),
     has,
     anyAttack: () => aliveList.some(e => e.intent?.dmg != null),

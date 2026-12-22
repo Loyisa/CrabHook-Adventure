@@ -18,10 +18,28 @@ export function createAutoBattle(H, S, env = {}) {
   let autoLastBattle = null;
   let autoLastTurn = -1;
   let autoPlaysThisTurn = 0;
+  let autoUnendsThisTurn = 0;
+  let lastUnendSig = '';
   let lastPickHint = null;
   let pendingRemote = null;
 
   const MAX_PLAYS_PER_TURN = 25;
+  const MAX_UNENDS_PER_TURN = 6;
+
+  const buildRemoteStateSig = b => {
+    const handSig = (b.hand || [])
+      .map(c => `${c.uid}:${c.id}:${c.cost}:${c.playable ? 1 : 0}:${c.lock ? 1 : 0}:${c.neg ? 1 : 0}`)
+      .join(',');
+    const st = b.player?.st || {};
+    const stSig = Object.keys(st)
+      .sort()
+      .map(k => `${k}=${st[k]}`)
+      .join(',');
+    const foeSig = (b.alive?.() || [])
+      .map(e => `${e.i}:${e.hp}:${e.block || 0}:${e.st?.vuln || 0}:${e.st?.shell || 0}`)
+      .join(',');
+    return `${b.turn}|${b.energy}|${b.popupCount || 0}|${b.canTab?.() ? 1 : 0}|${handSig}|${stSig}|${foeSig}`;
+  };
 
   const getEffH = () =>
     isOnlineMode(S)
@@ -76,14 +94,22 @@ export function createAutoBattle(H, S, env = {}) {
     if (!bv || !rawB || rawB.over || rawB.paused || bv.pumping) return null;
     if (!allowDrag && bv.drag) return null;
 
-    // Co-op server-authoritative readiness guards: wait while intro/cutscene plays, downed, already ended turn, or timed out!
-    if (rawB.far && (!bv.live || bv.down || bv.ended || bv.timeup)) return null;
+    // Co-op server-authoritative readiness guards:
+    // - Wait while intro/cutscene plays, downed, or Dark Mode turn timer expired (`timeup`).
+    // - While `bv.ended === true` (waiting on teammates), still probe for newly beneficial actions
+    //   (e.g. teammate granted energy via `p_power`/`p_merge`, drew cards via `p_pair`, buffed via
+    //   `p_review`/`p_canary`, cleansed via `p_undo`, or unlocked a `deadlock` card) so we can
+    //   un-end ("反悔") and spend the newly available resources!
+    if (rawB.far && (!bv.live || bv.down || bv.timeup)) return null;
+    const isEndedHolding = Boolean(rawB.far && bv.ended);
+    if (isEndedHolding && bv.endBtn?.disabled) return null;
 
     const effH = getEffH();
 
     // When the player manually triggers a `pick` card (`clone`/`transmute`/`x_paste`), `bv.locked` is true
     // while the in-battle pick modal (`.modal .row > button.card[data-uid]`) waits for a secondary card click.
-    if (bv.locked) {
+    // Note: in Co-op `Kx.hold(true)` also sets `bv.locked = true` while `bv.ended = true`, so skip when probing ended state.
+    if (!isEndedHolding && bv.locked) {
       if (ignoreAutoFlag && doc) {
         const modalBtns = [...doc.querySelectorAll('.modal .row > button.card[data-uid]')];
         if (modalBtns.length) {
@@ -114,28 +140,63 @@ export function createAutoBattle(H, S, env = {}) {
     if (doc && doc.querySelector('.modal, #talk')) return null;
 
     const currentTurn = rawB.far ? (rawB.base?.turn ?? rawB.turn ?? 0) : rawB.turn;
-    const playsThisTurn =
-      rawB === autoLastBattle && currentTurn === autoLastTurn
-        ? autoPlaysThisTurn
-        : (rawB.playedThisTurn || 0);
+    const sameTurn = rawB === autoLastBattle && currentTurn === autoLastTurn;
+    const playsThisTurn = sameTurn ? autoPlaysThisTurn : (rawB.playedThisTurn || 0);
+    const unendsThisTurn = sameTurn ? autoUnendsThisTurn : 0;
+    const activeLastUnendSig = sameTurn ? lastUnendSig : '';
 
-    const b = rawB.far ? adaptBattle(S, bv, rawB, playsThisTurn) : rawB;
+    const b = rawB.far
+      ? adaptBattle(S, bv, rawB, playsThisTurn, { allowEndedProbe: isEndedHolding })
+      : rawB;
     if (!b || b.over) return null;
+
+    let endedStateSig = '';
+    if (isEndedHolding) {
+      const seats = b.seats;
+      const me = bv.me ?? b.meSeat ?? 0;
+      if (Array.isArray(seats) && seats.length > 1) {
+        const otherActive = seats.some((s, i) => i !== me && s && !s.out && !s.down && !s.ended);
+        if (!otherActive) return null;
+      }
+      if (unendsThisTurn >= MAX_UNENDS_PER_TURN) return null;
+      endedStateSig = buildRemoteStateSig(b);
+      if (activeLastUnendSig && endedStateSig === activeLastUnendSig) return null;
+    }
+
+    const finalizeAction = chosen => {
+      if (!isEndedHolding) return chosen;
+      if (!chosen || chosen.type === 'end') return null;
+      let reason = 'NEW PLAY';
+      if (chosen.type === 'popup') reason = 'CLOSE POPUP';
+      else if (chosen.type === 'tab' || chosen.type === 'generate') reason = 'USE TAB';
+      else if (chosen.type === 'play' && b.energy > 0) {
+        const cardObj = (b.hand || []).find(c => c.uid === chosen.uid);
+        const cst = cardObj ? b.cost(cardObj) : 0;
+        if (cst === 'X' || (Number(cst) || 0) > 0) reason = 'NEW ENERGY';
+      }
+      return {
+        type: 'unend',
+        reason,
+        stateSig: endedStateSig,
+        nextType: chosen.type,
+        nextCardId: chosen.cardId || '',
+      };
+    };
 
     // 1. Close Windows error popups before taking end-of-turn popup damage
     if (b.popupCount > 0) {
-      return { type: 'popup', reason: 'CLOSE POPUP' };
+      return finalizeAction({ type: 'popup', reason: 'CLOSE POPUP' });
     }
 
     // 2. C++ Cheater boss Inspector mechanic (nullptr -> instant BSOD, or 5 cards -> overflow BSOD)
     if (b.inspector && !b.inspector.locked && typeof bv.doStuff === 'function') {
       const nullInHand = b.hand.find(c => c.id === 'nullptr');
       if (nullInHand) {
-        return { type: 'stuff', uid: nullInHand.uid, cardId: nullInHand.id, slot: 'null', reason: 'BSOD KILL' };
+        return finalizeAction({ type: 'stuff', uid: nullInHand.uid, cardId: nullInHand.id, slot: 'null', reason: 'BSOD KILL' });
       }
       const nullInTrash = b.trash?.find(c => c.id === 'nullptr');
       if (nullInTrash && typeof b.untrash === 'function') {
-        return { type: 'untrash', uid: nullInTrash.uid, cardId: nullInTrash.id, reason: 'GET NULLPTR' };
+        return finalizeAction({ type: 'untrash', uid: nullInTrash.uid, cardId: nullInTrash.id, reason: 'GET NULLPTR' });
       }
       if (b.hand.length > 0) {
         const sorted = b.hand.slice().sort((a, c) => {
@@ -143,7 +204,7 @@ export function createAutoBattle(H, S, env = {}) {
           const sc = c.neg || isJunkCard(CARDS, c.id) ? 0 : 1;
           return sa - sc;
         });
-        return { type: 'stuff', uid: sorted[0].uid, cardId: sorted[0].id, slot: 'buf', reason: 'OVERFLOW' };
+        return finalizeAction({ type: 'stuff', uid: sorted[0].uid, cardId: sorted[0].id, slot: 'buf', reason: 'OVERFLOW' });
       }
     }
 
@@ -154,12 +215,12 @@ export function createAutoBattle(H, S, env = {}) {
 
     // Hard Mode `halt` bug immediately ends remaining plays for this turn
     if (b.flags?.halt) {
-      return { type: 'end', reason: bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'HALTED' };
+      return finalizeAction({ type: 'end', reason: bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'HALTED' });
     }
 
     // Anti-infinite-loop guard when Infinite Energy (0-Cost) + card draw/clone is active
     if (playsThisTurn >= MAX_PLAYS_PER_TURN) {
-      return { type: 'end', reason: endReason() };
+      return finalizeAction({ type: 'end', reason: endReason() });
     }
 
     // 3. Omega Phase 1 (`flags.compile`): feed any cheapest playable card until phase transition
@@ -168,7 +229,7 @@ export function createAutoBattle(H, S, env = {}) {
       if (playable.length) {
         playable.sort((a, c) => (Number(b.cost(a)) || 0) - (Number(b.cost(c)) || 0));
         const pick = playable[0];
-        return {
+        return finalizeAction({
           type: 'play',
           uid: pick.uid,
           cardId: pick.id,
@@ -176,9 +237,9 @@ export function createAutoBattle(H, S, env = {}) {
           pickUid: null,
           score: 100,
           reason: 'COMPILE',
-        };
+        });
       }
-      return { type: 'end', reason: endReason() };
+      return finalizeAction({ type: 'end', reason: endReason() });
     }
 
     // 4. Analyze turn context & score all playable cards in hand
@@ -324,12 +385,12 @@ export function createAutoBattle(H, S, env = {}) {
         const v = evalTabCardValue(b.recent[i]);
         if (v > pickVal) { pickVal = v; pickIdx = i; }
       }
-      return {
+      return finalizeAction({
         type: 'generate',
         pickIdx,
         cardId: b.recent[pickIdx]?.id || '',
         reason: `GEN #${pickIdx + 1}`,
-      };
+      });
     }
 
     // While the player manually drags a card in Hint mode, dynamically aim TARGET at the best enemy for THAT dragged card
@@ -383,18 +444,28 @@ export function createAutoBattle(H, S, env = {}) {
     const locksOutTab = ctx.craft === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
     if (!best || locksOutTab || best.score < 800) {
       const tabAct = decideTabAction(!best || locksOutTab);
-      if (tabAct) return tabAct;
+      if (tabAct) return finalizeAction(tabAct);
     }
 
     if (best) {
-      if (best.pickUid != null) {
+      if (!isEndedHolding && best.pickUid != null) {
         lastPickHint = { battle: rawB, turn: b.turn, pickUid: best.pickUid, cardId: best.card.id };
       }
-      const mateSeat =
-        rawB.far && MATE_TARGET_CARDS.has(best.card.id)
-          ? chooseBestCoopMate(bv, b, best.card.id, ctx.incomingDmg)
-          : -1;
-      return {
+      let mateSeat = -1;
+      if (rawB.far && bv.many) {
+        if (MATE_TARGET_CARDS.has(best.card.id)) {
+          mateSeat = chooseBestCoopMate(bv, b, best.card.id, ctx.incomingDmg);
+        } else if ((b.player?.st?.merge || 0) > 0 && playsThisTurn === 0) {
+          mateSeat = chooseBestCoopMate(bv, b, 'p_power', ctx.incomingDmg);
+        } else if ((b.player?.st?.bond || 0) > 0) {
+          const bDef = CARDS[best.card.id];
+          const bSt = bDef ? helpers.getCardStats(b, best.card, bDef) : {};
+          if ((bSt.block || 0) > 0 || (bSt.tb || 0) > 0 || (best.card.id === 't_double' && ctx.curBlock > 0)) {
+            mateSeat = chooseBestCoopMate(bv, b, 'p_ward', ctx.incomingDmg);
+          }
+        }
+      }
+      return finalizeAction({
         type: 'play',
         uid: best.card.uid,
         cardId: best.card.id,
@@ -404,11 +475,11 @@ export function createAutoBattle(H, S, env = {}) {
         score: best.score,
         reason: best.reason || 'PLAY',
         dragging: false,
-      };
+      });
     }
 
     // No beneficial playable card left -> end turn (also handles Vim `quit3` 3-click end)
-    return { type: 'end', reason: endReason() };
+    return finalizeAction({ type: 'end', reason: endReason() });
   };
 
   const getBattleHint = () => {
@@ -430,7 +501,7 @@ export function createAutoBattle(H, S, env = {}) {
       out.mateRect = readElRect(mateUnit?.row || mateUnit?.el);
       out.mateName = bv?.names?.[out.mateSeat] || '';
     }
-    if (out.type === 'end') {
+    if (out.type === 'end' || out.type === 'unend') {
       out.endRect = readElRect(bv?.endBtn);
     }
     return out;
@@ -441,14 +512,19 @@ export function createAutoBattle(H, S, env = {}) {
     const rawB = bv?.b;
     if (!bv || !rawB) return false;
 
-    // Co-op WebSocket in-flight guard: wait for server `feed()` to update `rawB.base` (up to 1.8s timeout)
-    // so we never double-send the same card or toggle End Turn back off!
+    // Co-op WebSocket in-flight guard: wait for server `feed()` to update `rawB.base` (or `bv.ended` flip on un-end,
+    // up to 1.8s timeout) so we never double-send the same card or toggle End Turn back off unexpectedly!
     if (rawB.far && pendingRemote) {
-      if (
-        pendingRemote.battle === rawB &&
-        rawB.base === pendingRemote.baseRef &&
-        Date.now() - pendingRemote.sentAt < 1800
-      ) {
+      const timedOut = Date.now() - pendingRemote.sentAt >= 1800;
+      const sameBattle = pendingRemote.battle === rawB;
+      const curTurn = rawB.base?.turn ?? rawB.turn ?? 0;
+      const waitingEndedFlip =
+        pendingRemote.expectEnded !== undefined &&
+        curTurn === pendingRemote.turn &&
+        bv.ended !== pendingRemote.expectEnded;
+      const waitingBaseChange =
+        pendingRemote.expectEnded === undefined && rawB.base === pendingRemote.baseRef;
+      if (sameBattle && !timedOut && (waitingEndedFlip || waitingBaseChange)) {
         return false;
       }
       pendingRemote = null;
@@ -462,13 +538,30 @@ export function createAutoBattle(H, S, env = {}) {
       autoLastBattle = rawB;
       autoLastTurn = currentTurn;
       autoPlaysThisTurn = 0;
+      autoUnendsThisTurn = 0;
+      lastUnendSig = '';
     }
 
-    const markRemoteSent = () => {
+    const markRemoteSent = (extra = {}) => {
       if (rawB.far) {
-        pendingRemote = { battle: rawB, baseRef: rawB.base, sentAt: Date.now() };
+        pendingRemote = {
+          battle: rawB,
+          baseRef: rawB.base,
+          turn: currentTurn,
+          sentAt: Date.now(),
+          ...extra,
+        };
       }
     };
+
+    if (action.type === 'unend') {
+      if (!rawB.far || !bv.ended || bv.timeup || bv.endBtn?.disabled) return false;
+      autoUnendsThisTurn++;
+      lastUnendSig = action.stateSig || '';
+      bv.end?.();
+      markRemoteSent({ expectEnded: false });
+      return true;
+    }
 
     if (action.type === 'popup') {
       if (doc) {

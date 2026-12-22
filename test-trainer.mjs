@@ -2519,6 +2519,8 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
     x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
     x_runs: { id: 'x_runs', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { v: 1 }, up: { cost: 0 } },
     x_fool: { id: 'x_fool', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'ai', kw: [], n: { block: 5, per: 2 }, up: { block: 7, per: 3 } },
+    zero_cost: { id: 'zero_cost', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: [], n: { draw: 2 }, up: { draw: 3 } },
+    gc: { id: 'gc', type: 'attack', target: 'all', cost: 1, rarity: 'uncommon', school: 'neutral', kw: [], n: { dmg: 8 }, up: { dmg: 11 } },
     iter: { id: 'iter', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: [], n: { dmg: 3, times: 3 }, up: { times: 4 } },
   };
   class CoopBattleProto {
@@ -2993,6 +2995,185 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   assert.equal(ch.cardId, 'borrowck', 'uses borrowck under active bond to pass half-block to dying teammate even when own block is full');
   assert.equal(ch.reason, 'SHARE BLOCK', 'labels bond block sharing as SHARE BLOCK');
 
+  // 7l. Co-op mid-turn ally energy / card draw AFTER ending turn (`bv.ended === true`):
+  //     Auto Battle & Play Advisor detect newly playable actions, click "反悔" (`bv.end()` -> `send('end', { on: false })`),
+  //     wait safely for server `ended: false` even across intermediate teammate events, and prevent any un-end ping-pong!
+  const prevEndFn = remoteBv.end;
+  remoteBv.endBtn = {
+    disabled: false,
+    getBoundingClientRect: () => ({ left: 820, top: 520, right: 940, bottom: 560, width: 120, height: 40 }),
+  };
+  remoteBv.end = function () {
+    this.endCalls++;
+    if (this.ended) {
+      this.b.send('end', { on: false });
+    } else {
+      this.b.send('end', { on: true });
+      this.ended = true;
+      this.locked = true;
+    }
+  };
+  remoteB.turn = 2;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 2,
+    energy: 0,
+    mate: 1,
+    player: { hp: 62, maxHp: 62, block: 10, st: {} },
+    seats: [
+      { hp: 62, maxHp: 62, block: 10, st: {}, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 10, st: {}, down: false, ended: false, out: false },
+      { hp: 92, maxHp: 92, block: 10, st: {}, down: false, ended: true, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 40, id: 'println', cost: 1, playable: false }],
+  };
+  remoteBv.ended = false;
+  remoteBv.locked = false;
+  assert.equal(coopApi.stepAutoBattle(), true, 'ends turn when 0 energy remains');
+  assert.equal(remoteBv.ended, true, 'remoteBv is now holding ended=true');
+  assert.equal(remoteBv.locked, true, 'remoteBv is locked while holding ended=true');
+  // Teammate plays `p_power` giving us +2 energy -> `println` becomes playable while `bv.ended === true`!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 2,
+    seats: [
+      { hp: 62, maxHp: 62, block: 10, st: {}, down: false, ended: true, out: false },
+      { hp: 78, maxHp: 78, block: 10, st: {}, down: false, ended: false, out: false },
+      { hp: 92, maxHp: 92, block: 10, st: {}, down: false, ended: true, out: false },
+    ],
+    hand: [{ uid: 40, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.type, 'unend', 'Play Advisor recommends UNEND when ally grants energy after end turn');
+  assert.equal(ch.reason, 'NEW ENERGY', 'labels energy-triggered un-end as NEW ENERGY');
+  assert.equal(ch.endRect.left, 820, 'exposes #end button rect for UNEND floating pill');
+
+  const unendSentBefore = sentNet.length;
+  assert.equal(coopApi.stepAutoBattle(), true, 'Auto Battle clicks bv.end() to cancel ready (反悔) on ally energy');
+  assert.equal(sentNet.length, unendSentBefore + 1, 'sent exactly one un-end frame');
+  assert.deepEqual(sentNet.at(-1), { type: 'end', data: { on: false } }, 'sends { on: false } to cancel ready');
+  // Intermediate teammate card updates `remoteB.base` BEFORE our `ended: false` arrives -> MUST NOT double-send un-end!
+  remoteB.base = { ...remoteB.base, enemies: [{ i: 0, id: 'e0', hp: 82, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }] };
+  assert.equal(coopApi.stepAutoBattle(), false, 'waits for bv.ended === false even if teammate event updates remoteB.base');
+  assert.equal(sentNet.length, unendSentBefore + 1, 'did not double-send un-end while waiting for ended: false');
+  // Server acks `{ type: 'ended', on: false }` -> `hold(false)` unlocks us -> plays `println` immediately!
+  remoteBv.ended = false;
+  remoteBv.locked = false;
+  assert.equal(coopApi.stepAutoBattle(), true, 'immediately plays newly affordable card once server unlocks us');
+  assert.equal(sentNet.at(-1).uid, 40, 'played println uid=40 using ally-gifted energy');
+
+  // Defensive fallback: even if server masks `playable: false` while `ended === true`, rising `snap.energy` still triggers UNEND!
+  remoteB.turn = 3;
+  remoteBv.ended = true;
+  remoteBv.locked = true;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 3,
+    energy: 1,
+    hand: [{ uid: 41, id: 'println', cost: 1, playable: false }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.type, 'unend', 'defensive probe still detects un-end when server masks playable=false while ended');
+  assert.equal(ch.reason, 'NEW ENERGY', 'labels masked-playable energy probe as NEW ENERGY');
+
+  // Ally plays `p_pair` drawing a 0-cost card (`x_free` / `zero_cost`) while energy is 0 -> triggers `UNEND` (`NEW PLAY`)!
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 3,
+    energy: 0,
+    hand: [{ uid: 42, id: 'zero_cost', cost: 0, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.type, 'unend', 'detects newly drawn 0-cost card from ally p_pair while ended');
+  assert.equal(ch.reason, 'NEW PLAY', 'labels 0-cost new draw un-end as NEW PLAY');
+
+  // Anti-ping-pong & safety guards while `bv.ended === true`:
+  // 1) Skipped card (`gc` with 0 junk, even with `playable: true`) MUST NOT trigger un-end!
+  remoteB.base = { ...remoteB.base, energy: 2, hand: [{ uid: 43, id: 'gc', cost: 1, playable: true }] };
+  assert.equal(coopApi.getBattleHint(), null, 'never un-ends when only skipped/useless cards (0-junk gc) are playable');
+
+  // 2) `bv.timeup === true` or `bv.endBtn.disabled === true` blocks un-end!
+  remoteB.base = { ...remoteB.base, energy: 2, hand: [{ uid: 44, id: 'println', cost: 1, playable: true }] };
+  remoteBv.timeup = true;
+  assert.equal(coopApi.getBattleHint(), null, 'never un-ends when Dark Mode timeup locked the button');
+  remoteBv.timeup = false;
+  remoteBv.endBtn.disabled = true;
+  assert.equal(coopApi.getBattleHint(), null, 'never un-ends when endBtn is disabled');
+  remoteBv.endBtn.disabled = false;
+
+  // 3) All other alive teammates already ended -> turn is transitioning -> do not un-end!
+  remoteB.base = {
+    ...remoteB.base,
+    seats: [
+      { hp: 62, maxHp: 62, block: 10, st: {}, down: false, ended: true, out: false },
+      { hp: 78, maxHp: 78, block: 10, st: {}, down: false, ended: true, out: false },
+      { hp: 92, maxHp: 92, block: 10, st: {}, down: false, ended: true, out: false },
+    ],
+  };
+  assert.equal(coopApi.getBattleHint(), null, 'does not un-end once every other alive teammate has already ended');
+
+  // 4) Halted turn (`BattleView.prototype.show` saw `halt` for our seat) -> never un-end!
+  remoteB.base = {
+    ...remoteB.base,
+    seats: [
+      { hp: 62, maxHp: 62, block: 10, st: {}, down: false, ended: true, out: false },
+      { hp: 78, maxHp: 78, block: 10, st: {}, down: false, ended: false, out: false },
+      { hp: 92, maxHp: 92, block: 10, st: {}, down: false, ended: true, out: false },
+    ],
+  };
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'halt', s: 0, snap: { turn: 3 } });
+  assert.equal(coopApi.getBattleHint(), null, 'never un-ends when halted earlier on the same turn');
+  remoteBv._chaHaltedTurn = -1;
+
+  // 5) Same-state `lastUnendSig` anti-ping-pong guard: if un-end happened at state S and we return to S, do NOT un-end again!
+  assert.equal(coopApi.stepAutoBattle(), true, 'un-ends once on turn 3 state S');
+  remoteBv.ended = false;
+  remoteBv.locked = false;
+  // Simulate returning to ended=true with the EXACT SAME `remoteB.base` (e.g. unexpected re-end without state change)
+  remoteBv.ended = true;
+  remoteBv.locked = true;
+  assert.equal(coopApi.stepAutoBattle(), false, 'lastUnendSig guard prevents ping-ponging un-end on identical state');
+  // Once ally gives +1 more energy (state changes), un-end works again!
+  remoteB.base = { ...remoteB.base, energy: 3 };
+  assert.equal(coopApi.getBattleHint().type, 'unend', 'resumes un-ending once state genuinely changes (more energy arrives)');
+
+  // 6) 3p `p_merge` first-card mate targeting & `p_shared` (`bond`) block-card mate targeting!
+  remoteB.turn = 4;
+  remoteBv.ended = false;
+  remoteBv.locked = false;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 4,
+    energy: 2,
+    mate: 2,
+    player: { hp: 62, maxHp: 62, block: 20, st: { merge: 1 } },
+    seats: [
+      { hp: 62, maxHp: 62, block: 20, st: { merge: 1 }, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 92, maxHp: 92, block: 20, st: {}, down: false, ended: true, out: false },
+    ],
+    hand: [{ uid: 45, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.mateSeat, 1, 'aims 3p pal at active Ferris Seat 1 before first card triggers p_merge (+1E)');
+
+  remoteB.base = {
+    ...remoteB.base,
+    mate: 1,
+    player: { hp: 62, maxHp: 62, block: 20, st: { bond: 1 } },
+    seats: [
+      { hp: 62, maxHp: 62, block: 20, st: { bond: 1 }, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 30, st: {}, down: false, ended: false, out: false },
+      { hp: 12, maxHp: 92, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 16, times: 1 } }],
+    hand: [{ uid: 46, id: 'borrowck', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.mateSeat, 2, 'aims 3p pal at dying unblocked Seat 2 before borrowck passes half-block via p_shared');
+  remoteBv.end = prevEndFn;
+
   // 8) Class-aware Co-op Deck Advisor (`ferris` multi-hit +2/hit, `tank` removes `println` & loves `bodhi`, `badge` team vuln)
   const upCoop = coopApi.evaluatePicks('upgrade', [{ id: 'p_ward' }, { id: 'p_power' }, { id: 'p_review' }]);
   assert.ok(upCoop.results[0].tag.includes('Block'), 'recognizes p_ward +mb block upgrade');
@@ -3019,7 +3200,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 62 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 81 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

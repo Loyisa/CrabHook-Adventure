@@ -112,27 +112,6 @@ function matchForgePromptId(text) {
   for (const [id, needle] of FORGE_PROMPTS) {
     if (s.includes(needle)) return id;
   }
-  // 7. Endless Loop Route selection (`.modal .routes > button.route`)
-  const routeBtns = [...doc.querySelectorAll('.modal .routes > button.route')].filter(el => !el.disabled);
-  if (routeBtns.length >= 2) {
-    const entries = routeBtns.map(el => {
-      const ruleText = el.querySelector('.law i, .law')?.textContent || '';
-      const perkText = el.querySelector('.perk')?.textContent || '';
-      const rule = matchByPrefix(ruleText, ROUTE_RULES) || 'none';
-      const perk = matchByPrefix(perkText, ROUTE_PERKS);
-      return {
-        el,
-        kind: 'route',
-        id: `${rule}:${perk}`,
-        rule,
-        perk,
-        price: 0,
-        poor: false,
-      };
-    });
-    return { kind: 'route', shop: false, entries };
-  }
-
   return null;
 }
 
@@ -147,27 +126,6 @@ function extractRelicId(el, nameToId) {
   const bEl = el.querySelector?.('b');
   const rawName = (bEl?.firstChild?.textContent || bEl?.textContent || '').replace(/^\[\d+\]\s*/, '').trim();
   if (rawName && nameToId.has(rawName)) return nameToId.get(rawName);
-  // 7. Endless Loop Route selection (`.modal .routes > button.route`)
-  const routeBtns = [...doc.querySelectorAll('.modal .routes > button.route')].filter(el => !el.disabled);
-  if (routeBtns.length >= 2) {
-    const entries = routeBtns.map(el => {
-      const ruleText = el.querySelector('.law i, .law')?.textContent || '';
-      const perkText = el.querySelector('.perk')?.textContent || '';
-      const rule = matchByPrefix(ruleText, ROUTE_RULES) || 'none';
-      const perk = matchByPrefix(perkText, ROUTE_PERKS);
-      return {
-        el,
-        kind: 'route',
-        id: `${rule}:${perk}`,
-        rule,
-        perk,
-        price: 0,
-        poor: false,
-      };
-    });
-    return { kind: 'route', shop: false, entries };
-  }
-
   return null;
 }
 
@@ -529,6 +487,16 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
           title: 'END TURN',
           sub: hint.reason && hint.reason !== 'END TURN' ? hint.reason : '',
           maxW: 132,
+        });
+      }
+    } else if (hint.type === 'unend') {
+      const endRect = hint.endRect || readRect(document.querySelector('#end'));
+      if (endRect) {
+        pushRectPill(endRect, {
+          cls: 'best',
+          title: 'UNEND',
+          sub: hint.reason || 'NEW PLAY',
+          maxW: 136,
         });
       }
     } else if (hint.type === 'popup') {

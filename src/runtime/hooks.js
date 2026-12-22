@@ -276,6 +276,9 @@ export function installHooks(H, S) {
       if (ev?.type === 'revive' && this.b?.enemies?.[ev.i]) {
         this.b.enemies[ev.i].rose = true;
       }
+      if (ev?.type === 'halt' && (ev.s == null || ev.s === this.me)) {
+        this._chaHaltedTurn = ev.snap?.turn ?? this.b?.turn ?? 0;
+      }
       return origShow.call(this, ev, ...rest);
     };
   }

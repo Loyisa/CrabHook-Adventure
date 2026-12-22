@@ -2,6 +2,7 @@
 
 import { detectMac, detectMobile } from '../config.js';
 import { renderOverlayHtml } from './template.js';
+import { createAdvisorHud } from './advisorHud.js';
 
 export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
   let isMobile = detectMobile();
@@ -33,6 +34,12 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
   const cardFilterEl = $s('#card-filter');
   const cardSelEl = $s('#card-sel');
   const relicSelEl = $s('#relic-sel');
+  const advisorHud = createAdvisorHud({
+    layerEl: $s('#adv-layer'),
+    cfg,
+    getApi,
+    isMobileRef: () => isMobile,
+  });
 
   const applyPlatformLayout = () => {
     isMobile = detectMobile();
@@ -113,6 +120,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
       if (st.inBattle) {
         parts.push(`Turn: ${st.turn} (${st.energy}/${st.maxEnergy}E)`);
         if (cfg.autoBattle) parts.push('AUTO');
+        else if (cfg.agiBattle) parts.push('HINTS');
       } else if (st.depth) {
         parts.push(`Depth: ${st.depth}`);
       }
@@ -131,7 +139,13 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
     saveCfg();
   };
   $$s('.tab').forEach(b => b.addEventListener('click', () => activateTab(b.dataset.t)));
-  activateTab(['combat', 'deck', 'world', 'misc'].includes(cfg.activeTab) ? cfg.activeTab : 'combat');
+  activateTab(['combat', 'deck', 'world', 'agi', 'misc'].includes(cfg.activeTab) ? cfg.activeTab : 'combat');
+
+  const agiSubEl = $s('#agi-sub');
+  const syncSubGroups = () => {
+    agiSubEl?.classList.toggle('hidden', !cfg.agi);
+  };
+  syncSubGroups();
 
   // Checkboxes
   $$s('input[type="checkbox"][data-c]').forEach(cb => {
@@ -142,8 +156,10 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
       saveCfg();
       if (k === 'infEnergy' || k === 'oneShot') getApi()?.syncCombat();
       if (k === 'infLight' || k === 'noDarkness') getApi()?.syncDarkMode?.();
+      if (k === 'agi') syncSubGroups();
+      if (k === 'agi' || k === 'agiBattle' || k === 'agiPick' || k === 'agiUpgrade' || k === 'agiRemove') advisorHud.update();
       if (k === 'autoBattle' && cfg.autoBattle) getApi()?.stepAutoBattle?.();
-      if (k === 'watermark' || k === 'autoBattle' || k === 'infLight') updateWatermark();
+      if (k === 'watermark' || k === 'autoBattle' || k === 'agiBattle' || k === 'infLight') updateWatermark();
     });
   });
 
@@ -263,7 +279,19 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
 
   if (getApi()) populateLists();
   updateWatermark();
-  setInterval(updateWatermark, 250);
+  advisorHud.update();
+  setInterval(() => {
+    updateWatermark();
+    advisorHud.update();
+  }, 150);
+  window.addEventListener('resize', () => advisorHud.update());
+  const scheduleAdvisorRefresh = delay => {
+    if (cfg.agi || cfg.agiBattle) setTimeout(() => advisorHud.update(), delay);
+  };
+  window.addEventListener('click', () => scheduleAdvisorRefresh(60), true);
+  window.addEventListener('pointerdown', () => scheduleAdvisorRefresh(20), true);
+  window.addEventListener('pointerup', () => scheduleAdvisorRefresh(60), true);
+  window.addEventListener('keyup', () => scheduleAdvisorRefresh(60), true);
 
   // Global toggle hotkey (INS / macOS Right Shift)
   window.addEventListener('keydown', e => {

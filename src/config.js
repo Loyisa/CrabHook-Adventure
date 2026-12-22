@@ -14,7 +14,6 @@ export const PROTECT_KEYS = new Set([
 
 export const DEFAULT_CFG = {
   // Combat
-  autoBattle: false,
   godMode: false,
   oneShot: false,
   infEnergy: false,
@@ -23,6 +22,13 @@ export const DEFAULT_CFG = {
   noJunk: false,
   // Deck
   cardUpgraded: false,
+  // AGI
+  agiBattle: false,
+  autoBattle: false,
+  agi: false,
+  agiPick: true,
+  agiUpgrade: true,
+  agiRemove: true,
   // World
   freezeFoes: false,
   infLight: false,

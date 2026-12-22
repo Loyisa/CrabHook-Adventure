@@ -1,0 +1,304 @@
+// Analyzes current run deck, relics, player state, mode, and remaining map foes/bosses for Pick Advisor.
+
+import { isJunkCard } from '../hooks.js';
+
+const ZOMBIE_BASE = {
+  zb_wrapper: 'wrapper',
+  zb_gradient: 'gradient',
+  zb_clone: 'clonecrab',
+  zb_deadlock: 'deadlock',
+  zb_cite: 'cite',
+  zb_loop: 'loopagent',
+};
+
+const MULTI_HIT_FOES = new Set([
+  'react', 'cplusplus', 'indie', 'viberust', 'agent', 'painter', 'archlinux',
+  'loopagent', 'zb_loop', 'deadlock', 'zb_deadlock', 'wrapper', 'zb_wrapper',
+  'cite', 'zb_cite', 'clonecrab', 'zb_clone', 'fan_torch', 'madindie', 'ultraman',
+]);
+
+const SWARM_OR_ADDS_FOES = new Set([
+  'kubernetes', 'archlinux', 'docker', 'painter', 'indie', 'agent', 'ultraman', 'deadlock', 'zb_deadlock',
+]);
+
+const JUNK_MAKER_FOES = new Set([
+  'viberust', 'madindie', 'javascript', 'nodejs', 'cplusplus',
+]);
+
+const BOSS_IDS = new Set([
+  'react', 'kubernetes', 'archlinux', 'cplusplus', 'unsafe',
+  'indie', 'viberust', 'agent', 'ultraman', 'painter', 'madindie',
+]);
+
+export function analyzeRunProfile(H, S) {
+  const { CARDS, STATE } = S;
+  const run = STATE?.run;
+  const world = STATE?.world;
+  const deck = run?.deck || [];
+  const relics = new Set(run?.relics || []);
+  const idCounts = new Map();
+
+  let attacks = 0;
+  let blocks = 0;
+  let draws = 0;
+  let energies = 0;
+  let aoes = 0;
+  let vulns = 0;
+  let weaks = 0;
+  let heals = 0;
+  let strips = 0;
+  let sures = 0;
+  let powers = 0;
+  let junks = 0;
+  let wearCards = 0;
+  let nonWearAttacks = 0;
+  let nonWearBlocks = 0;
+  let zeroCost = 0;
+  let highCost = 0;
+  let multiHits = 0;
+  let bigSingleHits = 0;
+
+  let riir = 0;
+  let benchCount = 0;
+  let unsafe = 0;
+  let move = 0;
+  let borrow = 0;
+  let exhaust = 0;
+  let hand = 0;
+  let fork = 0;
+  let inject = 0;
+  let confuseSources = 0;
+  let tab = 0;
+  let short = 0;
+  let ds2CostAttacks = 0;
+  let bloodBugs = 0;
+
+  for (const c of deck) {
+    idCounts.set(c.id, (idCounts.get(c.id) || 0) + 1);
+    const d = CARDS?.[c.id];
+    if (!d) continue;
+    const n = c.up && d.up ? { ...(d.n || {}), ...d.up } : (d.n || {});
+    const kw = d.kw || [];
+    const baseCost = c.up && d.up?.cost != null ? d.up.cost : d.cost;
+
+    if (isJunkCard(CARDS, c.id)) {
+      junks++;
+      continue;
+    }
+
+    if (d.type === 'attack') {
+      attacks++;
+      if (n.wear == null) nonWearAttacks++;
+      if (d.ds && typeof baseCost === 'number' && baseCost >= 2) ds2CostAttacks++;
+    }
+    if (d.type === 'power') powers++;
+    if ((n.block || 0) > 0 || (n.tb || 0) > 0) {
+      blocks++;
+      if (n.wear == null) nonWearBlocks++;
+    }
+    if ((n.draw || 0) > 0 || (n.td || 0) > 0) draws++;
+    if ((n.en || 0) > 0 || (n.e || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly') energies++;
+    if ((d.target === 'all' && (n.dmg != null || d.id === 'gc')) || d.id === 'ds_throw') aoes++;
+    if ((n.vuln || 0) > 0 || d.id === 'x_mock') vulns++;
+    if (Array.isArray(c.bugs) && c.bugs.includes('blood')) bloodBugs++;
+    if ((n.weak || 0) > 0) weaks++;
+    if ((n.heal || 0) > 0 || (n.th || 0) > 0) heals++;
+    if (d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge') strips++;
+    if (kw.includes('sure') || d.target === 'all' || d.id === 'bench' || d.id === 'turbofish') sures++;
+    if (n.wear != null) wearCards++;
+
+    if (baseCost === 0) zeroCost++;
+    if (typeof baseCost === 'number' && baseCost >= 2) highCost++;
+    if ((n.times || 1) >= 2 && n.dmg != null) multiHits++;
+    if (d.type === 'attack' && (n.dmg || 0) >= 14 && (n.times || 1) === 1) bigSingleHits++;
+
+    if (n.riir != null || d.id === 'consensus' || d.id === 'martyr') riir++;
+    if (d.id === 'bench') benchCount++;
+    if (kw.includes('unsafe') || d.id === 'nightly' || d.id === 'unwrap' || d.id === 'pain') unsafe++;
+    if (kw.includes('move')) move++;
+    if (kw.includes('borrow')) borrow++;
+    if (kw.includes('move') || kw.includes('exhaust')) exhaust++;
+    if (d.school === 'hand' || (n.craft || 0) > 0) hand++;
+    if (d.school === 'fork' || d.id === 'ds_open' || d.id === 'ds_distill') fork++;
+    if (d.school === 'inject') inject++;
+    if ((n.confuse || 0) > 0 || d.id === 'inj_chain') confuseSources++;
+    if (d.school === 'tab') tab++;
+    if (d.school === 'short' || d.rarity === 'short') short++;
+  }
+
+  if (relics.has('manifesto')) riir += 2;
+  if (relics.has('offline_doc')) hand += 2;
+  if (relics.has('jailbook')) { inject += 2; confuseSources += 2; }
+
+  const isDark = !!(run?.dark && !run.dark.slay);
+  const isDarkSlay = !!run?.dark?.slay;
+  const isCh2 = run?.ch === 2 && !run?.dark;
+  const isHard = !!run?.hard;
+  const isLoop = !!run?.loop;
+  const loopDepth = run?.loop?.depth || 0;
+  const loopRule = run?.loop?.rule || '';
+  const hp = run?.hp ?? 75;
+  const maxHp = Math.max(1, run?.maxHp ?? 75);
+  const hpPct = hp / maxHp;
+  const gold = run?.gold ?? 0;
+  const darkLight = run?.dark?.light ?? 100;
+  const beatenCount = run?.beaten?.length || 0;
+
+  // Analyze alive enemies & bosses on the current map
+  const aliveFoes = (world?.s?.foes || []).filter(f => !f.dead);
+  const mapEnemyKinds = new Set();
+  let aliveBossCount = 0;
+  let aliveFoePacks = aliveFoes.length;
+  let hasDodge = false;
+  let hasThorns = false;
+  let hasShell = false;
+  let hasClone = false;
+  let hasGradient = false;
+  let hasDeadlock = false;
+  let hasCite = false;
+  let hasLoopAgent = false;
+  let hasMultiHitFoes = false;
+  let hasJunkMakers = loopRule === 'leak' || isDark;
+  let hasWeakMakers = false;
+  let hasSwarmOrBossAdds = loopRule === 'micro';
+  let hasZombies = isDark;
+  let hasPainter = false;
+  let hasMadIndie = false;
+  let hasViberust = false;
+  let hasAgent = false;
+  let hasUltra = false;
+  let hasIndie = false;
+
+  for (const f of aliveFoes) {
+    const ids = Array.isArray(f.ids) && f.ids.length ? f.ids : [f.id];
+    if (ids.length >= 2) hasSwarmOrBossAdds = true;
+    if (f.affix === 'lint') hasThorns = true;
+    if (f.affix === 'leaky' || f.affix === 'noisy') hasJunkMakers = true;
+    if (f.ai === 'boss' || ids.some(id => BOSS_IDS.has(id))) aliveBossCount++;
+
+    for (const rawId of ids) {
+      const base = ZOMBIE_BASE[rawId] || rawId;
+      mapEnemyKinds.add(rawId);
+      mapEnemyKinds.add(base);
+      if (rawId.startsWith('zb_')) hasZombies = true;
+      if (base === 'e404') hasDodge = true;
+      if (base === 'corro') hasThorns = true;
+      if (base === 'wrapper' || base === 'indie') hasShell = true;
+      if (base === 'clonecrab') hasClone = true;
+      if (base === 'gradient') { hasGradient = true; hasWeakMakers = true; }
+      if (base === 'deadlock') hasDeadlock = true;
+      if (base === 'cite') hasCite = true;
+      if (base === 'loopagent') hasLoopAgent = true;
+      if (MULTI_HIT_FOES.has(rawId) || MULTI_HIT_FOES.has(base)) hasMultiHitFoes = true;
+      if (JUNK_MAKER_FOES.has(rawId) || JUNK_MAKER_FOES.has(base)) hasJunkMakers = true;
+      if (SWARM_OR_ADDS_FOES.has(rawId) || SWARM_OR_ADDS_FOES.has(base)) hasSwarmOrBossAdds = true;
+      if (rawId === 'painter') hasPainter = true;
+      if (rawId === 'madindie') hasMadIndie = true;
+      if (rawId === 'viberust') hasViberust = true;
+      if (rawId === 'agent') hasAgent = true;
+      if (rawId === 'ultraman') hasUltra = true;
+      if (rawId === 'indie') hasIndie = true;
+    }
+  }
+
+  // Fallback expectations when map foes array isn't populated (e.g., unit tests or mode transitions)
+  if (!aliveFoes.length) {
+    if (isDark) {
+      hasZombies = true;
+      hasShell = true;
+      hasMultiHitFoes = true;
+      hasSwarmOrBossAdds = true;
+    } else if (isDarkSlay) {
+      hasMultiHitFoes = true;
+      hasSwarmOrBossAdds = true;
+    }
+  }
+
+  const deckSize = deck.length;
+  const earlyGame = isLoop || (aliveBossCount >= 2 && beatenCount <= 4) || (!aliveFoes.length && beatenCount <= 3);
+  const hasTab = isCh2 && (relics.has('copilot') || relics.has('deepseek'));
+  const hasDeepSeek = isCh2 && relics.has('deepseek');
+
+  return {
+    run,
+    deckSize,
+    idCounts,
+    relics,
+    hp,
+    maxHp,
+    hpPct,
+    gold,
+    darkLight,
+    beatenCount,
+    earlyGame,
+    isCh2,
+    isDark,
+    isDarkSlay,
+    isHard,
+    isLoop,
+    loopDepth,
+    loopRule,
+    hasTab,
+    hasDeepSeek,
+    infLight: !!H?.cfg?.infLight,
+    noJunk: !!H?.cfg?.noJunk,
+    godMode: !!H?.cfg?.godMode,
+    // Deck counts
+    attacks,
+    blocks,
+    draws,
+    energies,
+    aoes,
+    vulns,
+    weaks,
+    heals,
+    strips,
+    sures,
+    powers,
+    junks,
+    wearCards,
+    nonWearAttacks,
+    nonWearBlocks,
+    zeroCost,
+    highCost,
+    multiHits,
+    bigSingleHits,
+    riir,
+    benchCount,
+    unsafe,
+    move,
+    borrow,
+    exhaust,
+    hand,
+    fork,
+    inject,
+    confuseSources,
+    tab,
+    short,
+    ds2CostAttacks,
+    bloodBugs,
+    // Map threats
+    aliveFoePacks,
+    aliveBossCount,
+    mapEnemyKinds,
+    hasDodge,
+    hasThorns,
+    hasShell,
+    hasClone,
+    hasGradient,
+    hasDeadlock,
+    hasCite,
+    hasLoopAgent,
+    hasMultiHitFoes,
+    hasJunkMakers,
+    hasWeakMakers,
+    hasSwarmOrBossAdds,
+    hasZombies,
+    hasPainter,
+    hasMadIndie,
+    hasViberust,
+    hasAgent,
+    hasUltra,
+    hasIndie,
+  };
+}

@@ -1,8 +1,9 @@
 // Runtime actions exposed to the ImGui overlay: Combat, Deck, Relics, World/Run, Bosses, Meta, Saves.
 
 import { isJunkCard } from './hooks.js';
+import { evaluateChoices } from './advisor/scorer.js';
 
-export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle }, env = {}) {
+export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, getBattleHint }, env = {}) {
   const {
     CARDS,
     RELICS,
@@ -58,6 +59,16 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle }
     applySpeed,
     syncDarkMode,
     stepAutoBattle,
+    getBattleHint,
+    evaluatePicks: (kind, items, opts) => evaluateChoices(H, S, kind, items, opts),
+    getDeckSnapshot: () =>
+      (STATE?.run?.deck || []).map(c => ({
+        id: c.id,
+        up: !!c.up,
+        bugs: Array.isArray(c.bugs) ? c.bugs : [],
+        wear: c.wear,
+        canUp: !!(CARDS?.[c.id]?.up && !c.up),
+      })),
 
     async resumeRun(mode) {
       const key =

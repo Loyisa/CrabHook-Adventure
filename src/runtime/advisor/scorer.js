@@ -1,0 +1,1020 @@
+// Context-aware Card & Relic Pick Advisor scoring engine.
+// Scores candidates (0..100) using current deck archetype/curve, relics, HP/light/gold, and alive map foes.
+
+import { isJunkCard } from '../hooks.js';
+import { analyzeRunProfile } from './profile.js';
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+const RARITY_BASE = {
+  common: 42,
+  uncommon: 53,
+  rare: 63,
+  epic: 70,
+  legendary: 76,
+  dirty: 66,
+  short: 68,
+  special: 78,
+  token: 40,
+  junk: 2,
+};
+
+// Intrinsic power adjustments for known standout staples vs low-impact fillers
+const CARD_POWER_DELTA = {
+  // Neutral / Ch1 staples
+  macro: 18,
+  zero_cost: 16,
+  later: 8,
+  static_life: 14,
+  consensus: 12,
+  martyr: 8,
+  deprecated: 10,
+  k_deprecated: 10,
+  turbofish: 9,
+  k_turbofish: 9,
+  rfc: 10,
+  move_heavy: 9,
+  k_move_heavy: 9,
+  fearless: 11,
+  asm: 12,
+  clone: 15,
+  baozi: 10,
+  coffee: 12,
+  k_coffee: 12,
+  println: -14,
+  borrowck: -14,
+  // Hard Mode AI staples
+  x_token: 16,
+  x_mock: 14,
+  x_paste: 13,
+  x_dump: 12,
+  x_jit: 11,
+  x_all: 11,
+  x_rewrite: 11,
+  x_wall: 10,
+  x_free: 10,
+  x_leech: 10,
+  x_runs: 10,
+  x_heal: 9,
+  x_loop: 9,
+  x_blame: 8,
+  x_hit: -12,
+  x_def: -12,
+  x_reset: -8,
+  // Ch2 staples
+  hand_offline: 17,
+  hand_masterpiece: 14,
+  hand_kata: 10,
+  hand_artisan: 12,
+  hand_comment: 12,
+  fork_fork: 17,
+  fork_upstream: 15,
+  fork_alt: 12,
+  fork_army: 11,
+  fork_community: 12,
+  fork_pr: 9,
+  fork_mirror: 9,
+  inj_system: 18,
+  inj_roleplay: 11,
+  inj_ignore: 10,
+  inj_dan: 10,
+  inj_tokens: 13,
+  inj_chain: 11,
+  inj_err: 8,
+  tab_agent: 14,
+  tab_copilot: 14,
+  tab_accept: 13,
+  tab_prompt: 11,
+  tab_vibe: 10,
+  s_audit: 16,
+  s_plug: 14,
+  s_report: 12,
+  s_lawsuit: 12,
+  // Dark Mode `dk_*`
+  dk_bios: 22,
+  dk_paper: 16,
+  dk_ups: 14,
+  dk_manual: 15,
+  dk_strobe: 14,
+  dk_torch: 14,
+  dk_medkit: 13,
+  dk_shutdown: 12,
+  dk_bandage: 9,
+  dk_frisk: 10,
+  dk_highbeam: 10,
+  dk_crowbar: 10,
+  dk_kr: 11,
+  dk_unplug: 9,
+  dk_extinguisher: 10,
+  dk_tape: 8,
+  dk_brick: 7,
+  dk_soda: 10,
+  dk_bun: 7,
+  dk_nap: 8,
+  dk_baidu: -14,
+  dk_water: -14,
+  dk_oldpost: -6,
+  dk_reboot: -4,
+  // DeepSeek NG+ `ds_*`
+  ds_think: 20,
+  ds_price: 18,
+  ds_r1: 18,
+  ds_roar: 16,
+  ds_open: 15,
+  ds_distill: 14,
+  ds_charge: 14,
+  ds_moe: 13,
+  ds_slam: 12,
+  ds_throw: 11,
+  ds_combo: 11,
+  ds_upper: 10,
+  ds_kick: 10,
+  ds_flykick: 9,
+  ds_chan: 8,
+  ds_punch: 4,
+  ds_busy: 2,
+};
+
+const NON_STACK_POWERS = new Set(['static_life', 'x_runs', 'hand_artisan']);
+const BASIC_FILLERS = new Set(['println', 'borrowck', 'dk_baidu', 'dk_water', 'x_hit', 'x_def']);
+
+function createReasonTracker() {
+  const list = [];
+  const add = (delta, label) => {
+    if (!delta) return;
+    if (label) list.push({ delta, label });
+  };
+  const topReasons = (max = 2) => {
+    const pos = list.filter(x => x.delta > 0).sort((a, b) => b.delta - a.delta);
+    const neg = list.filter(x => x.delta < 0).sort((a, b) => a.delta - b.delta);
+    const out = [];
+    const seen = new Set();
+    const pick = arr => {
+      for (const x of arr) {
+        if (out.length >= max) break;
+        if (!seen.has(x.label)) { seen.add(x.label); out.push(x.label); }
+      }
+    };
+    if (pos.length && (!neg.length || pos[0].delta >= Math.abs(neg[0].delta) * 0.75)) {
+      pick(pos);
+      if (out.length < max && neg.length && Math.abs(neg[0].delta) >= 16) pick(neg);
+    } else {
+      pick(neg);
+      if (out.length < max) pick(pos);
+    }
+    return out;
+  };
+  return { add, topReasons };
+}
+
+const BUG_PENALTIES = {
+  halt: [-24, 'Halt Bug'],
+  rm: [-22, 'Deletes Deck'],
+  blood: [-16, 'Blood Bug'],
+  forget: [-14, 'Forget Bug'],
+  slow: [-14, 'Slow Bug'],
+  json: [-12, 'Delayed Bug'],
+  owe: [-12, '-1E Bug'],
+  bloat: [-10, 'Cost Bloat'],
+  n2: [-9, 'N2 Cost Bug'],
+  praise: [-9, 'Buffs Foe'],
+  patch: [-9, 'Shields Foe'],
+  customs: [-8, 'Hand Penalty'],
+  vuln: [-8, 'Self Vuln'],
+  limit: [-8, 'Self Weak'],
+  sorry: [-8, 'Adds Junk'],
+  api: [-8, 'Adds Junk'],
+  deps: [-8, 'Adds Junk'],
+  smoke: [-8, 'Adds Junk'],
+  token: [-6, 'Costs Gold'],
+  patch2: [-4, 'Minor Bug'],
+};
+
+export function scoreCardPick(cardInput, profile, S, opts = {}) {
+  const { CARDS } = S;
+  const id = typeof cardInput === 'string' ? cardInput : cardInput?.id;
+  const up = !!(typeof cardInput === 'object' && cardInput?.up);
+  const bugs = Array.isArray(cardInput?.bugs) ? cardInput.bugs : (Array.isArray(opts.bugs) ? opts.bugs : []);
+  const def = CARDS?.[id];
+  if (!def) {
+    return { id: id || 'unknown', kind: 'card', score: 0, reasons: ['Unknown'], tag: 'Unknown' };
+  }
+  if (isJunkCard(CARDS, id)) {
+    return { id, kind: 'card', score: 0, reasons: ['Junk'], tag: 'Junk' };
+  }
+
+  const baseId = def.pic || def.id;
+  const stats = up && def.up ? { ...(def.n || {}), ...def.up } : (def.n || {});
+  const kw = def.kw || [];
+  const baseCost = up && def.up?.cost != null ? def.up.cost : def.cost;
+  const costNum = baseCost === 'X' ? 2 : (Number(baseCost) || 0);
+  const owned = Math.max(0, (profile.idCounts.get(id) || 0) - (opts.inDeck ? 1 : 0));
+  const reasons = createReasonTracker();
+
+  let score = (RARITY_BASE[def.rarity] ?? 48) + (CARD_POWER_DELTA[id] ?? 0);
+  if (up) {
+    score += 7;
+    reasons.add(7, 'Upgraded');
+  }
+
+  const add = (delta, label) => {
+    score += delta;
+    reasons.add(delta, label);
+  };
+
+  // --- 1. Archetype & Deck Synergy ---
+  if (id === 'martyr') {
+    if (profile.riir >= 3) add(22, 'RIIR Core');
+    else if (profile.riir >= 1) add(8, 'RIIR Pair');
+    else add(-42, 'No RIIR');
+  } else if (id === 'bench') {
+    if (profile.riir >= 4 && profile.benchCount === 0) add(22, 'RIIR Finisher');
+    else if (profile.riir >= 2 && profile.benchCount < 2) add(10, 'RIIR Payoff');
+    else if (profile.riir === 0) add(-44, 'No RIIR');
+    else if (profile.benchCount >= 2) add(-14, 'Extra Bench');
+  } else if (stats.riir != null || id === 'consensus') {
+    if (profile.riir >= 2) add(14, 'RIIR Synergy');
+  }
+
+  if (id === 'own_system') {
+    if (profile.move >= 3) add(22, 'Move Synergy');
+    else if (profile.move >= 1) add(4, 'Move Pair');
+    else add(-40, 'No Move');
+  } else if (id === 'arcmutex') {
+    if (profile.borrow >= 3) add(22, 'Borrow Synergy');
+    else if (profile.borrow >= 1) add(4, 'Borrow Pair');
+    else add(-40, 'No Borrow');
+  } else if (id === 'drop' || id === 'raii') {
+    if (profile.exhaust >= 4) add(16, 'Exhaust Payoff');
+    else if (profile.exhaust <= 1) add(-14, 'Low Exhaust');
+  }
+
+  if (id === 'pain') {
+    if (profile.godMode) add(-35, 'God Mode');
+    else if (profile.unsafe >= 3) add(16, 'Unsafe Payoff');
+    else if (profile.unsafe === 0) add(-42, 'No Self-Dmg');
+  }
+  if (id === 'x_blame') {
+    if (profile.godMode) add(-22, 'God Mode');
+    else if (profile.unsafe >= 2 || profile.bloodBugs >= 2) add(14, 'Self-Dmg 2x');
+    else if (profile.unsafe === 0 && profile.bloodBugs === 0) add(-12, 'No Self-Dmg');
+  }
+  if (id === 'tab_vibe') {
+    if (profile.noJunk || profile.relics.has('gitignore')) add(10, 'No Halluc');
+    else add(-8, 'Adds Halluc');
+  }
+  if (baseId === 'gc') {
+    if (profile.unsafe >= 2 || profile.junks >= 2 || profile.hasJunkMakers) add(15, 'Junk Payoff');
+    else add(-16, 'No Junk');
+  }
+  if (id === 'x_ship') {
+    if (profile.junks >= 2 || profile.hasJunkMakers) add(12, 'Junk Cleaner');
+    else add(-22, 'No Junk');
+  }
+  if ((kw.includes('unsafe') || id === 'nightly' || baseId === 'unwrap') && !profile.godMode) {
+    if (profile.hpPct < 0.45) add(-18, 'Low HP Risk');
+    if (profile.relics.has('bucket') && kw.includes('unsafe')) add(12, 'Bucket Synergy');
+  }
+
+  // Ch2 Hand / Fork / Inject / Tab / Short synergies
+  if (def.school === 'hand' || (stats.craft || 0) > 0) {
+    if (profile.hand >= 3) add(14, 'Craft Synergy');
+    else if (profile.isDark && id === 'dk_paper') add(16, 'Perm +2 Dmg');
+    if (id === 'hand_masterpiece' && profile.hand < 2) add(-10, 'Low Craft');
+  }
+  if (def.school === 'fork') {
+    if (profile.fork >= 3) add(14, 'Fork Synergy');
+    if (profile.relics.has('gpl')) add(10, 'GPL Block');
+    if ((id === 'fork_pr' || id === 'fork_mirror') && profile.fork < 2) add(-12, 'Few Temp');
+  }
+  if (def.school === 'inject') {
+    if (id === 'inj_jail') {
+      if (profile.confuseSources >= 2) add(16, 'Confuse 2x');
+      else add(-12, 'No Confuse');
+    } else if (profile.inject >= 2) {
+      add(10, 'Inject Synergy');
+    }
+  }
+  if (def.school === 'tab') {
+    if (profile.hasTab) {
+      if (profile.hand >= 4 && !profile.idCounts.has('hand_artisan') && id !== 'tab_reject') {
+        add(-14, 'Breaks Craft');
+      } else {
+        add(12, 'Tab Synergy');
+      }
+      if (profile.relics.has('duck') || profile.hasDeepSeek) add(6, 'Safe Tab');
+    } else if (!profile.isCh2) {
+      add(-28, 'No Tab');
+    }
+  }
+  if (def.rarity === 'short' && id !== 's_plug') {
+    if (profile.hasUltra) add(20, 'Ultra Counter');
+    else add(-35, 'Ultra Only');
+  }
+
+  // Dark Mode `dk_*` & DeepSeek NG+ `ds_*` synergies
+  const isUnprimedAttack =
+    (id === 'dk_highbeam' && profile.vulns === 0) ||
+    (id === 'bench' && profile.riir === 0) ||
+    (baseId === 'gc' && profile.unsafe === 0 && profile.junks === 0 && !profile.hasJunkMakers) ||
+    (id === 'x_ship' && profile.junks === 0 && !profile.hasJunkMakers);
+
+  if (id === 'dk_highbeam') {
+    if (profile.vulns >= 2) add(18, 'Vuln AoE');
+    else if (profile.vulns === 1) add(4, 'Needs Vuln');
+    else add(-34, 'No Vuln');
+  }
+  if (id === 'dk_generator') {
+    if (!profile.isDark || profile.infLight) add(-45, 'No Light Need');
+    else if (profile.darkLight < 50) add(26, 'Low Battery');
+    else if (profile.darkLight < 80) add(12, 'Battery Refill');
+    else add(-6, 'Full Battery');
+  }
+  if (id === 'dk_bandage' || id === 'dk_medkit') {
+    if (profile.hasZombies && !profile.noJunk) add(16, 'Cleans Bite');
+  }
+  if (id === 'ds_distill') {
+    if (profile.ds2CostAttacks >= 2) add(18, 'Copies 2E Bomb');
+    else if (profile.ds2CostAttacks === 1) add(8, 'Copies 2E');
+  }
+  if (id === 'ds_price') {
+    if (profile.highCost >= 3 || profile.draws >= 2) add(14, '0-Cost Burst');
+  }
+  if (id === 'ds_r1') {
+    if (profile.attacks >= 5) add(12, '2x Focus');
+  }
+  if (id === 'dk_reboot' && profile.hasMadIndie) {
+    add(-16, 'Slop Risk');
+  }
+  if (id === 'x_short' && (profile.draws >= 3 || profile.relics.has('ssd') || profile.relics.has('one_index'))) {
+    add(-12, 'Hand Too Big');
+  }
+  if (id === 'd_btw' && profile.multiHits >= 2) {
+    add(12, 'Multi-Hit +4');
+  }
+  if (id === 'd_quit' && (profile.hasMultiHitFoes || profile.hasZombies)) {
+    add(12, 'Cancels Intent');
+  }
+  if (stats.wear != null) {
+    if (profile.isDark && profile.nonWearAttacks < 3 && def.type === 'attack') add(-6, 'Finite Wear');
+    else add(-3, 'Finite Wear');
+  }
+
+  // Hard Mode AI card bug penalties
+  if (bugs.length) {
+    for (const bug of bugs) {
+      if (bug === 'blood' && profile.godMode) continue;
+      if ((bug === 'sorry' || bug === 'api' || bug === 'deps' || bug === 'smoke') && profile.noJunk) continue;
+      const entry = BUG_PENALTIES[bug];
+      if (entry) add(entry[0], entry[1]);
+    }
+  }
+
+  // --- 2. Relic Synergies ---
+  if (profile.relics.has('keyboard') && (stats.times || 1) >= 3 && stats.dmg != null) add(14, 'Keyboard Hit');
+  if (profile.relics.has('rgb') && (stats.times || 1) >= 3 && stats.dmg != null) add(10, 'RGB Multi-Hit');
+  if ((profile.relics.has('usb') || profile.relics.has('lambda')) && costNum >= 2) add(10, '2E+ Relic');
+  if ((profile.relics.has('dongle') || profile.relics.has('thermal')) && costNum === 0) add(9, '0-Cost Engine');
+  if (profile.relics.has('gpl') && (id === 'ds_open' || id === 'ds_distill' || id === 'fork_fork' || id === 'fork_upstream' || id === 'fork_star')) {
+    add(8, 'GPL Temp');
+  }
+
+  // --- 3. Deck Balance & Curve Needs ---
+  const blockRatio = profile.deckSize ? profile.blocks / profile.deckSize : 0;
+  const atkRatio = profile.deckSize ? profile.attacks / profile.deckSize : 0;
+  const cardBlock = (stats.block || 0) + (stats.tb || 0);
+  const cardDraw = (stats.draw || 0) + (stats.td || 0);
+  const cardEn = (stats.en || 0) + (stats.e || 0) + (id === 'dk_ups' ? 2 : 0);
+  const cardHeal = (stats.heal || 0) + (stats.th || 0);
+  const isAoe = !isUnprimedAttack && def.target === 'all' && (stats.dmg != null || baseId === 'gc');
+  const effAtk = !isUnprimedAttack && def.type === 'attack';
+
+  if (cardDraw > 0) {
+    if (profile.draws < 2 || profile.deckSize >= 15) add(13 + Math.min(cardDraw, 3) * 2, 'Draw Engine');
+    else add(6, 'Card Draw');
+  }
+  if (cardEn > 0) {
+    if (profile.energies < 2 || profile.highCost >= 3) add(14, 'Energy Engine');
+    else add(7, 'Extra Energy');
+  }
+  if (cardBlock >= 6 && blockRatio < 0.24 && !profile.isDarkSlay && !profile.godMode) {
+    add(12, 'Needs Block');
+  }
+  if (effAtk && atkRatio < 0.30 && (stats.dmg || 0) >= 8) {
+    add(10, 'Needs Damage');
+  }
+  if (cardHeal > 0) {
+    if ((profile.isDarkSlay || profile.godMode) && cardBlock === 0 && cardDraw === 0 && !effAtk) {
+      add(-18, profile.godMode ? 'God Mode' : 'Full Heal Mode');
+    } else if (!profile.isDarkSlay && !profile.godMode) {
+      if (profile.hpPct < 0.55) add(20, 'Low HP Heal');
+      else if (profile.hpPct < 0.78 && profile.heals < 2) add(10, 'Sustain');
+      else if (id === 'dk_candle' || id === 'x_heal') add(-6, 'High HP');
+    }
+  }
+  if (costNum >= 2 && profile.highCost >= 4 && profile.energies < 2 && !profile.relics.has('usb') && !profile.relics.has('psu')) {
+    add(-8, 'Heavy Curve');
+  }
+
+  // --- 4. Current Map & Boss Counters ---
+  if (profile.hasZombies) {
+    if ((stats.vuln || 0) > 0 || id === 'x_mock') {
+      add(profile.vulns < 3 ? 20 : 10, 'Anti-Revive');
+    }
+    if (effAtk && (stats.dmg || 0) * (stats.times || 1) >= 11 && (stats.dmg || 0) >= 11) {
+      add(9, 'Breaks Lunge');
+    }
+  }
+  if (profile.hasPainter) {
+    if (isAoe) add(16, 'Painter AoE');
+    if (effAtk && (stats.dmg || 0) >= 20 && (stats.times || 1) === 1) add(10, 'Beats Fan Armor');
+    if (id === 'dk_crowbar' || id === 'ds_charge') add(8, 'Strips Block');
+  }
+  if (profile.hasMadIndie) {
+    if (id === 'dk_crowbar' || id === 'ds_charge') add(10, 'Strips Think');
+    if (effAtk && (stats.dmg || 0) >= 18) add(8, 'Boss Burst');
+  }
+  if (profile.hasDodge) {
+    if ((!isUnprimedAttack && kw.includes('sure')) || isAoe || stats.riir != null) add(16, 'Hits e404');
+  }
+  if (profile.hasShell) {
+    if (id === 'fork_alt') add(22, 'Cracks Shell');
+    else if (effAtk && (stats.dmg || 0) >= 14) add(7, 'Breaks Shell');
+  }
+  if (profile.hasClone) {
+    if (effAtk && (stats.dmg || 0) >= 14 && (stats.times || 1) === 1) add(12, 'Anti-Clone');
+    else if (effAtk && (stats.times || 1) >= 2 && (stats.dmg || 0) <= 6) add(-8, 'Triggers Split');
+  }
+  if (profile.hasThorns && !profile.godMode) {
+    if (effAtk && (stats.times || 1) >= 3 && (stats.dmg || 0) <= 6) add(-12, 'Eats Thorns');
+    if (stats.riir != null && def.type !== 'attack') add(12, 'Bypasses Thorns');
+  }
+  if (profile.hasViberust && id === 'inj_err') add(20, 'Vibe Counter');
+  if (profile.hasAgent && (id === 'inj_system' || (stats.confuse || 0) > 0)) add(14, 'Agent Counter');
+  if (profile.hasSwarmOrBossAdds && isAoe && profile.aoes < 2) add(14, 'AoE Clear');
+  if (profile.hasMultiHitFoes && ((stats.weak || 0) > 0 || (stats.down || 0) > 0)) add(10, 'Cuts Multi-Hit');
+  if (profile.hasLoopAgent && effAtk && (stats.dmg || 0) * (stats.times || 1) >= 15) add(7, 'Resets Loop');
+  if (profile.hasGradient && def.type === 'skill' && cardBlock === 0 && cardDraw === 0 && cardEn === 0 && !(stats.vuln > 0)) {
+    add(-6, 'Feeds Gradient');
+  }
+
+  // --- 5. Bloat & Duplicate Diminishing Returns ---
+  if (NON_STACK_POWERS.has(id) && owned >= 1) {
+    add(-55, 'Duplicate');
+  } else if (owned >= 2 && (def.type === 'power' || id === 'dk_generator' || id === 'dk_reboot' || id === 'ds_price' || id === 'ds_r1')) {
+    add(-22, 'Too Many');
+  } else if (owned >= 3 && def.rarity === 'common') {
+    add(-12, 'Duplicate');
+  }
+  if (BASIC_FILLERS.has(id) && profile.deckSize >= 12) {
+    add(-14, 'Deck Bloat');
+  }
+  if (profile.deckSize >= 22 && score < 62) {
+    add(-8, 'Thick Deck');
+  }
+
+  // --- 6. Shop Price Value Adjustment ---
+  const price = Number(opts.price) || 0;
+  const affordable = opts.poor ? false : (price <= 0 || profile.gold >= price);
+  if (price > 0) {
+    // Reward high value-per-gold in shops
+    if (price >= 110 && score < 68) add(-10, 'Pricey');
+    else if (price <= 55 && score >= 60) add(6, 'Good Deal');
+  }
+
+  const finalScore = clamp(Math.round(score), 1, 99);
+  const top = reasons.topReasons(2);
+  return {
+    id,
+    kind: 'card',
+    score: finalScore,
+    affordable,
+    price,
+    reasons: top,
+    tag: top.join(' / ') || 'Solid Pick',
+  };
+}
+
+const RELIC_BASE = {
+  // S-tier engines
+  ssd: 84,
+  psu: 80,
+  one_index: 78,
+  bodhi: 78,
+  rgb: 76,
+  usb: 76,
+  major: 82,
+  deepseek: 84,
+  // Strong A-tier
+  cooler: 72,
+  legacy: 72,
+  firewall: 70,
+  chair: 72,
+  weekly: 70,
+  backup: 72,
+  badge: 72,
+  standing: 70,
+  dongle: 70,
+  lambda: 68,
+  coroutine: 68,
+  gitignore: 68,
+  keyboard: 68,
+  intern: 66,
+  monitor: 66,
+  bonus: 65,
+  // Situational / archetype
+  plush: 64,
+  headphone: 62,
+  thermal: 64,
+  coredump: 60,
+  manifesto: 60,
+  bucket: 46,
+  duck: 72,
+  offline_doc: 68,
+  gpl: 66,
+  jailbook: 70,
+  copilot: 70,
+  ds_harness: 60,
+  fish: 62,
+  star: 5,
+};
+
+export function scoreRelicPick(relicId, profile, S, opts = {}) {
+  const { RELICS } = S;
+  if (!relicId || (RELICS && !RELICS[relicId])) {
+    return { id: relicId || 'unknown', kind: 'relic', score: 0, reasons: ['Unknown'], tag: 'Unknown' };
+  }
+  if (profile.relics.has(relicId) && relicId !== 'major') {
+    return { id: relicId, kind: 'relic', score: 1, affordable: true, price: opts.price || 0, reasons: ['Owned'], tag: 'Owned' };
+  }
+
+  const reasons = createReasonTracker();
+  let score = RELIC_BASE[relicId] ?? 58;
+  const add = (delta, label) => {
+    score += delta;
+    reasons.add(delta, label);
+  };
+
+  switch (relicId) {
+    case 'ssd':
+      if (profile.deckSize >= 14) add(10, 'Draw Every Turn');
+      else add(6, 'Core Draw');
+      break;
+    case 'psu':
+      if (profile.highCost >= 3 || profile.powers >= 2) add(12, 'Turn-1 Setup');
+      else add(6, 'Turn-1 Energy');
+      break;
+    case 'one_index':
+      if (profile.deckSize >= 15 || profile.powers >= 2) add(10, 'Fast Opener');
+      else add(6, 'Turn-1 Draw');
+      break;
+    case 'bodhi':
+      if (!profile.godMode) add(profile.blocks / Math.max(1, profile.deckSize) < 0.25 ? 12 : 6, 'Free Block');
+      else add(-25, 'God Mode');
+      break;
+    case 'legacy':
+      if (!profile.godMode) add(profile.blocks / Math.max(1, profile.deckSize) < 0.25 ? 12 : 6, '+4 Block/Turn');
+      else add(-25, 'God Mode');
+      break;
+    case 'rgb':
+      if (profile.multiHits >= 2) add(16, 'Multi-Hit +2');
+      else if (profile.attacks >= 5) add(8, '+2 All Hits');
+      break;
+    case 'major':
+      add(profile.isLoop ? 14 : 8, 'Perm Scaling');
+      break;
+    case 'usb':
+      if (profile.highCost >= 3) add(16, 'Free 2E+ Card');
+      else if (profile.highCost === 0) add(-24, 'No 2E+ Cards');
+      break;
+    case 'lambda':
+      if (profile.highCost >= 3) add(16, '2E+ Block');
+      else if (profile.highCost === 0) add(-24, 'No 2E+ Cards');
+      break;
+    case 'cooler':
+      if (profile.godMode) add(-30, 'God Mode');
+      else if (profile.hasMultiHitFoes) add(22, 'Cuts Multi-Hit');
+      else add(6, '-1 Per Hit');
+      break;
+    case 'gitignore':
+      if (profile.noJunk) add(-40, 'No Junk On');
+      else if (profile.hasJunkMakers || profile.unsafe >= 2) add(22, 'Blocks Junk');
+      else add(-6, 'Few Junk Foes');
+      break;
+    case 'bucket':
+      if (profile.godMode) add(-30, 'God Mode');
+      else if (profile.unsafe >= 3 || profile.loopRule === 'leak') add(32, 'Unsafe Immunity');
+      else if (profile.unsafe >= 1) add(14, 'Saves Leak HP');
+      else add(-26, 'No Leakmem');
+      break;
+    case 'headphone':
+      if (profile.hasWeakMakers) add(18, 'Blocks Weak');
+      else if (profile.attacks >= 6) add(6, 'Protects Dmg');
+      break;
+    case 'keyboard':
+      if (profile.multiHits >= 2) add(18, 'Multi-Hit +8');
+      else if (profile.attacks >= 4) add(6, 'Burst Opener');
+      break;
+    case 'manifesto':
+      if (profile.riir >= 2 || profile.benchCount >= 1) add(24, 'RIIR Core');
+      else if (profile.hasDodge) add(14, 'Hits e404');
+      else add(4, 'Free DoT');
+      break;
+    case 'badge':
+      if (profile.hasZombies) add(22, 'T1 Anti-Revive');
+      else if (profile.attacks >= 5) add(10, 'T1 1.5x Burst');
+      break;
+    case 'weekly':
+    case 'chair':
+      if (profile.godMode || profile.isDarkSlay) add(-30, 'Full Heal Mode');
+      else if (profile.hpPct < 0.65) add(20, 'Low HP Sustain');
+      else if (profile.earlyGame || profile.isHard || profile.isDark) add(12, 'Run Sustain');
+      break;
+    case 'plush':
+      if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.hpPct < 0.65) add(14, '+10 MaxHP');
+      else add(6, '+10 HP');
+      break;
+    case 'backup':
+    case 'fish':
+      if (profile.godMode) add(-35, 'God Mode');
+      else if (profile.hpPct < 0.5 || profile.isHard || profile.isDark) add(16, 'Cheat Death');
+      else add(6, 'Safety Net');
+      break;
+    case 'firewall':
+      if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.blocks / Math.max(1, profile.deckSize) < 0.25) add(16, 'Free 6 Block');
+      else add(6, 'Passive Block');
+      break;
+    case 'coroutine':
+      if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.energies >= 2 || profile.zeroCost >= 3) add(14, 'Spare E -> Block');
+      else add(6, 'Fallback Block');
+      break;
+    case 'dongle':
+      if (profile.zeroCost >= 3 || profile.draws >= 2) add(14, '3-Card Block');
+      else add(5, 'Tempo Block');
+      break;
+    case 'thermal':
+      if (profile.zeroCost >= 3 || profile.draws >= 3) add(14, 'Spam -> Energy');
+      else add(4, 'Long-Fight E');
+      break;
+    case 'standing':
+      add(profile.isLoop || profile.aliveBossCount >= 2 ? 8 : 4, 'Extra Energy');
+      break;
+    case 'coredump':
+      if (profile.godMode) add(-30, 'God Mode');
+      else if (profile.unsafe >= 2) add(18, 'Self-Dmg -> Draw');
+      else add(4, 'Hurt Draw');
+      break;
+    case 'intern':
+      if (profile.hasDodge || profile.hasSwarmOrBossAdds) add(12, 'Free 6 Ping');
+      else add(6, 'Free 6 Dmg');
+      break;
+    case 'bonus':
+      if (profile.isDark || profile.isDarkSlay) add(-50, 'No Gold Mode');
+      else if (profile.earlyGame) add(18, 'Early Economy');
+      else add(-18, 'Late Run');
+      break;
+    case 'monitor':
+      if (profile.earlyGame) add(18, 'Better Drafts');
+      else add(-14, 'Late Run');
+      break;
+    case 'gpl':
+      if (profile.fork >= 3 || profile.hasDeepSeek) add(22, 'Temp -> Block');
+      else if (profile.fork === 0) add(-22, 'No Temp Cards');
+      break;
+    case 'offline_doc':
+      if (profile.hand >= 3 || profile.isDark) add(20, '+2 Craft Start');
+      else add(10, '+2 All Hits');
+      break;
+    case 'jailbook':
+      if (profile.inject >= 2 || profile.idCounts.has('inj_jail')) add(20, 'Confuse Synergy');
+      else add(10, 'T1 Confuse');
+      break;
+    case 'duck':
+      if (profile.hasTab) add(18, 'Safe Tab');
+      else add(-30, 'No Tab');
+      break;
+    case 'deepseek':
+      if (profile.isCh2) add(12, 'Generates Cards');
+      else add(-25, 'Ch2 Only');
+      break;
+    case 'star':
+      add(0, 'Flavor Only');
+      break;
+    default:
+      break;
+  }
+
+  const price = Number(opts.price) || 0;
+  const affordable = opts.poor ? false : (price <= 0 || profile.gold >= price);
+  if (price > 0) {
+    if (price >= 140 && score < 72) add(-8, 'Expensive');
+    else if (price <= 80 && score >= 68) add(6, 'Great Value');
+  }
+
+  const finalScore = clamp(Math.round(score), 1, 99);
+  const top = reasons.topReasons(2);
+  return {
+    id: relicId,
+    kind: 'relic',
+    score: finalScore,
+    affordable,
+    price,
+    reasons: top,
+    tag: top.join(' / ') || (relicId === 'star' ? 'Flavor Only' : 'Solid Relic'),
+  };
+}
+
+export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
+  const { CARDS } = S;
+  const id = typeof cardInput === 'string' ? cardInput : cardInput?.id;
+  const def = CARDS?.[id];
+  if (!def || !def.up) {
+    return { id: id || 'unknown', kind: 'upgrade', score: 0, reasons: ['Maxed'], tag: 'Maxed' };
+  }
+  if (!Object.keys(def.up).length) {
+    return { id, kind: 'upgrade', score: 5, affordable: true, price: 0, reasons: ['No Effect'], tag: 'No Effect' };
+  }
+  const bugs = Array.isArray(cardInput?.bugs) ? cardInput.bugs : (Array.isArray(opts.bugs) ? opts.bugs : []);
+  const n0 = def.n || {};
+  const n1 = { ...n0, ...def.up };
+  const baseCost = typeof def.cost === 'number' ? def.cost : 1;
+  const upCost = typeof def.up.cost === 'number' ? def.up.cost : baseCost;
+  const reasons = createReasonTracker();
+
+  // Blend base deck value (centered at 50) + marginal upgrade impact
+  // Pass `inDeck: true` so cards already in the deck never trigger self-duplicate penalties!
+  const baseEval = scoreCardPick({ id, up: false, bugs }, profile, S, { inDeck: true });
+  let score = 38 + (baseEval.score - 50) * 0.45;
+  const add = (delta, label) => {
+    score += delta;
+    reasons.add(delta, label);
+  };
+
+  if (upCost < baseCost) {
+    add((baseCost - upCost) * 30, `-${baseCost - upCost} Cost`);
+  }
+  const drawGain = ((n1.draw || 0) + (n1.td || 0)) - ((n0.draw || 0) + (n0.td || 0));
+  if (drawGain > 0) add(drawGain * 16, `+${drawGain} Draw`);
+
+  const enGain = ((n1.en || 0) + (n1.e || 0)) - ((n0.en || 0) + (n0.e || 0));
+  if (enGain > 0) add(enGain * 20, `+${enGain} Energy`);
+
+  const copyGain = ((n1.n || 0) + (n1.copies || 0)) - ((n0.n || 0) + (n0.copies || 0));
+  if (copyGain > 0) add(copyGain * 24, `+${copyGain} Copy`);
+
+  const mulGain = (n1.mul || 0) - (n0.mul || 0);
+  if (mulGain > 0) {
+    if (id === 'bench') {
+      add(profile.riir >= 2 ? mulGain * 28 : -10, profile.riir >= 2 ? `${n0.mul}x->${n1.mul}x RIIR` : 'No RIIR');
+    } else {
+      add(mulGain * 14, `${n0.mul}x->${n1.mul}x Mul`);
+    }
+  }
+  const vGain = (n1.v || 0) - (n0.v || 0);
+  if (vGain > 0) add(vGain * 14, `+${vGain} Power`);
+
+  const timesGain = (n1.times || 1) - (n0.times || 1);
+  const avgRange0 = n0.lo != null && n0.hi != null ? (n0.lo + n0.hi) / 2 : 0;
+  const avgRange1 = n1.lo != null && n1.hi != null ? (n1.lo + n1.hi) / 2 : avgRange0;
+  const dmg0 = (n0.dmg || avgRange0) * (n0.times || 1);
+  const dmg1 = (n1.dmg || avgRange1) * (n1.times || 1);
+  const isAoe = def.target === 'all';
+  const effDmgGain = (dmg1 - dmg0) * (isAoe ? 1.55 : 1);
+  if (timesGain > 0) add(timesGain * 20, `+${timesGain} Hit`);
+  if (effDmgGain > 0) add(Math.min(26, effDmgGain * 1.35), `+${Math.round(dmg1 - dmg0)} Dmg`);
+
+  const blkGain = ((n1.block || 0) + (n1.tb || 0) + (n1.b2 || 0)) - ((n0.block || 0) + (n0.tb || 0) + (n0.b2 || 0));
+  if (blkGain > 0) {
+    const blkMul = profile.isDarkSlay || profile.godMode ? 0.5 : 2.1;
+    add(Math.min(20, blkGain * blkMul), `+${blkGain} Block`);
+  }
+
+  const healGain = ((n1.heal || 0) + (n1.th || 0)) - ((n0.heal || 0) + (n0.th || 0));
+  if (healGain > 0 && !profile.isDarkSlay && !profile.godMode) {
+    add(Math.min(18, healGain * (profile.hpPct < 0.65 ? 2.6 : 1.5)), `+${healGain} Heal`);
+  }
+
+  const riirGain = (n1.riir || 0) - (n0.riir || 0);
+  if (riirGain > 0) add(riirGain * 5, `+${riirGain} RIIR`);
+
+  const vulnGain = (n1.vuln || 0) - (n0.vuln || 0);
+  if (vulnGain > 0) add(vulnGain * (profile.hasZombies ? 12 : 8), `+${vulnGain} Vuln`);
+
+  const weakGain = (n1.weak || 0) - (n0.weak || 0);
+  if (weakGain > 0) add(weakGain * 7, `+${weakGain} Weak`);
+
+  const confuseGain = (n1.confuse || 0) - (n0.confuse || 0);
+  if (confuseGain > 0) add(confuseGain * 18, `+${confuseGain} Confuse`);
+
+  const errGain = (n1.err || 0) - (n0.err || 0);
+  if (errGain > 0) add(errGain * (profile.hasViberust ? 14 : 7), `+${errGain} Err`);
+
+  const downGain = (n1.down || 0) - (n0.down || 0);
+  if (downGain > 0) add(downGain * 8, `-${downGain} Pride`);
+
+  const craftGain = (n1.craft || 0) - (n0.craft || 0);
+  if (craftGain > 0) add(craftGain * 12, `+${craftGain} Craft`);
+
+  const perGain = (n1.per || 0) - (n0.per || 0);
+  if (perGain > 0) add(perGain * 10, `+${perGain}/Stack`);
+
+  const pctGain = (n1.pct || 0) - (n0.pct || 0);
+  if (pctGain > 0) add(profile.hasUltra ? pctGain * 4 : 4, `+${pctGain}% Short`);
+
+  const lightSave = (n0.light || 0) - (n1.light || 0);
+  if (lightSave > 0 && profile.isDark && !profile.infLight) add(lightSave * 7, `-${lightSave} Light`);
+
+  const chargeGain = (n1.charge || 0) - (n0.charge || 0);
+  if (chargeGain > 0) add(profile.isDark && !profile.infLight ? 14 : -14, `+${chargeGain} Light`);
+
+  if (def.up.upRare) add(20, 'Upgraded Pool');
+  if (n1.hp != null && n0.hp != null && n1.hp < n0.hp && !profile.godMode) add(10, 'Less Self-Dmg');
+
+  if (BASIC_FILLERS.has(id)) add(-14, 'Basic Starter');
+  if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-18, '1 Wear Left');
+
+  const finalScore = clamp(Math.round(score), 1, 99);
+  const top = reasons.topReasons(2);
+  return {
+    id,
+    kind: 'upgrade',
+    score: finalScore,
+    affordable: true,
+    price: 0,
+    reasons: top,
+    tag: top.join(' / ') || 'Good Upgrade',
+  };
+}
+
+export function scoreCardRemove(cardInput, profile, S, opts = {}) {
+  const { CARDS } = S;
+  const id = typeof cardInput === 'string' ? cardInput : cardInput?.id;
+  const up = !!(typeof cardInput === 'object' && cardInput?.up);
+  const bugs = Array.isArray(cardInput?.bugs) ? cardInput.bugs : (Array.isArray(opts.bugs) ? opts.bugs : []);
+  const def = CARDS?.[id];
+  const reasons = createReasonTracker();
+
+  // 1. Junk / permanent curses are ALWAYS top priority to shred
+  if (id === 'debt') {
+    return { id, kind: 'remove', score: 99, affordable: true, price: 0, reasons: ['Burns 3HP/Turn'], tag: 'Burns 3HP/Turn' };
+  }
+  if (isJunkCard(CARDS, id)) {
+    return { id, kind: 'remove', score: 96, affordable: true, price: 0, reasons: ['Junk Card'], tag: 'Junk Card' };
+  }
+  if (!def) {
+    return { id: id || 'unknown', kind: 'remove', score: 50, affordable: true, price: 0, reasons: ['Unknown'], tag: 'Unknown' };
+  }
+
+  // 2. Inverse of card value in current deck/relics/map
+  // Pass `inDeck: true` so a single copy of a non-stacking power (`static_life`) is protected while duplicates still get shredded!
+  const baseEval = scoreCardPick({ id, up, bugs }, profile, S, { inDeck: true });
+  let score = 100 - baseEval.score;
+  const add = (delta, label) => {
+    score += delta;
+    reasons.add(delta, label);
+  };
+
+  // Duplicate non-stacking power is dead weight
+  const owned = profile.idCounts.get(id) || 0;
+  if (NON_STACK_POWERS.has(id) && owned >= 2) {
+    add(30, 'Duplicate Power');
+  }
+
+  // Severe Hard Mode bugs are top removal targets
+  for (const bug of bugs) {
+    if (bug === 'halt') add(24, 'Halt Bug');
+    else if (bug === 'rm') add(22, 'Deletes Deck');
+    else if (bug === 'blood' && !profile.godMode) add(16, 'Blood Bug');
+    else if (bug === 'forget' || bug === 'slow' || bug === 'json' || bug === 'owe') add(12, 'Bad Bug');
+  }
+
+  // Basic starters are classic deck-thinning targets; prioritize excess role!
+  if (BASIC_FILLERS.has(id)) {
+    const atkRatio = profile.deckSize ? profile.attacks / profile.deckSize : 0.4;
+    const blkRatio = profile.deckSize ? profile.blocks / profile.deckSize : 0.4;
+    add(up ? 10 : 20, 'Basic Starter');
+    if (def.type === 'attack' && atkRatio > 0.42) add(8, 'Excess Attacks');
+    if (def.type === 'skill' && (blkRatio > 0.36 || profile.isDarkSlay || profile.godMode)) add(12, 'Excess Block');
+  }
+
+  // Dead conditional card in current build
+  if (
+    (id === 'martyr' && profile.riir === 0) ||
+    (id === 'bench' && profile.riir === 0) ||
+    (id === 'own_system' && profile.move === 0) ||
+    (id === 'arcmutex' && profile.borrow === 0) ||
+    (id === 'pain' && (profile.unsafe === 0 || profile.godMode)) ||
+    (id === 'dk_highbeam' && profile.vulns === 0) ||
+    (id === 'dk_generator' && (!profile.isDark || profile.infLight))
+  ) {
+    add(18, 'Dead Card');
+  }
+
+  if (up && !BASIC_FILLERS.has(id)) add(-10, 'Upgraded');
+  if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-14, 'Breaks Soon');
+  if (baseEval.score >= 76 && !bugs.length) add(-12, 'Keep Core');
+
+  const finalScore = clamp(Math.round(score), 1, 98);
+  const top = reasons.topReasons(2);
+  return {
+    id,
+    kind: 'remove',
+    score: finalScore,
+    affordable: true,
+    price: 0,
+    reasons: top,
+    tag: top.join(' / ') || (finalScore >= 65 ? 'Thin Deck' : 'Keep'),
+  };
+}
+
+export function scoreCardCopy(cardInput, profile, S, opts = {}) {
+  const id = typeof cardInput === 'string' ? cardInput : cardInput?.id;
+  const up = !!(typeof cardInput === 'object' && cardInput?.up);
+  const bugs = Array.isArray(cardInput?.bugs) ? cardInput.bugs : (Array.isArray(opts.bugs) ? opts.bugs : []);
+  const base = scoreCardPick({ id, up, bugs }, profile, S);
+  const reasons = createReasonTracker();
+  let score = base.score;
+  const add = (delta, label) => {
+    score += delta;
+    reasons.add(delta, label);
+  };
+  if (NON_STACK_POWERS.has(id)) add(-55, 'Non-Stackable');
+  if (up) add(8, 'Copies +');
+  if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-12, '1 Wear Left');
+  const finalScore = clamp(Math.round(score), 1, 99);
+  const top = [...reasons.topReasons(1), ...(base.reasons || [])].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 2);
+  return {
+    ...base,
+    kind: 'copy',
+    score: finalScore,
+    reasons: top,
+    tag: top.join(' / ') || 'Best Copy',
+  };
+}
+
+export function evaluateChoices(H, S, kind, items, opts = {}) {
+  const profile = analyzeRunProfile(H, S);
+  const scored = (items || []).map((item, index) => {
+    const itemKind = item?.kind || (kind === 'mixed' ? 'card' : kind);
+    const itemPrice = item?.price ?? opts.price ?? 0;
+    const itemPoor = !!item?.poor;
+    const res =
+      itemKind === 'relic'
+        ? scoreRelicPick(typeof item === 'string' ? item : item.id, profile, S, { price: itemPrice, poor: itemPoor })
+        : itemKind === 'upgrade'
+          ? scoreCardUpgrade(item, profile, S)
+          : itemKind === 'remove'
+            ? scoreCardRemove(item, profile, S)
+            : itemKind === 'copy'
+              ? scoreCardCopy(item, profile, S)
+              : scoreCardPick(item, profile, S, { price: itemPrice, poor: itemPoor });
+    return { ...res, index };
+  });
+
+  const rankGroup = group => {
+    const sorted = group.slice().sort((a, b) => {
+      if (opts.shop && a.affordable !== b.affordable) return a.affordable ? -1 : 1;
+      return b.score - a.score;
+    });
+    sorted.forEach((entry, rankIdx) => {
+      entry.rank = rankIdx + 1;
+    });
+    return sorted;
+  };
+
+  // In mixed shops (cards + relics shown simultaneously), rank cards and relics separately
+  // so players clearly see BOTH the best card on the shelf AND the best relic on the counter!
+  const cardGroup = scored.filter(x => x.kind === 'card');
+  const relicGroup = scored.filter(x => x.kind === 'relic');
+  let best = null;
+  if (opts.shop && cardGroup.length && relicGroup.length) {
+    const bestCard = rankGroup(cardGroup)[0];
+    const bestRelic = rankGroup(relicGroup)[0];
+    best =
+      bestCard && bestRelic
+        ? (bestCard.affordable !== bestRelic.affordable
+            ? (bestCard.affordable ? bestCard : bestRelic)
+            : (bestRelic.score >= bestCard.score ? bestRelic : bestCard))
+        : (bestCard || bestRelic || null);
+  } else {
+    best = rankGroup(scored)[0] || null;
+  }
+
+  const recommendSkip = !!(
+    !opts.shop &&
+    kind === 'card' &&
+    profile.deckSize >= 14 &&
+    best &&
+    best.score < 42
+  );
+
+  return {
+    profile,
+    results: scored,
+    best,
+    recommendSkip,
+  };
+}

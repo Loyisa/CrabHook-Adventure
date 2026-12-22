@@ -1,4 +1,5 @@
-// Smart Auto Battle controller: boss mechanics, turn stepping, and speed-scaled scheduler loop.
+// Smart Auto Battle & Battle Play Advisor controller:
+// Pure side-effect-free `decideBattleAction` shared by `getBattleHint()` (Play Advisor) and `stepAutoBattle()` (Auto Battle).
 
 import { isJunkCard } from '../hooks.js';
 import { createAutoHelpers } from './helpers.js';
@@ -13,48 +14,94 @@ export function createAutoBattle(H, S, env = {}) {
   let autoLastBattle = null;
   let autoLastTurn = -1;
   let autoPlaysThisTurn = 0;
+  let lastPickHint = null;
 
-  const stepAutoBattle = () => {
-    if (!H.cfg.autoBattle || !CARDS) return false;
+  const MAX_PLAYS_PER_TURN = 25;
+
+  const readElRect = el => {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+    const r = el.getBoundingClientRect();
+    if (!r || (r.width <= 0 && r.height <= 0)) return null;
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  };
+
+  const readUnitTargetRect = (bv, idx) => {
+    if (idx == null || idx < 0) return null;
+    const unit = bv?.units?.get?.(idx);
+    if (!unit) return null;
+    const topRect = readElRect(unit.top);
+    const ur = unit.rect;
+    if (topRect && topRect.height > 0) {
+      const cx = ur && Number.isFinite(ur.x) ? ur.x : topRect.left + topRect.width / 2;
+      return { cx, top: Math.max(30, topRect.top - 5), width: Math.max(topRect.width, 96) };
+    }
+    if (ur && Number.isFinite(ur.x) && Number.isFinite(ur.y)) {
+      const topY = Number.isFinite(ur.top) ? ur.top - 16 : ur.y - (ur.h || 120) - 18;
+      return { cx: ur.x, top: Math.max(30, topY), width: Math.max(ur.w || 100, 96) };
+    }
+    const elRect = readElRect(unit.el);
+    if (elRect) {
+      return { cx: elRect.left + elRect.width / 2, top: Math.max(30, elRect.top - 8), width: Math.max(elRect.width, 96) };
+    }
+    return null;
+  };
+
+  const decideBattleAction = ({ ignoreAutoFlag = false, allowDrag = false } = {}) => {
+    if ((!ignoreAutoFlag && !H.cfg.autoBattle) || !CARDS) return null;
     const bv = STATE?.bv;
     const b = bv?.b;
-    if (!bv || !b || b.over || b.paused || bv.locked || bv.pumping || bv.drag) return false;
-    if (doc && doc.querySelector('.modal, #talk')) return false;
+    if (!bv || !b || b.over || b.paused || bv.pumping) return null;
+    if (!allowDrag && bv.drag) return null;
 
-    if (b !== autoLastBattle || b.turn !== autoLastTurn) {
-      autoLastBattle = b;
-      autoLastTurn = b.turn;
-      autoPlaysThisTurn = 0;
-    }
-
-    // 1. Auto-close Windows error popups before taking end-of-turn popup damage
-    if (b.popupCount > 0) {
-      if (doc) {
-        const pop = doc.querySelector('.popup, .w10');
-        const closeBtn = pop?.querySelector('button');
-        if (closeBtn) {
-          closeBtn.click();
-          return true;
+    // When the player manually triggers a `pick` card (`clone`/`transmute`/`x_paste`), `bv.locked` is true
+    // while the in-battle pick modal (`.modal .row > button.card[data-uid]`) waits for a secondary card click.
+    if (bv.locked) {
+      if (ignoreAutoFlag && doc) {
+        const modalBtns = [...doc.querySelectorAll('.modal .row > button.card[data-uid]')];
+        if (modalBtns.length) {
+          const modalUids = new Set(modalBtns.map(el => Number(el.getAttribute('data-uid'))));
+          if (lastPickHint && lastPickHint.battle === b && lastPickHint.turn === b.turn && modalUids.has(lastPickHint.pickUid)) {
+            return {
+              type: 'pick',
+              pickUid: lastPickHint.pickUid,
+              cardId: lastPickHint.cardId,
+              reason: 'BEST PICK',
+            };
+          }
+          // Fallback if the user manually played a different `pick` card than our top hint:
+          const sourceCard = b.hand.find(c => !modalUids.has(c.uid) && CARDS[c.id]?.pick);
+          if (sourceCard) {
+            const uid = helpers.pickSecondaryCard(b, sourceCard, CARDS[sourceCard.id]);
+            if (uid != null && modalUids.has(uid)) {
+              return { type: 'pick', pickUid: uid, cardId: sourceCard.id, reason: 'BEST PICK' };
+            }
+          }
         }
-        if (pop) pop.remove();
       }
-      if (typeof b.closePopup === 'function') b.closePopup();
-      else b.popupCount = Math.max(0, b.popupCount - 1);
-      return true;
+      return null;
     }
 
-    // 2. Handle C++ Cheater boss Inspector mechanic (nullptr -> instant BSOD, or 5 cards -> overflow BSOD)
+    if (doc && doc.querySelector('.modal, #talk')) return null;
+
+    const playsThisTurn =
+      b === autoLastBattle && b.turn === autoLastTurn
+        ? autoPlaysThisTurn
+        : (b.playedThisTurn || 0);
+
+    // 1. Close Windows error popups before taking end-of-turn popup damage
+    if (b.popupCount > 0) {
+      return { type: 'popup', reason: 'CLOSE POPUP' };
+    }
+
+    // 2. C++ Cheater boss Inspector mechanic (nullptr -> instant BSOD, or 5 cards -> overflow BSOD)
     if (b.inspector && !b.inspector.locked && typeof bv.doStuff === 'function') {
       const nullInHand = b.hand.find(c => c.id === 'nullptr');
       if (nullInHand) {
-        bv.doStuff(nullInHand.uid, 'null');
-        return true;
+        return { type: 'stuff', uid: nullInHand.uid, cardId: nullInHand.id, slot: 'null', reason: 'BSOD KILL' };
       }
       const nullInTrash = b.trash?.find(c => c.id === 'nullptr');
       if (nullInTrash && typeof b.untrash === 'function') {
-        b.untrash(nullInTrash.uid);
-        bv.pump();
-        return true;
+        return { type: 'untrash', uid: nullInTrash.uid, cardId: nullInTrash.id, reason: 'GET NULLPTR' };
       }
       if (b.hand.length > 0) {
         const sorted = b.hand.slice().sort((a, c) => {
@@ -62,25 +109,23 @@ export function createAutoBattle(H, S, env = {}) {
           const sc = c.neg || isJunkCard(CARDS, c.id) ? 0 : 1;
           return sa - sc;
         });
-        bv.doStuff(sorted[0].uid, 'buf');
-        return true;
+        return { type: 'stuff', uid: sorted[0].uid, cardId: sorted[0].id, slot: 'buf', reason: 'OVERFLOW' };
       }
     }
 
     const alive = b.alive();
-    if (!alive.length) return false;
+    if (!alive.length) return null;
+
+    const endReason = () => (bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'END TURN');
 
     // Hard Mode `halt` bug immediately ends remaining plays for this turn
     if (b.flags?.halt) {
-      bv.end?.();
-      return true;
+      return { type: 'end', reason: bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'HALTED' };
     }
 
     // Anti-infinite-loop guard when Infinite Energy (0-Cost) + card draw/clone is active
-    const MAX_PLAYS_PER_TURN = 25;
-    if (autoPlaysThisTurn >= MAX_PLAYS_PER_TURN) {
-      bv.end?.();
-      return true;
+    if (playsThisTurn >= MAX_PLAYS_PER_TURN) {
+      return { type: 'end', reason: endReason() };
     }
 
     // 3. Omega Phase 1 (`flags.compile`): feed any cheapest playable card until phase transition
@@ -89,19 +134,21 @@ export function createAutoBattle(H, S, env = {}) {
       if (playable.length) {
         playable.sort((a, c) => (Number(b.cost(a)) || 0) - (Number(b.cost(c)) || 0));
         const pick = playable[0];
-        if (b.play(pick.uid, -1, null)) {
-          autoPlaysThisTurn++;
-          if (bv.run?.stats) bv.run.stats.cards++;
-          bv.pump();
-          return true;
-        }
+        return {
+          type: 'play',
+          uid: pick.uid,
+          cardId: pick.id,
+          targetIdx: -1,
+          pickUid: null,
+          score: 100,
+          reason: 'COMPILE',
+        };
       }
-      bv.end?.();
-      return true;
+      return { type: 'end', reason: endReason() };
     }
 
     // 4. Analyze turn context & score all playable cards in hand
-    const ctx = analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn);
+    const ctx = analyzeTurnContext(H, S, helpers, b, alive, playsThisTurn);
     let best = null;
     for (const card of b.hand) {
       const candidate = evaluateCard(H, S, helpers, b, alive, ctx, card);
@@ -159,11 +206,11 @@ export function createAutoBattle(H, S, env = {}) {
       return dmgVal + blkVal + drawVal + enVal + craftVal + riirVal + confuseVal + specialVal + rarityVal;
     };
 
-    const tryAutoTab = beforeEnd => {
-      if (!b.ch2 || typeof b.canTab !== 'function' || !b.canTab()) return false;
+    const decideTabAction = beforeEnd => {
+      if (!b.ch2 || typeof b.canTab !== 'function' || !b.canTab()) return null;
       const craft = ctx.craft;
-      if (craft > 0 && ctx.hasPlayableCraftPayoff) return false;
-      if (!b.player?.st?.artisan && (craft >= 4 || (craft >= 2 && ctx.hasHandDeck))) return false;
+      if (craft > 0 && ctx.hasPlayableCraftPayoff) return null;
+      if (!b.player?.st?.artisan && (craft >= 4 || (craft >= 2 && ctx.hasHandDeck))) return null;
       const hasTabsure = !!(b.player?.st?.tabsure && !b.player?.st?.yolo);
       const safeTab = !!(b.player?.st?.tabsure || b.player?.st?.yolo || (b.has?.('duck') && !b.flags?.tabbed));
 
@@ -177,36 +224,36 @@ export function createAutoBattle(H, S, env = {}) {
       }
 
       if (b.gen && typeof b.generate === 'function') {
-        if (!b.recent?.length || b.hand.length >= 9) return false;
-        if (!beforeEnd && !safeTab) return false;
+        if (!b.recent?.length || b.hand.length >= 9) return null;
+        if (!beforeEnd && !safeTab) return null;
         let pickIdx = -1;
         let pickVal = 0;
         for (let i = 0; i < b.recent.length; i++) {
           const v = evalTabCardValue(b.recent[i]);
           if (v > pickVal) { pickVal = v; pickIdx = i; }
         }
-        if (pickIdx < 0) return false;
+        if (pickIdx < 0) return null;
         // Wait if a much stronger tabbable card is still playable in hand so it enters `b.recent` first!
-        if (!beforeEnd && (pickVal < 36 || bestHandTabVal > pickVal + 12)) return false;
+        if (!beforeEnd && (pickVal < 36 || bestHandTabVal > pickVal + 12)) return null;
         // Preserve persistent `tabsure` across turns instead of spending it on weak filler (`< 30`)!
-        if (beforeEnd && hasTabsure && pickVal < 30) return false;
-        if (b.generate(pickIdx)) {
-          autoPlaysThisTurn++;
-          bv.pump();
-          return true;
-        }
-        return false;
+        if (beforeEnd && hasTabsure && pickVal < 30) return null;
+        return {
+          type: 'generate',
+          pickIdx,
+          cardId: b.recent[pickIdx]?.id || '',
+          reason: `GEN #${pickIdx + 1}`,
+        };
       }
 
       // Standard Copilot replay (`b.tab()`): replays `b.last` immediately
-      if (!b.last || typeof b.tab !== 'function') return false;
+      if (!b.last || typeof b.tab !== 'function') return null;
       // Play `tab_prompt` / `tab_accept` / `tab_agent` FIRST (they are `tabless` and buff the upcoming Tab without overwriting `b.last`!)
-      if (!beforeEnd && ctx.hasPlayableTabBuff) return false;
+      if (!beforeEnd && ctx.hasPlayableTabBuff) return null;
       const ld = CARDS[b.last.id];
       const lastVal = evalTabCardValue(b.last);
-      if (!ld || lastVal <= 0) return false;
+      if (!ld || lastVal <= 0) return null;
       // `b.tab()` picks a RANDOM secondary card when `ld.pick` is true -> skip if hand contains junk or negated cards!
-      if (ld.pick && b.hand.some(c => c.neg || isJunkCard(CARDS, c.id))) return false;
+      if (ld.pick && b.hand.some(c => c.neg || isJunkCard(CARDS, c.id))) return null;
       const lStats = helpers.getCardStats(b, b.last, ld);
       if (!H.cfg.godMode) {
         const tabSelfHp =
@@ -214,43 +261,212 @@ export function createAutoBattle(H, S, env = {}) {
           (ctx.hasRuleAtk && ld.type === 'attack' ? 2 : 0) +
           (ctx.hasRuleSkill && ld.type === 'skill' ? 2 : 0) +
           (ctx.hasRuleMany && (b.playedThisTurn || 0) >= 3 ? 3 : 0);
-        if (tabSelfHp > 0 && ctx.playerHp <= tabSelfHp + ctx.hpReserve) return false;
-        if (ctx.hasThornsFoe && ld.type === 'attack' && ctx.playerHp + ctx.curBlock <= 12) return false;
-        if (ctx.bsodNearCap && ctx.curBlock < 36) return false;
+        if (tabSelfHp > 0 && ctx.playerHp <= tabSelfHp + ctx.hpReserve) return null;
+        if (ctx.hasThornsFoe && ld.type === 'attack' && ctx.playerHp + ctx.curBlock <= 12) return null;
+        if (ctx.bsodNearCap && ctx.curBlock < 36) return null;
       }
       // Mid-turn: fire only when safe, `b.last` is genuinely high-value (>=36, including strong uncommons like `move_heavy`!),
       // and no significantly stronger tabbable card is still waiting in hand (don't waste `tabsure` on a weak old `b.last`!).
       if (!beforeEnd) {
-        if (!safeTab || lastVal < 36) return false;
-        if (hasTabsure && bestHandTabVal > lastVal + 12) return false;
+        if (!safeTab || lastVal < 36) return null;
+        if (hasTabsure && bestHandTabVal > lastVal + 12) return null;
       } else if (hasTabsure && lastVal < 30) {
         // End-of-turn: preserve persistent `tabsure` for next turn instead of burning it on weak filler (unless block saves life)!
         const lifeSavingBlock = !H.cfg.godMode && ctx.needBlock > 0 && (lStats.block || 0) > 0 && ctx.playerHp <= ctx.needBlock + 6;
-        if (!lifeSavingBlock) return false;
+        if (!lifeSavingBlock) return null;
       }
+      return {
+        type: 'tab',
+        cardId: b.last.id,
+        reason: safeTab ? 'SAFE REPLAY' : 'TAB REPLAY',
+      };
+    };
+
+    // If the player already opened the DeepSeek `#genpick` panel manually, always highlight the best card inside it!
+    if (ignoreAutoFlag && b.gen && b.recent?.length && doc?.querySelector('#genpick .row > button')) {
+      let pickIdx = 0;
+      let pickVal = -1;
+      for (let i = 0; i < b.recent.length; i++) {
+        const v = evalTabCardValue(b.recent[i]);
+        if (v > pickVal) { pickVal = v; pickIdx = i; }
+      }
+      return {
+        type: 'generate',
+        pickIdx,
+        cardId: b.recent[pickIdx]?.id || '',
+        reason: `GEN #${pickIdx + 1}`,
+      };
+    }
+
+    // While the player manually drags a card in Hint mode, dynamically aim TARGET at the best enemy for THAT dragged card
+    // (or hide TARGET cleanly if they picked up a self / AoE card!).
+    if (allowDrag && bv.drag && bv.drag.uid != null) {
+      const dragCard = b.hand.find(c => c.uid === bv.drag.uid);
+      const dragDef = dragCard ? CARDS[dragCard.id] : null;
+      if (dragCard && dragDef) {
+        if (dragDef.target === 'enemy') {
+          const dragEval =
+            best && best.card.uid === dragCard.uid
+              ? best
+              : evaluateCard(H, S, helpers, b, alive, ctx, dragCard);
+          const targetIdx =
+            dragEval && dragEval.targetIdx >= 0
+              ? dragEval.targetIdx
+              : helpers.pickBestTarget(
+                  b,
+                  dragCard,
+                  dragDef,
+                  helpers.getCardStats(b, dragCard, dragDef),
+                  alive,
+                  ctx.junkCount,
+                  b.cost(dragCard),
+                  ctx.handJunkCount
+                );
+          return {
+            type: 'play',
+            uid: dragCard.uid,
+            cardId: dragCard.id,
+            targetIdx,
+            pickUid: null,
+            score: dragEval?.score || 0,
+            reason: dragEval?.reason || 'TARGET',
+            dragging: true,
+          };
+        }
+        return {
+          type: 'play',
+          uid: dragCard.uid,
+          cardId: dragCard.id,
+          targetIdx: -1,
+          pickUid: null,
+          score: 0,
+          reason: '',
+          dragging: true,
+        };
+      }
+    }
+
+    const locksOutTab = ctx.craft === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
+    if (!best || locksOutTab || best.score < 800) {
+      const tabAct = decideTabAction(!best || locksOutTab);
+      if (tabAct) return tabAct;
+    }
+
+    if (best) {
+      if (best.pickUid != null) {
+        lastPickHint = { battle: b, turn: b.turn, pickUid: best.pickUid, cardId: best.card.id };
+      }
+      return {
+        type: 'play',
+        uid: best.card.uid,
+        cardId: best.card.id,
+        targetIdx: best.targetIdx,
+        pickUid: best.pickUid,
+        score: best.score,
+        reason: best.reason || 'PLAY',
+        dragging: false,
+      };
+    }
+
+    // No beneficial playable card left -> end turn (also handles Vim `quit3` 3-click end)
+    return { type: 'end', reason: endReason() };
+  };
+
+  const getBattleHint = () => {
+    const action = decideBattleAction({ ignoreAutoFlag: true, allowDrag: true });
+    if (!action) return null;
+    const bv = STATE?.bv;
+    const out = { ...action };
+    if (out.uid != null) {
+      out.cardRect = readElRect(bv?.cards?.get?.(out.uid));
+    }
+    if (out.pickUid != null) {
+      out.pickRect = readElRect(bv?.cards?.get?.(out.pickUid));
+    }
+    if (out.targetIdx != null && out.targetIdx >= 0) {
+      out.targetRect = readUnitTargetRect(bv, out.targetIdx);
+    }
+    if (out.type === 'end') {
+      out.endRect = readElRect(bv?.endBtn);
+    }
+    return out;
+  };
+
+  const stepAutoBattle = () => {
+    const action = decideBattleAction({ ignoreAutoFlag: false, allowDrag: false });
+    if (!action) return false;
+    const bv = STATE?.bv;
+    const b = bv?.b;
+    if (!bv || !b) return false;
+
+    if (b !== autoLastBattle || b.turn !== autoLastTurn) {
+      autoLastBattle = b;
+      autoLastTurn = b.turn;
+      autoPlaysThisTurn = 0;
+    }
+
+    if (action.type === 'popup') {
+      if (doc) {
+        const pop = doc.querySelector('.popup, .w10');
+        const closeBtn = pop?.querySelector('button');
+        if (closeBtn) {
+          closeBtn.click();
+          return true;
+        }
+        if (pop) pop.remove();
+      }
+      if (typeof b.closePopup === 'function') b.closePopup();
+      else b.popupCount = Math.max(0, b.popupCount - 1);
+      return true;
+    }
+
+    if (action.type === 'stuff') {
+      bv.doStuff(action.uid, action.slot);
+      return true;
+    }
+
+    if (action.type === 'untrash') {
+      b.untrash(action.uid);
+      bv.pump();
+      return true;
+    }
+
+    if (action.type === 'generate') {
+      if (b.generate(action.pickIdx)) {
+        autoPlaysThisTurn++;
+        bv.pump();
+        return true;
+      }
+      return false;
+    }
+
+    if (action.type === 'tab') {
       if (b.tab()) {
         autoPlaysThisTurn++;
         bv.pump();
         return true;
       }
       return false;
-    };
+    }
 
-    const locksOutTab = ctx.craft === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
-    if ((!best || locksOutTab || best.score < 800) && tryAutoTab(!best || locksOutTab)) return true;
-
-    if (best) {
-      if (b.play(best.card.uid, best.targetIdx, best.pickUid)) {
+    if (action.type === 'play') {
+      if (b.play(action.uid, action.targetIdx, action.pickUid)) {
         autoPlaysThisTurn++;
         if (bv.run?.stats) bv.run.stats.cards++;
         bv.pump();
         return true;
       }
+      // Fallback: if play failed unexpectedly, still try ending turn if no other card works
+      bv.end?.();
+      return true;
     }
 
-    // No beneficial playable card left -> end turn (also handles Vim `quit3` 3-click end)
-    bv.end?.();
-    return true;
+    if (action.type === 'end') {
+      bv.end?.();
+      return true;
+    }
+
+    return false;
   };
 
   if (!H._noAutoLoop && typeof setTimeout === 'function') {
@@ -264,5 +480,5 @@ export function createAutoBattle(H, S, env = {}) {
     setTimeout(tickAuto, 350);
   }
 
-  return { stepAutoBattle };
+  return { stepAutoBattle, getBattleHint };
 }

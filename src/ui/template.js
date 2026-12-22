@@ -2,6 +2,7 @@
 
 export function renderOverlayHtml(styleCss) {
   return `<style>${styleCss}</style>
+  <div class="adv-layer" id="adv-layer"></div>
   <div class="wm" id="wm"></div>
   <button class="mob-btn" id="mob-btn">Menu</button>
   <div class="win" id="win">
@@ -15,6 +16,7 @@ export function renderOverlayHtml(styleCss) {
         <button class="tab active" data-t="combat">Combat</button>
         <button class="tab" data-t="deck">Deck</button>
         <button class="tab" data-t="world">World</button>
+        <button class="tab" data-t="agi">AGI</button>
         <button class="tab" data-t="misc">Misc</button>
       </div>
 
@@ -34,7 +36,6 @@ export function renderOverlayHtml(styleCss) {
         </div>
 
         <div class="sep">Battle Actions</div>
-        <label class="chk"><input type="checkbox" data-c="autoBattle"><span>Auto Battle</span></label>
         <div class="grid2">
           <button class="btn" id="b-win">Instant Win</button>
           <button class="btn" id="b-block">+999 Block</button>
@@ -114,6 +115,20 @@ export function renderOverlayHtml(styleCss) {
           <button class="btn" data-boss="ultraman">Ultra</button>
           <button class="btn" data-boss="painter">Painter</button>
           <button class="btn" data-boss="madindie">MadIndie</button>
+        </div>
+      </div>
+
+      <div class="pane" data-p="agi">
+        <div class="sep">Battle</div>
+        <label class="chk"><input type="checkbox" data-c="agiBattle"><span>Play Advisor (Hints)</span></label>
+        <label class="chk"><input type="checkbox" data-c="autoBattle"><span>Auto Battle</span></label>
+
+        <div class="sep">Deck Advisor</div>
+        <label class="chk"><input type="checkbox" data-c="agi"><span>Enable Advisor</span></label>
+        <div class="sub" id="agi-sub">
+          <label class="chk"><input type="checkbox" data-c="agiPick"><span>Card &amp; Relic Picks</span></label>
+          <label class="chk"><input type="checkbox" data-c="agiUpgrade"><span>Upgrade Cards</span></label>
+          <label class="chk"><input type="checkbox" data-c="agiRemove"><span>Remove &amp; Copy Cards</span></label>
         </div>
       </div>
 

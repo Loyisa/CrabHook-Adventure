@@ -1117,5 +1117,45 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (costNum === 0 && score > 0) score += 18;
   }
 
-  return score > 0 ? { card, targetIdx, pickUid, score } : null;
+  let reason = 'PLAY';
+  if (killsAll) reason = 'KILL ALL';
+  else if (clearsCurrentWave) reason = 'CLEAR WAVE';
+  else if (def.id === 'd_todo') reason = 'FINISHER';
+  else if (def.id === 'd_catch') reason = 'DODGE HIT';
+  else if (def.id === 's_plug' && ultraFoe?.key === 'raise') reason = 'UNPLUG';
+  else if (def.id === 'inj_system' && targetObj?.id === 'agent') reason = 'REWRITE AI';
+  else if (interruptsLunge || breaksLungeCombo) reason = 'INTERRUPT';
+  else if (cracksIndieShell || cracksWrapperShell) reason = 'CRACK SHELL';
+  else if (def.id === 'conflict') reason = 'CLEAR CURSE';
+  else if (def.id === 'dk_frisk' && killsAny && playerHp < playerMaxHp) reason = 'KILL +HEAL';
+  else if (def.id === 'ds_upper' && killsAny) reason = 'KILL +1E';
+  else if (killsThreat || killsAny || benchFinishesTarget) reason = 'KILL';
+  else if (resetsLoopAgent) reason = 'RESET LOOP';
+  else if (preventsCloneSplit) reason = 'NO SPLIT';
+  else if (unlocksDeadlockCard) reason = 'UNLOCK';
+  else if (stripsBlock(def.id) && (targetObj?.block || 0) >= 10) reason = 'STRIP BLOCK';
+  else if (def.id === 'ds_price') reason = '0-COST HAND';
+  else if (def.id === 'ds_r1') reason = '2X FOCUS';
+  else if (def.id === 'macro') reason = '2X NEXT ATK';
+  else if (def.id === 's_audit') reason = '2X SHORT';
+  else if (def.id === 'dk_generator') reason = 'RECHARGE';
+  else if (def.id === 'dk_bandage' && darkBiteCount > 0) reason = 'CLEAN BITE';
+  else if (hasUnrisenNonVulnZombie && ((stats.vuln || 0) > 0 || def.id === 'x_mock')) reason = 'ANTI-REVIVE';
+  else if (def.id === 'inj_roleplay' || (stats.confuse || 0) > 0) reason = 'CONFUSE';
+  else if (def.id === 'tab_copilot' || def.id === 'tab_agent' || def.id === 'tab_accept' || def.id === 'tab_prompt') reason = 'BUFF TAB';
+  else if (def.id === 'clone' || def.id === 'fork_fork' || def.id === 'fork_upstream' || def.id === 'x_paste') reason = 'COPY CARD';
+  else if (def.id === 'ds_open' || def.id === 'ds_distill') reason = 'GEN CARDS';
+  else if (def.id === 'transmute') reason = 'TRANSMUTE';
+  else if (def.id === 'dk_paper' || def.id === 'hand_offline' || def.id === 'hand_masterpiece') reason = '+CRAFT';
+  else if ((stats.vuln || 0) > 0 || def.id === 'x_mock') reason = 'APPLY VULN';
+  else if (def.type === 'power') reason = 'POWER';
+  else if (needBlock > 0 && cardBlockNow > 0) reason = 'BLOCK';
+  else if ((stats.en || stats.e || 0) > costNum) reason = 'ENERGY';
+  else if ((stats.draw || 0) > 0 && costNum === 0) reason = 'DRAW';
+  else if (def.rarity === 'short') reason = 'SHORT';
+  else if (totalDmg > 0) reason = 'DAMAGE';
+  else if (stats.heal > 0) reason = 'HEAL';
+  else if (def.type === 'skill') reason = 'SETUP';
+
+  return score > 0 ? { card, targetIdx, pickUid, score, reason } : null;
 }

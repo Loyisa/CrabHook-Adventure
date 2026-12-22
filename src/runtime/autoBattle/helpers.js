@@ -51,6 +51,25 @@ export function createAutoHelpers(H, S) {
       const perHit = typeof b.incoming === 'function' ? b.incoming(foe, rawDmg) : rawDmg;
       return adjHit(Math.max(0, perHit)) * effTimes;
     }
+    // Co-op server-authoritative hidden intents (`nolog` Endless rule, `javascript`, or Dark Mode `light <= 0`):
+    // server deletes `intent.dmg`, so estimate conservative incoming damage to keep defensive blocking alive!
+    const darkUnseen = Boolean(b.run?.dark && !b.run.dark.slay && (b.run.dark.light ?? 100) <= 0);
+    if (
+      b.far &&
+      iv?.kind === 'unknown' &&
+      !foe.def?.ultra &&
+      (b.rule?.hide || foe.def?.hidden || darkUnseen)
+    ) {
+      if (confuse >= 1) return 0;
+      const depth = Number(b.run?.loop?.depth || 1);
+      const depthMul = depth > 1 ? 1 + Math.min(8, depth - 1) * 0.12 : 1;
+      let est = (foe.def?.boss ? 18 : foe.def?.elite ? 14 : foe.def?.minion ? 6 : 10) * depthMul;
+      est += foe.st?.pride || 0;
+      if (b.rule?.dmg) est *= b.rule.dmg;
+      if (foe.st?.weak) est *= 0.75;
+      if (b.player?.st?.vuln) est *= 1.5;
+      return adjHit(Math.max(0, Math.floor(est)));
+    }
     return 0;
   };
 

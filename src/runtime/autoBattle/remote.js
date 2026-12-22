@@ -1,6 +1,17 @@
 // Adapter translating server-authoritative Co-op `RemoteBattle` (`b.far === true`)
 // into the read-only BattleEngine interface consumed by Auto Battle and Play Advisor.
 
+const HARD_BUG_BOOST = {
+  blood: 1.35,
+  vuln: 1.35,
+  limit: 1.35,
+  json: 1.3,
+  customs: 1.2,
+  n2: 1.2,
+  halt: 1.5,
+  rm: 1.25,
+};
+
 export function chooseBestCoopMate(bv, b, cardId, incomingDmg = 0) {
   const seats = b?.seats;
   if (!Array.isArray(seats) || seats.length <= 2) return -1;
@@ -101,8 +112,10 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       intent: iv,
       move,
       def: baseEnemy.def || {},
-      // Server tracks zombie `rose` internally; approximate from HP or missing def cleanly
+      // Server tracks zombie `rose` & `php`/`old`-affix `revived`/`again` internally; synced via `hooks.js` `revive` event
       rose: baseEnemy.rose ?? false,
+      revived: baseEnemy.revived ?? false,
+      again: baseEnemy.again ?? false,
     };
   }
   const enemyList = enemies.filter(Boolean);
@@ -134,10 +147,18 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     const def = CARDS?.[card?.id];
     if (!def) return {};
     const base = card.up && def.up ? { ...(def.n || {}), ...def.up } : { ...(def.n || {}) };
-    if (def.id === 't_slam' || def.id === 't_switch') {
-      return { ...base, dmg: player.block };
+    const bugs = Array.isArray(card.bugs) ? card.bugs : [];
+    const boostMul = bugs.reduce((m, bk) => m * (HARD_BUG_BOOST[bk] || 1), 1);
+    if (boostMul !== 1) {
+      if (base.dmg) base.dmg = Math.round(base.dmg * boostMul);
+      if (base.block) base.block = Math.round(base.block * boostMul);
     }
-    if (def.id === 't_retry') {
+    if (base.wear != null && card.wear != null) base.wear = card.wear;
+
+    let out = base;
+    if (def.id === 't_slam' || def.id === 't_switch') {
+      out = { ...base, dmg: player.block };
+    } else if (def.id === 't_retry') {
       // Server renders live `t_retry` damage (scales with hits taken) inside `<b>N</b>` of `card.text`
       const m = String(card.text || '').match(/<b>(\d+)<\/b>/);
       if (m) {
@@ -150,44 +171,39 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
           (run.cls === 'ferris' ? 2 : 0);
         const unscaled = player.st.focus ? Math.round(rendered / 2) : rendered;
         const raw = player.st.weak ? Math.round(unscaled / 0.75) : unscaled;
-        return { ...base, dmg: Math.max(base.dmg || 7, raw - flatAdd) };
+        out = { ...base, dmg: Math.max(base.dmg || 7, raw - flatAdd) };
       }
-      return base;
-    }
-    if (def.id === 'd_select') {
-      return { ...base, times: Math.max(1, hand.length - 1) };
-    }
-    if (def.id === 'hand_refactor') {
-      return { ...base, dmg: (base.dmg || 6) + (base.per || 3) * (player.st.craft || 0) };
-    }
-    if (def.id === 'hand_kata') {
-      return { ...base, times: (base.times || 2) + ((player.st.craft || 0) >= 3 ? 1 : 0) };
-    }
-    if (def.id === 'fork_pr' || def.id === 'fork_mirror') {
+    } else if (def.id === 'd_select') {
+      out = { ...base, times: Math.max(1, hand.length - 1) };
+    } else if (def.id === 'hand_refactor') {
+      out = { ...base, dmg: (base.dmg || 6) + (base.per || 3) * (player.st.craft || 0) };
+    } else if (def.id === 'hand_kata') {
+      out = { ...base, times: (base.times || 2) + ((player.st.craft || 0) >= 3 ? 1 : 0) };
+    } else if (def.id === 'fork_pr' || def.id === 'fork_mirror') {
       const temps = hand.filter(c => c.temp).length;
-      return def.id === 'fork_pr'
+      out = def.id === 'fork_pr'
         ? { ...base, dmg: (base.dmg || 7) + (base.per || 4) * temps }
         : { ...base, block: (base.block || 8) + (base.per || 3) * temps };
-    }
-    if (def.id === 'fork_army') {
-      return { ...base, times: playsThisTurn + 1 };
-    }
-    if (def.id === 'x_fool') {
+    } else if (def.id === 'fork_army') {
+      out = { ...base, times: playsThisTurn + 1 };
+    } else if (def.id === 'x_fool') {
       const m = String(card.text || '').match(/<b>(\d+)<\/b>/);
-      if (m) return { ...base, block: Math.max(base.block || 5, Number(m[1])) };
-      return base;
-    }
-    if (def.id === 'x_ship') {
+      if (m) out = { ...base, block: Math.max(base.block || 5, Number(m[1])) };
+    } else if (def.id === 'x_ship') {
       const hj = hand.filter(c => CARDS?.[c.id]?.type === 'junk' && c.id !== 'nullptr').length;
-      return { ...base, times: hj };
+      out = { ...base, times: hj };
+    } else if (def.id === 'drop') {
+      out = { ...base, dmg: (base.dmg || 6) + (base.per || 4) * (snap.exhaust || 0) };
+    } else if (def.id === 'raii') {
+      out = { ...base, block: (base.block || 5) + (base.per || 3) * (snap.exhaust || 0) };
     }
-    if (def.id === 'drop') {
-      return { ...base, dmg: (base.dmg || 6) + (base.per || 4) * (snap.exhaust || 0) };
+
+    if (bugs.includes('customs')) {
+      const others = Math.max(0, hand.length - 1);
+      if (out.dmg) out = { ...out, dmg: Math.max(1, out.dmg - others) };
+      if (out.block) out = { ...out, block: Math.max(1, out.block - others) };
     }
-    if (def.id === 'raii') {
-      return { ...base, block: (base.block || 5) + (base.per || 3) * (snap.exhaust || 0) };
-    }
-    return base;
+    return out;
   };
 
   const snapTurn = snap.turn || rawB.turn || 0;
@@ -254,7 +270,14 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     canPlay: canPlayCard,
     cost: c => (c?.cost !== undefined ? c.cost : 0),
     has,
-    anyAttack: () => aliveList.some(e => e.intent?.dmg != null),
+    anyAttack: () => {
+      const darkUnseen = Boolean(run.dark && !run.dark.slay && (run.dark.light ?? 100) <= 0);
+      return aliveList.some(
+        e =>
+          e.intent?.dmg != null ||
+          (e.intent?.kind === 'unknown' && !e.def?.ultra && (rawB.rule?.hide || e.def?.hidden || darkUnseen))
+      );
+    },
     intentView: e => e?.intent || null,
     outgoing,
     nums,

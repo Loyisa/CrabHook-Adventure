@@ -2094,7 +2094,29 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'ds_punch', 'plays ds_punch first at 10-card hand to free space before drawing 3 with ds_think');
 
+  // 13f) Active `forget` (上下文遗忘) shield protection:
+  //      1) With `st.forget = 1`, 5 cards in hand, 0E, and 15 block, refuses to play 0-cost `zero_cost` (would draw to 6 cards & wipe 15 block to 0!).
+  //      2) With `st.forget = 1`, 6 cards in hand, 1E, and 15 block vs 14 incoming dmg, sheds a card to drop hand <= 5 (`SAVE BLOCK`) instead of drawing!
   ab.run = { dark: null };
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 14, times: 1 }, def: {} };
+  ab.player.hp = 40; ab.player.block = 15; ab.player.st = { forget: 1 }; ab.energy = 0;
+  ab.hand = [
+    { uid: 340, id: 'zero_cost' },
+    { uid: 341, id: 'println' }, { uid: 342, id: 'println' }, { uid: 343, id: 'println' }, { uid: 344, id: 'println' },
+  ];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 43, 'refuses to draw past 5 cards with 0-cost zero_cost when forget would wipe 15 block');
+
+  ab.energy = 1;
+  ab.hand = [
+    { uid: 345, id: 'zero_cost' },
+    { uid: 346, id: 'println' },
+    { uid: 347, id: 'nullptr' }, { uid: 348, id: 'nullptr' }, { uid: 349, id: 'nullptr' }, { uid: 350, id: 'nullptr' },
+  ];
+  const fHint = autoApi.getBattleHint();
+  assert.equal(fHint.cardId, 'println', 'plays println instead of zero_cost draw to drop hand from 6 -> 5 and save 15 block under forget');
+  assert.equal(fHint.reason, 'SAVE BLOCK', 'labels forget hand-thinning play as SAVE BLOCK');
+  ab.player.st = {};
 
   // 5y. Ends turn cleanly when out of energy
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
@@ -2102,7 +2124,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.player.hp = 40;
   ab.hand = [{ uid: 249, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 43, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 44, 'ends turn when no playable cards remain');
 
   // 5z. Play Advisor (`getBattleHint`): works with `autoBattle: false` and ZERO side effects!
   autoH.cfg.autoBattle = false;
@@ -2201,7 +2223,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.cardId, 'macro', 'hints macro before move_heavy');
   assert.equal(hint.reason, '2X NEXT ATK', 'labels macro as 2X NEXT ATK');
 
-  console.log('  [PASS] all 193 smart Auto Battle + Play Advisor assertions passed!');
+  console.log('  [PASS] all 196 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -2527,7 +2549,54 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   ]);
   assert.equal(routeRes.best.id, 'leak:relic', 'recommends leak+relic route when bucket relic negates leakmem for 2 free chests');
 
-  console.log('  [PASS] all 58 AGI (Pick / Upgrade / Remove / Copy / Forge / Route) assertions passed!');
+  // 6q. Hard Mode Bug `boost` credit (`blood` 1.35x on `x_burst` adds Boost x1.35; `godMode` beats clean; `x_token` 0 dmg/blk gets NO fake boost)
+  advState.run = { hp: 60, maxHp: 75, gold: 80, ch: 1, hard: { left: 40, no: 1, heat: 0 }, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  const burstClean = advApi.evaluatePicks('card', [{ id: 'x_burst', bugs: [] }]).results[0];
+  const burstBlood = advApi.evaluatePicks('card', [{ id: 'x_burst', bugs: ['blood'] }]).results[0];
+  assert.ok(burstBlood.reasons.includes('Boost x1.35'), 'credits 1.35x dmg boost on blood-bugged x_burst');
+  advH.cfg.godMode = true;
+  const burstBloodGod = advApi.evaluatePicks('card', [{ id: 'x_burst', bugs: ['blood'] }]).results[0];
+  assert.ok(burstBloodGod.score > burstClean.score, 'on godMode, blood-bugged x_burst scores higher than clean x_burst due to free 1.35x boost');
+  advH.cfg.godMode = false;
+  const tokHalt = advApi.evaluatePicks('card', [{ id: 'x_token', bugs: ['halt'] }]).results[0];
+  assert.ok(!tokHalt.reasons.some(r => r.startsWith('Boost ')), 'does not give fake dmg/blk boost credit to 0-dmg utility card x_token');
+
+  // 6r. Gameplay Choices Modal Advisor (Opening Boon, Campfire, Hard Mode ATM, Mystery Events)
+  advState.run = { hp: 65, maxHp: 75, gold: 40, ch: 1, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }, { id: 'x_burst' }] };
+  let chRes = advApi.evaluatePicks('choice', [{ id: 'boon_book' }, { id: 'boon_pack' }, { id: 'boon_bless' }]);
+  assert.equal(chRes.best.id, 'boon_pack', 'Opening Boon prefers Epic+ Card Pack over starter upgrade');
+
+  advState.run.hp = 24;
+  chRes = advApi.evaluatePicks('choice', [{ id: 'camp_heal' }, { id: 'camp_up' }, { id: 'camp_max' }]);
+  assert.equal(chRes.best.id, 'camp_heal', 'Campfire recommends Heal at low HP (24/75)');
+  advState.run.hp = 72;
+  chRes = advApi.evaluatePicks('choice', [{ id: 'camp_heal' }, { id: 'camp_up' }, { id: 'camp_max' }]);
+  assert.equal(chRes.best.id, 'camp_up', 'Campfire recommends Upgrade Core at full HP');
+  advState.run.deck = [{ id: 'debt' }, { id: 'debt' }, { id: 'println' }];
+  chRes = advApi.evaluatePicks('choice', [{ id: 'camp_heal' }, { id: 'camp_up' }, { id: 'camp_purge' }]);
+  assert.equal(chRes.best.id, 'camp_purge', 'Ch2 Campfire prioritizes Purge Debt when deck has hidden debt bugs');
+
+  // Hard Mode ATM: recommends early 20% discount when close to due (`left: 12`), but recommends Leave when far (`left: 44`)!
+  advState.run = { hp: 60, maxHp: 75, gold: 80, ch: 1, hard: { left: 12, no: 1, free: false }, relics: [], beaten: [], deck: [{ id: 'println' }] };
+  chRes = advApi.evaluatePicks('choice', [{ id: 'atm_early', price: 28 }, { id: 'atm_leave' }]);
+  assert.equal(chRes.best.id, 'atm_early', 'ATM recommends 20% off early renewal when bill is near (left=12)');
+  advState.run.hard.left = 44;
+  chRes = advApi.evaluatePicks('choice', [{ id: 'atm_early', price: 28 }, { id: 'atm_leave' }]);
+  assert.equal(chRes.best.id, 'atm_leave', 'ATM recommends leaving instead of wasting remaining steps (left=44)');
+  advState.run.hard.free = true;
+  chRes = advApi.evaluatePicks('choice', [{ id: 'atm_pay', price: 35 }, { id: 'atm_leave' }]);
+  assert.equal(chRes.best.id, 'atm_pay', 'ATM prioritizes restoring Pro plan when defaulted to Free Plan');
+
+  // Mystery Events: `sudo` Relic beats nop; `crash` heals at low HP; `fund` protects Hard Mode Pro bill!
+  advState.run = { hp: 20, maxHp: 75, gold: 65, ch: 1, hard: { left: 10, no: 1, free: false }, relics: [], beaten: [], deck: [{ id: 'println' }] };
+  chRes = advApi.evaluatePicks('choice', [{ id: 'ev_sudo_yes' }, { id: 'ev_nop' }]);
+  assert.equal(chRes.best.id, 'ev_sudo_yes', 'sudo event recommends -7 MaxHP for a Relic');
+  chRes = advApi.evaluatePicks('choice', [{ id: 'ev_crash_yes' }, { id: 'ev_crash_heal' }]);
+  assert.equal(chRes.best.id, 'ev_crash_heal', 'crash event recommends +8 Heal over losing half HP at 20/75 HP');
+  chRes = advApi.evaluatePicks('choice', [{ id: 'ev_fund_buy', price: 60 }, { id: 'ev_fund_gold' }]);
+  assert.equal(chRes.best.id, 'ev_fund_gold', 'fund event takes +25 Gold instead of spending 60G and missing upcoming Pro bill');
+
+  console.log('  [PASS] all 71 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
@@ -2555,6 +2624,8 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
     x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
     x_runs: { id: 'x_runs', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { v: 1 }, up: { cost: 0 } },
     x_fool: { id: 'x_fool', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'ai', kw: [], n: { block: 5, per: 2 }, up: { block: 7, per: 3 } },
+    x_burst: { id: 'x_burst', type: 'attack', target: 'enemy', cost: 2, rarity: 'epic', school: 'ai', kw: [], n: { dmg: 32 }, up: { dmg: 42 } },
+    x_jab: { id: 'x_jab', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'ai', kw: [], n: { dmg: 16 }, up: { dmg: 21 } },
     zero_cost: { id: 'zero_cost', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: [], n: { draw: 2 }, up: { draw: 3 } },
     gc: { id: 'gc', type: 'attack', target: 'all', cost: 1, rarity: 'uncommon', school: 'neutral', kw: [], n: { dmg: 8 }, up: { dmg: 11 } },
     iter: { id: 'iter', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: [], n: { dmg: 3, times: 3 }, up: { times: 4 } },
@@ -3210,6 +3281,73 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   assert.equal(ch.mateSeat, 2, 'aims 3p pal at dying unblocked Seat 2 before borrowck passes half-block via p_shared');
   remoteBv.end = prevEndFn;
 
+  // 7m. Co-op Hard Mode bug `boost` & `customs`, Hidden Intents (`nolog` `rule.hide`), and `old`/`php` revive sync!
+  // 1) `x_burst` (32 dmg) with `blood` (1.35x -> 43 dmg) spots lethal on 42-HP foe!
+  remoteB.turn = 5;
+  remoteB.rule = {};
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 42 }];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 5,
+    energy: 2,
+    player: { hp: 50, maxHp: 62, block: 20, st: {} },
+    seats: [{ hp: 50, maxHp: 62, block: 20, st: {}, down: false, ended: false, out: false }],
+    enemies: [{ i: 0, id: 'e0', hp: 42, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 50, id: 'x_burst', cost: 2, playable: true, bugs: ['blood'] }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'KILL ALL', 'remote.js applies blood 1.35x boost (32->43 dmg) to spot 42-HP lethal');
+
+  // 2) `x_jab` (16 dmg) with `customs` (1.2x -> 19, minus 5 other cards in hand = 14 dmg) does NOT falsely claim lethal on 16-HP foe!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    enemies: [{ i: 0, id: 'e0', hp: 16, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [
+      { uid: 51, id: 'x_jab', cost: 1, playable: true, bugs: ['customs'] },
+      { uid: 52, id: 'println', cost: 1, playable: false },
+      { uid: 53, id: 'println', cost: 1, playable: false },
+      { uid: 54, id: 'println', cost: 1, playable: false },
+      { uid: 55, id: 'println', cost: 1, playable: false },
+      { uid: 56, id: 'println', cost: 1, playable: false },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'KILL ALL', 'remote.js applies customs hand penalty (19-5=14 < 16 HP) instead of false lethal');
+
+  // 3) Co-op Hidden Intents (`nolog` rule `hide: true`, server omits `intent.dmg`): estimates conservative threat -> plays `t_cover` block at low HP!
+  remoteB.rule = { hide: true };
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 12, maxHp: 62, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'unknown', name: 'undefined' } }],
+    hand: [
+      { uid: 57, id: 'println', cost: 1, playable: true },
+      { uid: 58, id: 't_cover', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 't_cover', 'blocks defensively under Co-op nolog hidden intents instead of assuming 0 incoming dmg');
+  remoteB.rule = {};
+
+  // 4) Co-op `php` / Endless `old` affix (`def.revive`): `BattleView.prototype.show` `revive` sets `revived=true, again=true` -> spots 2nd-life lethal!
+  remoteB.enemies = [{ i: 0, id: 'php', def: { revive: () => 20 }, alive: true, hp: 5, revived: false, again: false }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 50, maxHp: 62, block: 20, st: {} },
+    enemies: [{ i: 0, id: 'php', hp: 5, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 59, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'KILL ALL', 'unrevived php/old-affix enemy is NOT labeled KILL ALL on 1st life');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'revive', i: 0 });
+  assert.equal(remoteB.enemies[0].revived, true, 'revive event marks co-op enemy revived=true');
+  assert.equal(remoteB.enemies[0].again, true, 'revive event marks co-op enemy again=true');
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'KILL ALL', 'after revive event, co-op php/old-affix enemy spots true 2nd-life KILL ALL');
+
   // 8) Class-aware Co-op Deck Advisor (`ferris` multi-hit +2/hit, `tank` removes `println` & loves `bodhi`, `badge` team vuln)
   const upCoop = coopApi.evaluatePicks('upgrade', [{ id: 'p_ward' }, { id: 'p_power' }, { id: 'p_review' }]);
   assert.ok(upCoop.results[0].tag.includes('Block'), 'recognizes p_ward +mb block upgrade');
@@ -3236,7 +3374,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 81 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 88 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

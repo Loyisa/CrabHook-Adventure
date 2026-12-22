@@ -83,6 +83,54 @@ const ROUTE_PERKS = [
   ['body', '最大生命增加'],
 ];
 
+// Gameplay `.modal .choices` option matchers (strict whitelist so overwrite/mode/NG+ prompts never trigger!)
+const CHOICE_MATCHERS = [
+  ['boon_book', /从入门到放弃|升级\s*2\s*张初始牌/],
+  ['boon_fund', /众筹款|获得\s*90\s*金币/],
+  ['boon_pack', /神秘的史诗卡包/],
+  ['boon_bless', /村民的祝福|最大生命增加\s*12\s*点/],
+  ['boon_random', /随机依赖包|不看源码就装上/],
+  ['camp_purge', /清理技术债|删掉所有隐性\s*Bug/],
+  ['camp_heal', /VACUUM|睡一觉|回复\s*50%\s*的最大生命|回复一半生命/],
+  ['camp_max', /ALTER TABLE|扩容.*最大生命增加/],
+  ['camp_skip', /ROLLBACK|先不用，等会儿再来/],
+  ['atm_pay', /恢复\s*Pro/],
+  ['atm_early', /提前续费|打八折，从头开始计时/],
+  ['ev_script_risk', /一半概率随机升级三张牌/],
+  ['ev_script_safe', /先看源码.*随机升级一张牌/],
+  ['ev_sudo_yes', /最大生命减少\s*7\s*点.*获得一件依赖包/],
+  ['ev_stable_rm', /删掉一张牌，获得\s*45\s*金币/],
+  ['ev_crash_yes', /失去一半当前生命.*史诗或传说牌/],
+  ['ev_crash_heal', /再撑一会儿.*回复\s*8\s*点生命/],
+  ['ev_any_copy', /as any|挑一张牌，复制一份/],
+  ['ev_any_up', /写清楚类型.*升级一张牌/],
+  ['ev_oneline_mut', /两张最普通的牌变成两张随机/],
+  ['ev_oneline_gold', /让它解释一下.*30\s*金币/],
+  ['ev_wait_max', /失去\s*9\s*点生命.*最大生命增加\s*9\s*点/],
+  ['ev_wait_heal', /回复\s*12\s*点生命/],
+  ['ev_compile_up', /失去\s*16\s*点生命.*两张牌升级/],
+  ['ev_compile_gold', /搬机箱.*40\s*金币/],
+  ['ev_fund_buy', /出\s*60\s*金币.*紫色以上/],
+  ['ev_fund_gold', /让他们出钱.*25\s*金币/],
+  ['ev_backup_risk', /四成概率多一张随机的史诗牌/],
+  ['ev_backup_safe', /自己存.*随机升级一张牌/],
+  ['ev_clone_gold', /失去\s*12\s*点生命.*80\s*金币/],
+  ['ev_clone_heal', /它很感动.*回复\s*10\s*点生命/],
+  ['ev_paper_max', /坐一会儿.*最大生命增加\s*5\s*点/],
+  ['ev_paper_gold', /赶时间.*35\s*金币/],
+  ['ev_nop', /什么都不发生/],
+  ['camp_up', /CREATE INDEX|升级一张牌.*挑一张牌升级/],
+];
+
+function matchChoiceId(text) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!s) return null;
+  for (const [id, re] of CHOICE_MATCHERS) {
+    if (re.test(s)) return id;
+  }
+  return null;
+}
+
 function matchByPrefix(text, list) {
   const s = String(text || '').trim();
   for (const [key, needle] of list) {
@@ -366,6 +414,39 @@ function scanActiveChoices(doc, nameToId) {
       };
     });
     return { kind: 'route', shop: false, entries };
+  }
+
+  // 8. Gameplay Choices modal (`.modal .choices > button`: Boon / Campfire / Mystery Events / Hard Mode ATM)
+  const choiceBtns = [...doc.querySelectorAll('.modal .choices > button')];
+  if (choiceBtns.length >= 2) {
+    const raw = choiceBtns.map(el => ({
+      el,
+      text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
+      disabled: !!el.disabled,
+    }));
+    const hasAtm = raw.some(x => {
+      const id = matchChoiceId(x.text);
+      return id === 'atm_pay' || id === 'atm_early';
+    });
+    const entries = [];
+    for (const item of raw) {
+      let id = matchChoiceId(item.text);
+      if (!id && hasAtm && /^离开/.test(item.text)) id = 'atm_leave';
+      if (!id) continue;
+      const priced = id === 'atm_pay' || id === 'atm_early' || id === 'ev_fund_buy';
+      if (item.disabled && !priced) continue;
+      const price = priced ? parsePriceText(item.text) : 0;
+      entries.push({
+        el: item.el,
+        kind: 'choice',
+        id,
+        price,
+        poor: item.disabled,
+      });
+    }
+    if (entries.length >= 2) {
+      return { kind: 'choice', shop: false, dockRight: true, entries };
+    }
   }
 
   return null;
@@ -757,14 +838,15 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       const isDel = detected.kind === 'remove';
       const isTop = r.rank === 1 && !evalRes.recommendSkip && r.affordable;
       const narrow = rect.width < 88;
+      const dockRight = Boolean(detected.forgePrompt || detected.dockRight);
       pill.className =
         'adv-pill' +
         (isTop ? (isDel ? ' del' : ' best') : '') +
         (!r.affordable ? ' poor' : '') +
-        (detected.forgePrompt ? ' dock-right' : '') +
+        (dockRight ? ' dock-right' : '') +
         (mob || narrow ? ' mobile' : '');
 
-      if (detected.forgePrompt) {
+      if (dockRight) {
         pill.style.left = Math.round(Math.min(window.innerWidth - 10, rect.right - 8)) + 'px';
         pill.style.top = Math.round(rect.top + rect.height / 2) + 'px';
         pill.style.maxWidth = Math.max(110, Math.round(rect.width * 0.48)) + 'px';

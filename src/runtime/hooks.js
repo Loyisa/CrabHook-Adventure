@@ -274,7 +274,10 @@ export function installHooks(H, S) {
     const origShow = BattleView.prototype.show;
     BattleView.prototype.show = function (ev, ...rest) {
       if (ev?.type === 'revive' && this.b?.enemies?.[ev.i]) {
-        this.b.enemies[ev.i].rose = true;
+        const foe = this.b.enemies[ev.i];
+        foe.rose = true;
+        foe.revived = true;
+        foe.again = true;
       }
       if (ev?.type === 'halt' && (ev.s == null || ev.s === this.me)) {
         this._chaHaltedTurn = ev.snap?.turn ?? this.b?.turn ?? 0;

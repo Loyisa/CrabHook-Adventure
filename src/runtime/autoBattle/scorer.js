@@ -122,6 +122,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasPlayableBlockForSlam,
     hasPlayableSuiteDebuff,
     playerFlawCount,
+    hasForgetActive,
+    forgetThreatensBlock,
     hasPlayableSelfDmg,
   } = ctx;
 
@@ -1241,6 +1243,32 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   }
 
   let reason = 'PLAY';
+  let savesForgetBlock = false;
+  if (forgetThreatensBlock && !killsAll && score > 0) {
+    const tCheckDraw = def.id === 't_check' ? (curBlock >= 10 ? (stats.draw || 0) : 0) : (stats.draw || 0);
+    const cardDraws =
+      (baseId === 'matching' && b.anyAttack?.() ? 0 : tCheckDraw) +
+      (stats.td || 0) +
+      (def.kw?.includes('borrow') ? (b.player?.st?.arcmutex || 0) : 0) +
+      (def.id === 'ds_open' ? (stats.n || 3) : 0) +
+      (def.id === 'ds_distill' ? (stats.n || 2) : 0);
+    const effDraws = Math.min(cardDraws, freeHandSlots);
+    const handAfterCard = Math.max(0, b.hand.length - 1) + effDraws;
+    if (effDraws > 0 && handAfterCard > 5 && remEnergyAfter < handAfterCard - 5) {
+      if (remEnergyAfter === 0 && totalDmg === 0 && cardBlockNow === 0) return null;
+      score = Math.max(1, score - 420);
+    } else if (b.hand.length > 5 && handAfterCard < b.hand.length) {
+      score += 180;
+      if (handAfterCard <= 5 && (curBlock > 0 || cardBlockNow > 0)) {
+        score += 120;
+        savesForgetBlock = true;
+      }
+    }
+  }
+  if (bugs.includes('forget') && !killsAll && !H.cfg.godMode && b.hand.length - 1 > 5 && remEnergyAfter === 0 && (curBlock > 0 || incomingDmg > 0)) {
+    score -= 180;
+  }
+
   if (killsAll) reason = 'KILL ALL';
   else if (clearsCurrentWave) reason = 'CLEAR WAVE';
   else if (def.id === 'd_todo') reason = 'FINISHER';
@@ -1288,6 +1316,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'dk_paper' || def.id === 'hand_offline' || def.id === 'hand_masterpiece') reason = '+CRAFT';
   else if ((stats.vuln || 0) > 0 || def.id === 'x_mock') reason = 'APPLY VULN';
   else if (def.type === 'power') reason = 'POWER';
+  else if (savesForgetBlock) reason = 'SAVE BLOCK';
   else if (needBlock > 0 && cardBlockNow > 0) reason = 'BLOCK';
   else if (b.player?.st?.bond > 0 && isCoopBattle && mateNeedsBlock && cardBlockNow > 0) reason = 'SHARE BLOCK';
   else if ((stats.en || stats.e || 0) > costNum) reason = 'ENERGY';

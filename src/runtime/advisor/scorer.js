@@ -225,6 +225,17 @@ const BUG_PENALTIES = {
   patch2: [-4, 'Minor Bug'],
 };
 
+const BUG_BOOST = {
+  blood: 1.35,
+  vuln: 1.35,
+  limit: 1.35,
+  json: 1.3,
+  customs: 1.2,
+  n2: 1.2,
+  halt: 1.5,
+  rm: 1.25,
+};
+
 export function scoreCardPick(cardInput, profile, S, opts = {}) {
   const { CARDS } = S;
   const id = typeof cardInput === 'string' ? cardInput : cardInput?.id;
@@ -419,8 +430,19 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     else if (forgeHeat >= 1.5) add(4, 'Safer Bugs');
   }
 
-  // Hard Mode AI card bug penalties
+  // Hard Mode AI card bug penalties + `Du[bug].boost` dmg/block multiplier credit
   if (bugs.length) {
+    const boostMul = bugs.reduce((m, bk) => m * (BUG_BOOST[bk] || 1), 1);
+    if (boostMul > 1 && ((stats.dmg || 0) > 0 || (stats.block || 0) > 0)) {
+      const extraDmg = stats.dmg
+        ? (Math.round(stats.dmg * boostMul) - stats.dmg) * (stats.times || 1) * (def.target === 'all' ? 1.4 : 1)
+        : 0;
+      const extraBlk = stats.block ? Math.round(stats.block * boostMul) - stats.block : 0;
+      const boostBonus = Math.min(18, Math.round((extraDmg + extraBlk) * 0.65));
+      if (boostBonus > 0) {
+        add(boostBonus, `Boost x${boostMul.toFixed(2).replace(/\.?0+$/, '')}`);
+      }
+    }
     for (const bug of bugs) {
       if (bug === 'blood' && profile.godMode) continue;
       if ((bug === 'sorry' || bug === 'api' || bug === 'deps' || bug === 'smoke') && profile.noJunk) continue;
@@ -1052,7 +1074,9 @@ export function evaluateChoices(H, S, kind, items, opts = {}) {
               ? scoreCardCopy(item, profile, S)
               : itemKind === 'route'
                 ? scoreRouteChoice(item, profile, S)
-                : scoreCardPick(item, profile, S, {
+                : itemKind === 'choice'
+                  ? scoreEventChoice(item, profile, S)
+                  : scoreCardPick(item, profile, S, {
                     price: itemPrice,
                     poor: itemPoor,
                     forge: !!opts.forge,
@@ -1063,7 +1087,7 @@ export function evaluateChoices(H, S, kind, items, opts = {}) {
 
   const rankGroup = group => {
     const sorted = group.slice().sort((a, b) => {
-      if (opts.shop && a.affordable !== b.affordable) return a.affordable ? -1 : 1;
+      if ((opts.shop || kind === 'choice') && a.affordable !== b.affordable) return a.affordable ? -1 : 1;
       return b.score - a.score;
     });
     sorted.forEach((entry, rankIdx) => {
@@ -1210,6 +1234,203 @@ export function scoreRouteChoice(routeInput, profile, S) {
     price: 0,
     reasons: top,
     tag: top.join(' / ') || 'Good Route',
+  };
+}
+
+export function scoreEventChoice(choiceInput, profile, S) {
+  const { CARDS } = S;
+  const id = typeof choiceInput === 'string' ? choiceInput : (choiceInput?.id || '');
+  const price = Number(choiceInput?.price) || 0;
+  const affordable = choiceInput?.poor ? false : (price <= 0 || profile.gold >= price);
+  const deck = profile.run?.deck || [];
+  const hard = profile.run?.hard || null;
+  const hp = profile.hp || 0;
+  const maxHp = profile.maxHp || 75;
+  const hpPct = profile.hpPct ?? (maxHp > 0 ? hp / maxHp : 1);
+  const god = Boolean(profile.godMode);
+
+  const upgradeableAll = deck.filter(
+    c => !c.up && CARDS?.[c.id]?.up && Object.keys(CARDS[c.id].up).length > 0
+  );
+  const upgradeableGood = upgradeableAll.filter(c => !BASIC_FILLERS.has(c.id));
+  const basicCount = deck.filter(c => c.id === 'println' || c.id === 'borrowck').length;
+  const debtCount = deck.filter(c => c.id === 'debt').length;
+  const copyableGems = deck.filter(c => {
+    const d = CARDS?.[c.id];
+    return d && !NON_STACK_POWERS.has(c.id) && !BASIC_FILLERS.has(c.id) && (d.rarity === 'epic' || d.rarity === 'legendary' || d.rarity === 'rare');
+  }).length;
+
+  const hardBillLeft = hard?.left != null ? Number(hard.left) : null;
+  const hardBillNo = Number(hard?.no || 1);
+  const hardNextBill = 35 + Math.max(0, hardBillNo - 1) * 4;
+  const billRiskAfterSpend = spend =>
+    Boolean(hard && !hard.free && hardBillLeft != null && hardBillLeft <= 18 && profile.gold - spend < hardNextBill);
+
+  let score = 50;
+  let tag = 'Balanced';
+  const set = (sc, label) => {
+    score = sc;
+    tag = label;
+  };
+
+  switch (id) {
+    // --- Opening Boon (`boon`) ---
+    case 'boon_pack':
+      set(84, 'Epic+ Pick');
+      break;
+    case 'boon_random':
+      set(79, 'Free Relic');
+      break;
+    case 'boon_fund':
+      set(hard ? 81 : 72, '+90 Gold');
+      break;
+    case 'boon_bless':
+      set(god ? 42 : (profile.playerClass === 'tank' ? 74 : 64), '+12 MaxHP');
+      break;
+    case 'boon_book':
+      set(46, 'Starters Only');
+      break;
+
+    // --- Campfire (`camp`: Ch1 / Endless / Ch2 / Co-op) ---
+    case 'camp_purge':
+      if (debtCount >= 2) set(94, `Purge ${debtCount} Debt`);
+      else if (debtCount === 1) set(86, 'Purge Debt+1');
+      else if (profile.junks >= 1 || profile.deckSize >= 14) set(76, 'Thin Deck');
+      else set(60, 'Remove Card');
+      break;
+    case 'camp_heal':
+      if (god) set(18, 'God Mode');
+      else if (hpPct < 0.45) set(92, 'Critical Heal');
+      else if (hpPct < 0.65) set(80, 'Heal 50%');
+      else if (hpPct < 0.8) set(56, 'Top Off HP');
+      else set(26, 'High HP');
+      break;
+    case 'camp_up':
+      if (upgradeableGood.length >= 2) set(82, 'Upgrade Core');
+      else if (upgradeableGood.length === 1) set(74, 'Upgrade Card');
+      else if (upgradeableAll.length >= 1) set(52, 'Starter Up');
+      else set(15, 'Nothing To Up');
+      break;
+    case 'camp_max':
+      set(god ? 36 : (hpPct >= 0.72 ? 73 : 62), '+MaxHP & Heal');
+      break;
+    case 'camp_skip':
+      set(20, 'Save Rest');
+      break;
+
+    // --- Hard Mode ATM (`atm`) ---
+    case 'atm_pay':
+      set(affordable ? 95 : 10, affordable ? 'Restore Pro' : 'Need Gold');
+      break;
+    case 'atm_early': {
+      const left = hardBillLeft ?? 25;
+      if (!affordable) set(10, 'Need Gold');
+      else if (left <= 18) set(86, 'Save 20%');
+      else if (left <= 30) set(58, 'Early 20% Off');
+      else set(28, 'Wastes Steps');
+      break;
+    }
+    case 'atm_leave': {
+      const left = hardBillLeft ?? 25;
+      if (hard?.free) set(40, 'Stay Free Plan');
+      else if (left > 30) set(72, 'Wait Closer');
+      else if (left <= 18 && profile.gold >= Math.round(hardNextBill * 0.8)) set(34, 'Misses 20% Off');
+      else set(54, 'Keep Gold');
+      break;
+    }
+
+    // --- 12 Mystery Events (`ae` / `sV`) ---
+    case 'ev_script_risk':
+      if (!god && hp <= 22) set(18, 'Lethal Risk');
+      else if ((god || hp >= 42) && upgradeableAll.length >= 3) set(80, '50% +3 Up');
+      else set(48, 'Risk -14 HP');
+      break;
+    case 'ev_script_safe':
+      set(upgradeableAll.length >= 1 ? 72 : 30, 'Safe +1 Up');
+      break;
+    case 'ev_sudo_yes':
+      set(god || maxHp >= 45 ? 86 : 42, '-7 MaxHP Relic');
+      break;
+    case 'ev_stable_rm':
+      set(profile.deckSize >= 8 ? 88 : 68, 'Thin +45G');
+      break;
+    case 'ev_crash_yes':
+      if (god) set(88, 'Free Epic+');
+      else if (hp >= 36 && hpPct >= 0.55) set(74, 'Epic+ Pick');
+      else set(32, 'Costs Half HP');
+      break;
+    case 'ev_crash_heal':
+      set(god ? 20 : (hpPct < 0.55 ? 78 : 54), 'Heal +8 HP');
+      break;
+    case 'ev_any_copy':
+      set(copyableGems >= 1 ? 82 : 58, copyableGems >= 1 ? 'Copy Core' : 'Copy Card');
+      break;
+    case 'ev_any_up':
+      set(upgradeableGood.length >= 1 ? 76 : 50, 'Upgrade Card');
+      break;
+    case 'ev_oneline_mut':
+      set(basicCount >= 2 ? 84 : (basicCount === 1 ? 70 : 20), 'Transform 2');
+      break;
+    case 'ev_oneline_gold':
+      set(56, '+30 Gold');
+      break;
+    case 'ev_wait_max':
+      if (!god && hp <= 18) set(16, 'HP Too Low');
+      else set(god || hpPct >= 0.7 ? 74 : 46, '+9 MaxHP');
+      break;
+    case 'ev_wait_heal':
+      set(god ? 20 : (hpPct < 0.7 ? 80 : 48), 'Heal +12 HP');
+      break;
+    case 'ev_compile_up':
+      if (!god && hp <= 24) set(16, 'HP Too Low');
+      else if ((god || hp >= 38) && upgradeableGood.length >= 2) set(82, 'Pick 2 Ups');
+      else set(46, 'Costs 16 HP');
+      break;
+    case 'ev_compile_gold':
+      set(64, '+40 Gold');
+      break;
+    case 'ev_fund_buy':
+      if (!affordable || profile.gold < 60) set(12, 'Need 60G');
+      else if (billRiskAfterSpend(60)) set(28, 'Save For Bill');
+      else set(78, 'Epic+ Pick');
+      break;
+    case 'ev_fund_gold':
+      set(billRiskAfterSpend(60) || profile.gold < 60 ? 74 : 58, '+25 Gold');
+      break;
+    case 'ev_backup_risk':
+      set(upgradeableAll.length === 0 && profile.gold >= 40 ? 64 : 46, '40% Epic Gamble');
+      break;
+    case 'ev_backup_safe':
+      set(upgradeableAll.length >= 1 ? 76 : 36, 'Safe +1 Up');
+      break;
+    case 'ev_clone_gold':
+      if (!god && hp <= 20) set(16, 'HP Too Low');
+      else set(god || hpPct >= 0.65 ? 80 : 48, '+80 Gold');
+      break;
+    case 'ev_clone_heal':
+      set(god ? 20 : (hpPct < 0.65 ? 78 : 50), 'Heal +10 HP');
+      break;
+    case 'ev_paper_max':
+      set(god ? 32 : (profile.playerClass === 'tank' || hpPct < 0.7 ? 70 : 58), '+5 MaxHP');
+      break;
+    case 'ev_paper_gold':
+      set(hard ? 74 : 66, '+35 Gold');
+      break;
+    case 'ev_nop':
+      set(34, 'Skip Event');
+      break;
+    default:
+      break;
+  }
+
+  return {
+    id,
+    kind: 'choice',
+    score: clamp(Math.round(score), 1, 99),
+    affordable,
+    price,
+    reasons: [tag],
+    tag,
   };
 }
 

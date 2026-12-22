@@ -381,6 +381,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const playerFlawCount =
     ['weak', 'vuln', 'forget', 'owe', 'slow'].filter(k => (b.player?.st?.[k] || 0) > 0).length +
     ((b.player?.st?.pride || 0) < 0 ? 1 : 0);
+  const hasForgetActive = !H.cfg.godMode && Boolean(b.player?.st?.forget);
+  const forgetThreatensBlock = hasForgetActive && (incomingDmg > 0 || curBlock > 0);
   const hasPlayableSelfDmg = b.hand.some(c => {
     const d = CARDS[c.id];
     if (!d || c.neg || d.id === 'x_blame' || !b.canPlay(c)) return false;
@@ -493,6 +495,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasPlayableBlockForSlam,
     hasPlayableSuiteDebuff,
     playerFlawCount,
+    hasForgetActive,
+    forgetThreatensBlock,
     hasPlayableSelfDmg,
   };
 }

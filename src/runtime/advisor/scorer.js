@@ -379,15 +379,19 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (id === 'dk_bandage' || id === 'dk_medkit') {
     if (profile.hasZombies && !profile.noJunk) add(16, 'Cleans Bite');
   }
+  if (id === 'ds_open') {
+    add(owned < 2 ? 12 : 5, owned < 2 ? '3 Free Cards' : 'Free Cards');
+  }
   if (id === 'ds_distill') {
     if (profile.ds2CostAttacks >= 2) add(18, 'Copies 2E Bomb');
     else if (profile.ds2CostAttacks === 1) add(8, 'Copies 2E');
   }
   if (id === 'ds_price') {
-    if (profile.highCost >= 3 || profile.draws >= 2) add(14, '0-Cost Burst');
+    if (profile.highCost >= 2 || profile.draws >= 1) add(14, '0-Cost Burst');
+    else add(8, '0-Cost Hand');
   }
-  if (id === 'ds_r1') {
-    if (profile.attacks >= 5) add(12, '2x Focus');
+  if (id === 'ds_r1' || id === 'macro') {
+    if (profile.attacks >= 4) add(12, id === 'ds_r1' ? '2x Focus' : '2x Burst');
   }
   if (id === 'dk_reboot' && profile.hasMadIndie) {
     add(-16, 'Slop Risk');
@@ -469,10 +473,15 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   // --- 3. Deck Balance & Curve Needs ---
   const blockRatio = profile.deckSize ? profile.blocks / profile.deckSize : 0;
   const atkRatio = profile.deckSize ? profile.attacks / profile.deckSize : 0;
-  const cardBlock = (stats.block || 0) + (stats.tb || 0);
+  const cardBlock = (stats.block || 0) + (stats.tb || 0) + (profile.isCoop ? (stats.mb || 0) : 0);
   const cardDraw = (stats.draw || 0) + (stats.td || 0);
-  const cardEn = (stats.en || 0) + (stats.e || 0) + (id === 'dk_ups' ? 2 : 0);
+  const cardEn = (stats.en || 0) + (stats.e || 0) + (profile.isCoop ? (stats.me || 0) : 0) + (id === 'dk_ups' ? 2 : 0);
   const cardHeal = (stats.heal || 0) + (stats.th || 0);
+  const cardGen =
+    id === 'ds_open' || id === 'ds_distill' || id === 'clone' || id === 'fork_fork' || id === 'fork_upstream' || id === 'x_paste'
+      ? (stats.n || stats.copies || 1)
+      : 0;
+  const isDefenseUtility = id === 't_double' || id === 't_anchor' || id === 't_freeze' || id === 'd_catch';
   const isAoe = !isUnprimedAttack && def.target === 'all' && (stats.dmg != null || baseId === 'gc');
   const effAtk = !isUnprimedAttack && def.type === 'attack';
 
@@ -484,11 +493,38 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     if (profile.energies < 2 || profile.highCost >= 3) add(14, 'Energy Engine');
     else add(7, 'Extra Energy');
   }
-  if (cardBlock >= 6 && blockRatio < 0.24 && !profile.isDarkSlay && !profile.godMode) {
-    add(12, 'Needs Block');
+  if ((cardBlock >= 6 || isDefenseUtility) && !profile.isDarkSlay && !profile.godMode) {
+    if (blockRatio < 0.25) add(14, 'Needs Block');
+    else if (profile.hpPct < 0.65 && blockRatio < 0.35) add(9, 'Needs Defense');
   }
   if (effAtk && atkRatio < 0.30 && (stats.dmg || 0) >= 8) {
     add(10, 'Needs Damage');
+  }
+  const isPureDamageAttack =
+    effAtk &&
+    cardDraw === 0 &&
+    cardEn === 0 &&
+    cardBlock === 0 &&
+    !(stats.vuln > 0) &&
+    !(stats.weak > 0) &&
+    !(stats.riir > 0) &&
+    id !== 'dk_crowbar' &&
+    id !== 'ds_charge' &&
+    id !== 'fork_alt' &&
+    id !== 'p_review';
+  if (isPureDamageAttack) {
+    if (isAoe && profile.aoes >= 3) {
+      add(-6, 'Enough AoE');
+    } else if (
+      !isAoe &&
+      profile.deckSize >= 10 &&
+      (profile.isDarkSlay ? (atkRatio >= 0.65 && profile.attacks >= 9) : (atkRatio >= 0.55 && profile.attacks >= 7))
+    ) {
+      add(-8, 'Enough Damage');
+    }
+  }
+  if (def.type === 'power' && !NON_STACK_POWERS.has(id) && profile.powers <= 1 && profile.deckSize >= 10 && score >= 58) {
+    add(6, 'Scaling Power');
   }
   if (cardHeal > 0) {
     if ((profile.isDarkSlay || profile.godMode) && cardBlock === 0 && cardDraw === 0 && !effAtk) {
@@ -504,33 +540,52 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
 
   // --- 4. Current Map & Boss Counters ---
+  // Collect generic damage/AoE map counters separately and apply diminishing returns + a cap
+  // so multi-enemy maps never stack +50..+80 free points onto plain damage cards over Legendary engines & defense!
+  const atkCounters = [];
+  const addAtkCounter = (delta, label) => {
+    if (delta > 0) atkCounters.push({ delta, label });
+  };
+  const aoeScale = profile.aoes === 0 ? 1 : profile.aoes === 1 ? 0.55 : 0.25;
+  const bigHitScale = profile.bigSingleHits === 0 ? 1 : profile.bigSingleHits <= 2 ? 0.65 : 0.35;
+
   if (profile.hasZombies) {
     if ((stats.vuln || 0) > 0 || id === 'x_mock') {
       add(profile.vulns < 3 ? 20 : 10, 'Anti-Revive');
     }
-    if (effAtk && (stats.dmg || 0) * (stats.times || 1) >= 11 && (stats.dmg || 0) >= 11) {
-      add(9, 'Breaks Lunge');
+    if (effAtk && (stats.dmg || 0) >= 11) {
+      addAtkCounter(Math.round(8 * bigHitScale), 'Breaks Lunge');
     }
   }
   if (profile.hasPainter) {
-    if (isAoe) add(16, 'Painter AoE');
-    if (effAtk && (stats.dmg || 0) >= 20 && (stats.times || 1) === 1) add(10, 'Beats Fan Armor');
-    if (id === 'dk_crowbar' || id === 'ds_charge') add(8, 'Strips Block');
+    if (isAoe) addAtkCounter(Math.round(14 * aoeScale), 'Painter AoE');
+    if (effAtk && (stats.dmg || 0) >= 20 && (stats.times || 1) === 1) {
+      addAtkCounter(Math.round(9 * bigHitScale), 'Beats Fan Armor');
+    }
+    if ((id === 'dk_crowbar' || id === 'ds_charge') && profile.strips < 2) add(8, 'Strips Block');
   }
   if (profile.hasMadIndie) {
-    if (id === 'dk_crowbar' || id === 'ds_charge') add(10, 'Strips Think');
-    if (effAtk && (stats.dmg || 0) >= 18) add(8, 'Boss Burst');
+    if ((id === 'dk_crowbar' || id === 'ds_charge') && profile.strips < 2) add(10, 'Strips Think');
+    if (effAtk && (stats.dmg || 0) >= 18) addAtkCounter(Math.round(7 * bigHitScale), 'Boss Burst');
   }
   if (profile.hasDodge) {
-    if ((!isUnprimedAttack && kw.includes('sure')) || isAoe || stats.riir != null) add(16, 'Hits e404');
+    if (stats.riir != null && def.type !== 'attack') {
+      add(14, 'Hits e404');
+    } else if ((!isUnprimedAttack && kw.includes('sure')) || isAoe) {
+      const sureScale = profile.sures === 0 ? 1 : profile.sures === 1 ? 0.6 : 0.3;
+      addAtkCounter(Math.round(14 * sureScale), 'Hits e404');
+    }
   }
   if (profile.hasShell) {
     if (id === 'fork_alt') add(22, 'Cracks Shell');
-    else if (effAtk && (stats.dmg || 0) >= 14) add(7, 'Breaks Shell');
+    else if (effAtk && (stats.dmg || 0) >= 14) addAtkCounter(Math.round(6 * bigHitScale), 'Breaks Shell');
   }
   if (profile.hasClone) {
-    if (effAtk && (stats.dmg || 0) >= 14 && (stats.times || 1) === 1) add(12, 'Anti-Clone');
-    else if (effAtk && (stats.times || 1) >= 2 && (stats.dmg || 0) <= 6) add(-8, 'Triggers Split');
+    if (effAtk && (stats.dmg || 0) >= 14 && (stats.times || 1) === 1) {
+      addAtkCounter(Math.round(11 * bigHitScale), 'Anti-Clone');
+    } else if (effAtk && (stats.times || 1) >= 2 && (stats.dmg || 0) <= 6) {
+      add(-8, 'Triggers Split');
+    }
   }
   if (profile.hasThorns && !profile.godMode) {
     if (effAtk && (stats.times || 1) >= 3 && (stats.dmg || 0) <= 6) add(-12, 'Eats Thorns');
@@ -538,11 +593,44 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
   if (profile.hasViberust && id === 'inj_err') add(20, 'Vibe Counter');
   if (profile.hasAgent && (id === 'inj_system' || (stats.confuse || 0) > 0)) add(14, 'Agent Counter');
-  if (profile.hasSwarmOrBossAdds && isAoe && profile.aoes < 2) add(14, 'AoE Clear');
+  if (profile.hasSwarmOrBossAdds && isAoe && profile.aoes < 2) {
+    addAtkCounter(Math.round(12 * aoeScale), 'AoE Clear');
+  }
   if (profile.hasMultiHitFoes && ((stats.weak || 0) > 0 || (stats.down || 0) > 0)) add(10, 'Cuts Multi-Hit');
-  if (profile.hasLoopAgent && effAtk && (stats.dmg || 0) * (stats.times || 1) >= 15) add(7, 'Resets Loop');
-  if (profile.hasGradient && def.type === 'skill' && cardBlock === 0 && cardDraw === 0 && cardEn === 0 && !(stats.vuln > 0)) {
-    add(-6, 'Feeds Gradient');
+  if (profile.hasLoopAgent && effAtk && (stats.dmg || 0) * (stats.times || 1) >= 15) {
+    addAtkCounter(Math.round(6 * bigHitScale), 'Resets Loop');
+  }
+
+  if (atkCounters.length) {
+    atkCounters.sort((a, b) => b.delta - a.delta);
+    const atkCounterCap = isAoe && profile.aoes === 0 ? 18 : (profile.bigSingleHits < 2 ? 14 : 10);
+    let remainingCap = atkCounterCap;
+    for (const c of atkCounters) {
+      if (remainingCap <= 0) break;
+      const applied = Math.min(c.delta, remainingCap);
+      if (applied > 0) {
+        add(applied, c.label);
+        remainingCap -= applied;
+      }
+    }
+  }
+
+  const isHighImpactSkill =
+    cardBlock > 0 ||
+    cardDraw > 0 ||
+    cardEn > 0 ||
+    cardHeal > 0 ||
+    cardGen > 0 ||
+    isDefenseUtility ||
+    (stats.vuln || 0) > 0 ||
+    (stats.weak || 0) > 0 ||
+    (stats.confuse || 0) > 0 ||
+    (stats.riir || 0) > 0 ||
+    (CARD_POWER_DELTA[id] || 0) >= 10 ||
+    def.rarity === 'legendary' ||
+    def.rarity === 'epic';
+  if (profile.hasGradient && def.type === 'skill' && !isHighImpactSkill) {
+    add(-5, 'Feeds Gradient');
   }
 
   // --- 5. Bloat & Duplicate Diminishing Returns ---

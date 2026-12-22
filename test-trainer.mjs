@@ -2252,9 +2252,12 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     dk_unplug: { id: 'dk_unplug', type: 'attack', target: 'all', cost: 1, rarity: 'rare', school: 'sense', kw: [], n: { dmg: 6 }, up: { dmg: 9 } },
     ds_charge: { id: 'ds_charge', type: 'attack', target: 'enemy', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 70 }, up: { dmg: 95 } },
     ds_slam: { id: 'ds_slam', type: 'attack', target: 'all', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 32 }, up: { dmg: 44 } },
+    ds_combo: { id: 'ds_combo', type: 'attack', target: 'enemy', cost: 2, rarity: 'uncommon', school: 'deepseek', ds: true, kw: [], n: { dmg: 8, times: 5 }, up: { times: 6 } },
+    ds_open: { id: 'ds_open', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'deepseek', ds: true, kw: ['exhaust'], n: { n: 3 }, up: { n: 4 } },
     ds_distill: { id: 'ds_distill', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'deepseek', ds: true, kw: ['exhaust'], n: { n: 2 }, up: { n: 3 } },
     ds_punch: { id: 'ds_punch', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'deepseek', ds: true, kw: [], n: { dmg: 26 }, up: { dmg: 34 } },
     ds_price: { id: 'ds_price', type: 'skill', target: 'self', cost: 0, rarity: 'epic', school: 'deepseek', ds: true, kw: ['exhaust'], n: {}, up: {} },
+    x_wall: { id: 'x_wall', type: 'skill', target: 'self', cost: 2, rarity: 'rare', school: 'ai', kw: [], n: { block: 28 }, up: { block: 36 } },
     x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
     x_mock: { id: 'x_mock', type: 'skill', target: 'all', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { weak: 2 }, up: { weak: 3 } },
     x_token: { id: 'x_token', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { en: 2 }, up: { en: 3 } },
@@ -2335,12 +2338,36 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   advH.cfg.infLight = false;
 
   // 6e. Open-Weights NG+: `ds_distill` boosted when deck already owns 2-cost `ds` bombs!
+  //     Also verify Legendary `ds_open` beats Rare AoE `ds_slam` on multi-enemy maps (bounded attack map counters + no bogus `Feeds Gradient`)!
   advState.run = {
     hp: 150, maxHp: 150, gold: 0, ch: 2, dark: { ng: true, slay: true, light: 100 }, relics: ['ds_harness'], beaten: [],
     deck: [{ id: 'ds_charge' }, { id: 'ds_slam' }, { id: 'ds_punch' }, { id: 'ds_punch' }],
   };
+  advState.world.s.foes = [
+    { id: 'zb_clone', ids: ['zb_clone', 'zb_gradient', 'zb_wrapper', 'zb_loop'], dead: false },
+    { id: 'painter', ids: ['painter'], ai: 'boss', dead: false },
+    { id: 'madindie', ids: ['madindie'], ai: 'boss', dead: false },
+  ];
   r = advApi.evaluatePicks('card', [{ id: 'ds_distill' }, { id: 'ds_punch' }]);
   assert.equal(r.best.id, 'ds_distill', 'recommends ds_distill strongly when deck has 2-cost ds bombs to copy');
+
+  r = advApi.evaluatePicks('card', [{ id: 'ds_open' }, { id: 'ds_slam' }, { id: 'ds_combo' }]);
+  assert.equal(r.best.id, 'ds_open', 'ranks Legendary ds_open (3 Free Cards) ahead of Rare ds_slam on multi-enemy NG+ map');
+  assert.ok(!r.results[0].reasons.includes('Feeds Gradient'), 'does NOT slap bogus Feeds Gradient penalty onto Legendary ds_open');
+  assert.ok(r.results[1].score < 92, 'caps generic attack map-counter stacking on ds_slam when deck already owns AoE & big hits');
+
+  // Attack-heavy deck on multi-enemy map prefers Draw/Block engine over yet another pure damage beatstick!
+  advState.run = {
+    hp: 40, maxHp: 75, gold: 50, ch: 2, relics: [], beaten: [],
+    deck: [
+      { id: 'x_burst' }, { id: 'x_burst' }, { id: 'x_jab' }, { id: 'x_jab' },
+      { id: 'println' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+      { id: 'borrowck' }, { id: 'borrowck' },
+    ],
+  };
+  r = advApi.evaluatePicks('card', [{ id: 'x_burst' }, { id: 'zero_cost' }, { id: 'x_wall' }]);
+  assert.notEqual(r.best.id, 'x_burst', 'attack-heavy low-HP deck prefers zero_cost draw engine or x_wall block over 9th pure attack');
+  assert.ok(r.results[0].reasons.includes('Enough Damage'), 'flags pure damage saturation as Enough Damage on attack-heavy deck');
 
   // 6f. Map-aware Relic Picks & Shop Affordability
   advState.run = {
@@ -2725,7 +2752,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.equal(scanActiveChoices(mkDoc([shopModal, peekModal]), new Map()), null, 'Peek over Shop hides all pills cleanly');
   assert.equal(scanActiveChoices(mkDoc([shopModal, settingsModal]), new Map()), null, 'Settings/Deck over Shop hides all pills cleanly');
 
-  console.log('  [PASS] all 87 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  console.log('  [PASS] all 92 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

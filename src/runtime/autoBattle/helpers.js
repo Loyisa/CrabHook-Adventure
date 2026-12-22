@@ -22,6 +22,24 @@ export function createAutoHelpers(H, S) {
   const isCardLocked = (b, c) =>
     Boolean(c && (c.lock === true || (typeof c.lock === 'number' && b.enemies?.[c.lock]?.alive)));
 
+  // Live runtime capability probes so `clone` infinite-loop support auto-disables cleanly if the game ever patches `pickOf`!
+  const canCloneSelfLoop = () => {
+    const cd = CARDS?.clone;
+    if (!cd || !cd.pick) return false;
+    if (typeof cd.pickOf === 'function') {
+      try { if (!cd.pickOf({ id: 'clone', up: true, temp: false })) return false; } catch { return false; }
+    }
+    return true;
+  };
+  const canForkClone = () => {
+    const fd = CARDS?.fork_fork;
+    if (!fd || !fd.pick || !canCloneSelfLoop()) return false;
+    if (typeof fd.pickOf === 'function') {
+      try { if (!fd.pickOf({ id: 'clone', up: false, temp: false })) return false; } catch { return false; }
+    }
+    return true;
+  };
+
   const getCardStats = (b, card, def) => {
     if (typeof b.nums === 'function') {
       try { return b.nums(card); } catch {}
@@ -578,7 +596,7 @@ export function createAutoHelpers(H, S) {
     return Infinity;
   };
 
-  const pickSecondaryCard = (b, card, def) => {
+  const pickSecondaryCard = (b, card, def, { allowCloneLoop = false } = {}) => {
     const others = b.hand.filter(c => c.uid !== card.uid && (!def.pickOf || def.pickOf(c)));
     if (!others.length) return null;
     if (def.id === 'x_paste') {
@@ -610,6 +628,14 @@ export function createAutoHelpers(H, S) {
       return candidates[0].uid;
     }
     if (def.id === 'clone' || def.id === 'fork_fork') {
+      if (allowCloneLoop) {
+        const cloneTargets = others.filter(c => c.id === 'clone' && !c.neg && !isCardLocked(b, c));
+        if (cloneTargets.length) {
+          // Prefer keeping a permanent (`!c.temp`) upgraded `clone+` as the template target!
+          cloneTargets.sort((a, c) => (Number(!!a.temp) - Number(!!c.temp)) || (Number(!!c.up) - Number(!!a.up)));
+          return cloneTargets[0].uid;
+        }
+      }
       // Never clone clone/fork_fork/fork_upstream/transmute, junk, X-cost (`fearless`/`s_prompt`), dead conditional cards, or self-bleed buffs when !godMode
       const ultra = b.flags?.val ? b.alive().find(e => e.def?.ultra) : null;
       const candidates = others.filter(c => {
@@ -660,6 +686,8 @@ export function createAutoHelpers(H, S) {
     stripsBlock,
     cracksShellInstant,
     isCardLocked,
+    canCloneSelfLoop,
+    canForkClone,
     getCardStats,
     getEnemyThreat,
     getSeatIncomingDmg,

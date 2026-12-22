@@ -472,8 +472,24 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (profile.relics.has('rgb') && (stats.times || 1) >= 3 && stats.dmg != null) add(10, 'RGB Multi-Hit');
   if ((profile.relics.has('usb') || profile.relics.has('lambda')) && costNum >= 2) add(10, '2E+ Relic');
   if ((profile.relics.has('dongle') || profile.relics.has('thermal')) && costNum === 0) add(9, '0-Cost Engine');
-  if (profile.relics.has('gpl') && (id === 'ds_open' || id === 'ds_distill' || id === 'fork_fork' || id === 'fork_upstream' || id === 'fork_star')) {
+  if (profile.relics.has('gpl') && (id === 'ds_open' || id === 'ds_distill' || id === 'clone' || id === 'fork_fork' || id === 'fork_upstream' || id === 'fork_star')) {
     add(8, 'GPL Temp');
+  }
+  // Future-proof `clone` infinite loop synergies (gated on live `profile.cloneLoopLegal` / `profile.forkCloneLegal` probes)
+  if (!opts.inDeck) {
+    if (id === 'clone' && profile.cloneLoopLegal && profile.cloneCount === 1) {
+      add(profile.hasCloneLoopPayoff ? 24 : 14, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
+    } else if (id === 'clone' && profile.forkCloneLegal && profile.forkForkCount >= 1 && profile.cloneCount === 0) {
+      add(profile.hasCloneLoopPayoff ? 20 : 12, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
+    } else if (id === 'fork_fork' && profile.forkCloneLegal && profile.cloneCount >= 1) {
+      add(profile.hasCloneLoopPayoff ? 20 : 12, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
+    }
+  }
+  if (
+    profile.hasCloneLoopEngine &&
+    (id === 'drop' || id === 'raii' || id === 'fork_army' || id === 'd_effect' || id === 't_zero')
+  ) {
+    add(22, 'Clone Loop Win');
   }
 
   // --- 3. Deck Balance & Curve Needs ---
@@ -863,7 +879,8 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       if (!profile.isDarkSlay && profile.playerClass === 'tank') add(8, 'Tank Block');
       break;
     case 'thermal':
-      if (profile.zeroCost >= 3 || profile.draws >= 3) add(14, 'Spam -> Energy');
+      if (profile.hasCloneLoopEngine) add(24, 'Clone Loop Win');
+      else if (profile.zeroCost >= 3 || profile.draws >= 3) add(14, 'Spam -> Energy');
       else add(4, 'Long-Fight E');
       break;
     case 'standing':
@@ -888,7 +905,9 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       else add(-14, 'Late Run');
       break;
     case 'gpl':
-      if (profile.fork >= 3 || profile.hasDeepSeek) add(22, 'Temp -> Block');
+      if (profile.hasCloneLoopEngine) add(24, 'Clone Loop Win');
+      else if (profile.fork >= 3 || profile.hasDeepSeek) add(22, 'Temp -> Block');
+      else if (profile.cloneCount >= 1) add(8, 'Clone -> Block');
       else if (profile.fork === 0) add(-22, 'No Temp Cards');
       break;
     case 'offline_doc':
@@ -971,6 +990,14 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
 
   if (upCost < baseCost) {
     add((baseCost - upCost) * 30, `-${baseCost - upCost} Cost`);
+  }
+  if (
+    id === 'clone' &&
+    profile.cloneLoopLegal &&
+    (profile.cloneCount >= 2 || (profile.forkForkCount >= 1 && profile.forkCloneLegal)) &&
+    profile.cloneUpCount === 0
+  ) {
+    add(22, 'Enables Loop');
   }
   const drawGain = ((n1.draw || 0) + (n1.td || 0)) - ((n0.draw || 0) + (n0.td || 0));
   if (drawGain > 0) add(drawGain * 16, `+${drawGain} Draw`);
@@ -1179,6 +1206,9 @@ export function scoreCardCopy(cardInput, profile, S, opts = {}) {
     reasons.add(delta, label);
   };
   if (NON_STACK_POWERS.has(id)) add(-55, 'Non-Stackable');
+  if (id === 'clone' && profile.cloneLoopLegal && profile.cloneCount === 1) {
+    add(profile.hasCloneLoopPayoff ? 26 : 16, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
+  }
   if (up) add(8, 'Copies +');
   if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-12, '1 Wear Left');
   const rawScore = Math.round(score);

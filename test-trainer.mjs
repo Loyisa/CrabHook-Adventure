@@ -800,6 +800,8 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     node_modules: { id: 'node_modules', type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'junk', kw: ['exhaust'], n: {} },
     nullptr: { id: 'nullptr', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
     clone: { id: 'clone', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: [], pick: true, n: {} },
+    drop: { id: 'drop', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'own', kw: [], n: { dmg: 5, per: 4 }, dyn: (b, t) => ({ dmg: t.dmg + t.per * (b.exhaust?.length || 0) }) },
+    d_effect: { id: 'd_effect', type: 'power', target: 'self', cost: 1, rarity: 'dirty', school: 'dirty', kw: [], n: { v: 14 } },
     d_catch: { id: 'd_catch', type: 'skill', target: 'self', cost: 1, rarity: 'dirty', school: 'dirty', kw: [], n: {} },
     d_todo: { id: 'd_todo', type: 'attack', target: 'enemy', cost: 0, rarity: 'final', school: 'dirty', kw: ['sure'], n: {} },
     d_btw: { id: 'd_btw', type: 'skill', target: 'self', cost: 1, rarity: 'dirty', school: 'dirty', kw: [], n: { v: 4 } },
@@ -917,6 +919,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       this.hand = [];
       this.draw_ = [];
       this.discard = [];
+      this.exhaust = [];
       this.trash = [];
       this.played = [];
       this.tabbed = [];
@@ -2380,7 +2383,73 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   hint = autoApi.getBattleHint();
   assert.equal(hint.cardId, 'println', 'plays println first at 10-card hand before drawing with dk_manual');
 
-  console.log('  [PASS] all 232 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z7) Future-proof 0-cost `clone+` <-> `clone+` & `fork_fork` -> `clone` infinite loop engine:
+  //   1) 2x `clone+` with NO payoff does NOT loop (ends turn cleanly!)
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.player.hp = 60; ab.player.block = 0; ab.player.st = {}; ab.relics = new Set(); ab.exhaust = []; ab.draw_ = []; ab.discard = [];
+  ab.energy = 1;
+  ab.hand = [{ uid: 390, id: 'clone' }, { uid: 391, id: 'clone' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'never loops 2x clone+ when no loop payoff exists');
+
+  //   2) With `d_effect` in hand, plays `d_effect` FIRST, then loops `temp clone+` targeting permanent `clone+` (`CLONE LOOP`)!
+  ab.hand = [{ uid: 392, id: 'clone' }, { uid: 393, id: 'clone', temp: true }, { uid: 394, id: 'd_effect' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'd_effect', 'plays d_effect enabler power BEFORE starting clone loop');
+  ab.player.st = { effect: 14 };
+  ab.hand = [{ uid: 392, id: 'clone' }, { uid: 393, id: 'clone', temp: true }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 393, 'plays temp clone+ first so it exhausts and preserves permanent clone+');
+  assert.equal(hint.pickUid, 392, 'targets permanent clone+ as template for CLONE LOOP');
+  assert.equal(hint.reason, 'CLONE LOOP', 'labels clone infinite combo as CLONE LOOP');
+
+  //   3) Hazard guardrail: `cite` `rule_skill` active blocks suicide clone loop when !godMode!
+  ab.player.st = { effect: 14, rule_skill: 1 };
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'refuses to clone-loop into cite rule_skill self-damage hazard');
+  ab.player.st = {};
+
+  //   4) `drop` exhaust pumping: loops while `drop` is below lethal (`5 < 25`), then stops immediately & fires `drop` (`KILL ALL`) once lethal (`5+4*5=25`)!
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 25, maxHp: 25, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.exhaust = [];
+  ab.energy = 1;
+  ab.hand = [{ uid: 395, id: 'clone' }, { uid: 396, id: 'clone', temp: true }, { uid: 397, id: 'drop' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 396, 'pumps temp clone+ into exhaust while drop (5 dmg) is below 25-HP lethal');
+  assert.equal(hint.reason, 'CLONE LOOP', 'labels exhaust pump as CLONE LOOP');
+  ab.exhaust = [{}, {}, {}, {}, {}];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'drop', 'stops clone loop immediately once drop reaches exact 25-HP lethal');
+  assert.equal(hint.reason, 'KILL ALL', 'fires pumped drop as KILL ALL');
+  ab.exhaust = [];
+
+  //   5) `fork_fork` ignites loop with a single `clone` when `fork_army` payoff is in hand!
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.hand = [{ uid: 398, id: 'fork_fork' }, { uid: 399, id: 'clone' }, { uid: 400, id: 'fork_army' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fork_fork', 'uses fork_fork to ignite clone loop for fork_army');
+  assert.equal(hint.pickUid, 399, 'fork_fork targets clone to spawn 0-cost temp clone');
+
+  //   6) `gpl` defense loop: loops while `needBlock > 0`, stops immediately once `curBlock >= incomingDmg`!
+  ab.relics = new Set(['gpl']);
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} };
+  ab.player.block = 0;
+  ab.hand = [{ uid: 401, id: 'clone' }, { uid: 402, id: 'clone', temp: true }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'CLONE LOOP', 'loops temp clone+ with gpl relic to build free defensive block');
+  ab.player.block = 12;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'stops gpl defense loop immediately once incoming 12 dmg is fully blocked');
+
+  //   7) Future-proof runtime `pickOf` probe: if game ever patches `CARDS.clone.pickOf` to ban `clone`, auto-disables cleanly!
+  ab.player.block = 0;
+  autoCards.clone.pickOf = c => c.id !== 'clone';
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'auto-disables clone loop immediately if game ever patches clone.pickOf');
+  delete autoCards.clone.pickOf;
+  ab.relics = new Set();
+
+  console.log('  [PASS] all 247 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -2426,6 +2495,9 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     inj_ignore: { id: 'inj_ignore', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: ['exhaust'], n: { confuse: 1 }, up: { confuse: 2 } },
     ub: { id: 'ub', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'unsafe', kw: ['unsafe'], n: { hp: 2, lo: 6, hi: 28 }, up: { lo: 12, hi: 40 } },
     tab_vibe: { id: 'tab_vibe', type: 'attack', target: 'enemy', cost: 1, rarity: 'epic', school: 'tab', kw: ['exhaust'], n: { dmg: 20, bugs: 2 }, up: { dmg: 26 } },
+    clone: { id: 'clone', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'own', kw: [], pick: true, n: {}, up: { cost: 0 } },
+    fork_fork: { id: 'fork_fork', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'fork', kw: [], pick: true, n: { copies: 1 }, up: { copies: 2 } },
+    drop: { id: 'drop', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'own', kw: [], n: { dmg: 5, per: 4 }, up: { per: 6 } },
   };
   const advRelics = {
     ssd: { rarity: 'rare' },
@@ -2438,6 +2510,8 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     manifesto: { rarity: 'uncommon' },
     badge: { rarity: 'common' },
     weekly: { rarity: 'common' },
+    gpl: { rarity: 'ch2' },
+    thermal: { rarity: 'endless' },
   };
   const advState = {
     run: { hp: 70, maxHp: 75, gold: 90, ch: 1, relics: [], deck: [], beaten: [] },
@@ -3055,7 +3129,34 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.equal(shopCleanCounter.best.id, 'ssd', 'Shop counter ranks S-tier ssd ahead of basic starter trim when deck has 0 junk');
   assert.notEqual(shopCleanCounter.results[1].tag, 'Shred Junk', 'Shop git rm does not falsely label basic starter trim as Shred Junk');
 
-  console.log('  [PASS] all 112 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // 6u. Future-proof AGI `clone` infinite loop recommendations (Pick, Copy, Upgrade, Relics, and runtime `pickOf` patch guard!)
+  advState.run = {
+    hp: 70, maxHp: 75, gold: 80, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'clone', up: true }, { id: 'drop' }, { id: 'println' }, { id: 'borrowck' }],
+  };
+  r = advApi.evaluatePicks('card', [{ id: 'clone' }, { id: 'println' }]);
+  assert.ok(r.results[0].reasons.includes('Clone Loop!'), 'AGI boosts picking 2nd clone as Clone Loop! when drop payoff is in deck');
+  r = advApi.evaluatePicks('copy', [{ id: 'clone', up: true }, { id: 'drop' }]);
+  assert.equal(r.best.id, 'clone', 'AGI recommends copying clone+ #1 to complete Clone Loop!');
+  assert.ok(r.results[0].reasons.includes('Clone Loop!'), 'AGI labels copying 2nd clone as Clone Loop!');
+
+  advState.run.deck = [{ id: 'clone' }, { id: 'clone' }, { id: 'drop' }, { id: 'println' }];
+  r = advApi.evaluatePicks('upgrade', [{ id: 'clone' }, { id: 'drop' }]);
+  assert.equal(r.best.id, 'clone', 'AGI prioritizes upgrading clone -> 0-cost clone+ to enable infinite loop');
+  assert.ok(r.results[0].reasons.includes('Enables Loop'), 'AGI labels 1st clone upgrade as Enables Loop');
+
+  r = advApi.evaluatePicks('relic', ['gpl', 'thermal', 'star']);
+  assert.ok(r.results[0].reasons.includes('Clone Loop Win'), 'AGI scores gpl as Clone Loop Win with 2x clone engine');
+  assert.ok(r.results[1].reasons.includes('Clone Loop Win'), 'AGI scores thermal as Clone Loop Win with 2x clone engine');
+
+  // Runtime future-proof guard: if game patches `clone.pickOf` to block cloning `clone`, AGI immediately drops loop bonuses!
+  advCards.clone.pickOf = c => c.id !== 'clone';
+  r = advApi.evaluatePicks('relic', ['gpl', 'thermal']);
+  assert.ok(!r.results[0].reasons.includes('Clone Loop Win'), 'AGI auto-disables gpl Clone Loop Win if game patches clone.pickOf');
+  assert.ok(!r.results[1].reasons.includes('Clone Loop Win'), 'AGI auto-disables thermal Clone Loop Win if game patches clone.pickOf');
+  delete advCards.clone.pickOf;
+
+  console.log('  [PASS] all 123 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

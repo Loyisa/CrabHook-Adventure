@@ -229,13 +229,11 @@ export function createAutoBattle(H, S, env = {}) {
       return finalizeAction({ type: 'end', reason: bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'HALTED' });
     }
 
-    // Anti-infinite-loop guard when Infinite Energy (0-Cost) + card draw/clone is active
-    if (playsThisTurn >= MAX_PLAYS_PER_TURN) {
-      return finalizeAction({ type: 'end', reason: endReason() });
-    }
-
     // 3. Omega Phase 1 (`flags.compile`): feed any cheapest playable card until phase transition
     if (b.flags?.compile) {
+      if (playsThisTurn >= MAX_PLAYS_PER_TURN) {
+        return finalizeAction({ type: 'end', reason: endReason() });
+      }
       const playable = b.hand.filter(c => b.canPlay(c));
       if (playable.length) {
         playable.sort((a, c) => (Number(b.cost(a)) || 0) - (Number(b.cost(c)) || 0));
@@ -255,6 +253,17 @@ export function createAutoBattle(H, S, env = {}) {
 
     // 4. Analyze turn context & score all playable cards in hand
     const ctx = analyzeTurnContext(effH, S, helpers, b, alive, playsThisTurn);
+
+    // Anti-infinite-loop guard (expanded cleanly for finite `clone` loop payoffs so direct kills & pumped finishers always complete!)
+    const maxPlaysLimit = ctx.cloneLoopDirectKill
+      ? (b.far ? 60 : 140)
+      : ctx.cloneLoopAvailable
+        ? (b.far ? 26 : 44)
+        : MAX_PLAYS_PER_TURN;
+    if (playsThisTurn >= maxPlaysLimit) {
+      return finalizeAction({ type: 'end', reason: endReason() });
+    }
+
     let best = null;
     for (const card of b.hand) {
       const candidate = evaluateCard(effH, S, helpers, b, alive, ctx, card);

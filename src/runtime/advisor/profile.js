@@ -73,6 +73,9 @@ export function analyzeRunProfile(H, S) {
   let short = 0;
   let ds2CostAttacks = 0;
   let bloodBugs = 0;
+  let cloneCount = 0;
+  let cloneUpCount = 0;
+  let forkForkCount = 0;
 
   for (const c of deck) {
     idCounts.set(c.id, (idCounts.get(c.id) || 0) + 1);
@@ -88,6 +91,11 @@ export function analyzeRunProfile(H, S) {
       continue;
     }
 
+    if (c.id === 'clone') {
+      cloneCount++;
+      if (c.up) cloneUpCount++;
+    }
+    if (c.id === 'fork_fork') forkForkCount++;
     if (d.type === 'attack') {
       attacks++;
       if (n.wear == null) nonWearAttacks++;
@@ -221,6 +229,39 @@ export function analyzeRunProfile(H, S) {
   const hasTab = isCh2 && (relics.has('copilot') || relics.has('deepseek'));
   const hasDeepSeek = isCh2 && relics.has('deepseek');
 
+  // Live runtime probe for `clone` <-> `clone` (and `fork_fork` -> `clone`) infinite loop legality:
+  // auto-disables cleanly if a future game update patches `pickOf` or removes 0-cost `clone+`!
+  const cloneDef = CARDS?.clone;
+  const cloneLoopLegal = Boolean(
+    cloneDef &&
+    cloneDef.pick &&
+    (cloneDef.cost === 0 || cloneDef.up?.cost === 0) &&
+    (typeof cloneDef.pickOf !== 'function' || (() => {
+      try { return Boolean(cloneDef.pickOf({ id: 'clone', up: true, temp: false })); } catch { return false; }
+    })())
+  );
+  const forkDef = CARDS?.fork_fork;
+  const forkCloneLegal = Boolean(
+    cloneLoopLegal &&
+    forkDef &&
+    forkDef.pick &&
+    (typeof forkDef.pickOf !== 'function' || (() => {
+      try { return Boolean(forkDef.pickOf({ id: 'clone', up: false, temp: false })); } catch { return false; }
+    })())
+  );
+  const hasCloneLoopEngine = Boolean(
+    cloneLoopLegal && (cloneCount >= 2 || (cloneCount >= 1 && forkForkCount >= 1 && forkCloneLegal))
+  );
+  const hasCloneLoopPayoff = Boolean(
+    relics.has('gpl') ||
+    relics.has('thermal') ||
+    idCounts.has('d_effect') ||
+    idCounts.has('drop') ||
+    idCounts.has('raii') ||
+    idCounts.has('fork_army') ||
+    idCounts.has('t_zero')
+  );
+
   return {
     run,
     deckSize,
@@ -281,6 +322,13 @@ export function analyzeRunProfile(H, S) {
     short,
     ds2CostAttacks,
     bloodBugs,
+    cloneCount,
+    cloneUpCount,
+    forkForkCount,
+    cloneLoopLegal,
+    forkCloneLegal,
+    hasCloneLoopEngine,
+    hasCloneLoopPayoff,
     // Map threats
     aliveFoePacks,
     aliveBossCount,

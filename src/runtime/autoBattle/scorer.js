@@ -129,6 +129,12 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasForgetActive,
     forgetThreatensBlock,
     hasPlayableSelfDmg,
+    cloneLoopAvailable,
+    cloneLoopReady,
+    canForkIgniteLoop,
+    hasPlayableLoopEnablerPower,
+    cloneLoopDirectKill,
+    cloneLoopActive,
   } = ctx;
 
   const def = CARDS[card.id];
@@ -263,9 +269,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'transmute' && playerHp <= Math.max(15, selfHpCost + hpReserve + 4)) return null;
   }
 
+  const isCloneLoopPlay = Boolean(
+    cloneLoopActive &&
+    ((def.id === 'clone' && cloneLoopReady && costNum === 0) ||
+      (def.id === 'fork_fork' && canForkIgniteLoop))
+  );
   let pickUid = null;
   if (def.pick) {
-    pickUid = pickSecondaryCard(b, card, def);
+    pickUid = pickSecondaryCard(b, card, def, { allowCloneLoop: isCloneLoopPlay });
     if (pickUid == null) return null;
   }
 
@@ -844,7 +855,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       // Doubles craft (e.g. 2 -> 4 unlocks `hand_kata` 3rd hit!)
       score += craft * 45 + (craft < 3 && craft * 2 >= 3 ? 160 : 0);
     }
-    if (def.id === 'fork_fork') score += H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : 610;
+    if (def.id === 'fork_fork') {
+      score += isCloneLoopPlay ? 680 : (H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : 610);
+    }
     if (def.id === 'fork_upstream') score += 320;
     if (def.id === 'fork_star') score += 110;
     if (def.id === 'fork_pr' && tempInHand > 0 && !hasPlayableTempMaker) score += tempInHand * 95;
@@ -1255,7 +1268,22 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       if (benchFinishesTarget) score += 1200;
     }
     if (def.id === 'clone') {
-      score += H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : (costNum === 0 ? 610 : 120);
+      if (isCloneLoopPlay) {
+        // Always play `temp` `clone` first so it exhausts (`drop`/`raii`) and triggers `gpl` (+2 block), keeping permanent `clone` as template!
+        score += 680 + (card.temp ? 40 : 0);
+      } else {
+        score += H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : (costNum === 0 ? 610 : 120);
+      }
+    }
+    // Play infinite-loop enabler powers (`d_effect`, `t_zero`+`gpl`, `p_shared`+`gpl`) BEFORE starting the `clone` loop!
+    if (
+      cloneLoopAvailable &&
+      hasPlayableLoopEnablerPower &&
+      ((def.id === 'd_effect' && !(b.player?.st?.effect > 0)) ||
+        (def.id === 't_zero' && b.has?.('gpl') && !(b.player?.st?.zero > 0)) ||
+        (def.id === 'p_shared' && b.has?.('gpl') && isCoopBattle && !b.player?.st?.bond))
+    ) {
+      score += 900;
     }
     if (def.id === 'transmute') {
       if (bsodNearCap && !H.cfg.godMode && playerBlock < 36) return null;
@@ -1446,6 +1474,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 't_keep') reason = 'KEEP BLOCK';
   else if (def.id === 'inj_roleplay' || (stats.confuse || 0) > 0) reason = 'CONFUSE';
   else if (def.id === 'tab_copilot' || def.id === 'tab_agent' || def.id === 'tab_accept' || def.id === 'tab_prompt') reason = 'BUFF TAB';
+  else if (isCloneLoopPlay) reason = 'CLONE LOOP';
   else if (def.id === 'clone' || def.id === 'fork_fork' || def.id === 'fork_upstream' || def.id === 'x_paste') reason = 'COPY CARD';
   else if (def.id === 'ds_open' || def.id === 'ds_distill') reason = 'GEN CARDS';
   else if (def.id === 'transmute') reason = 'TRANSMUTE';

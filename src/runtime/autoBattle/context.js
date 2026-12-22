@@ -448,6 +448,139 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     return Boolean(d.kw?.includes('unsafe') || (d.pic || d.id) === 'unwrap' || c.bugs?.includes('blood'));
   });
 
+  // 0-cost `clone` <-> `clone` (or `fork_fork` -> `clone`) infinite loop detection (auto-disabled if game ever patches `pickOf`!):
+  // Only activates when a real payoff exists (direct kill, finisher scaling, gpl/dongle defense, or thermal energy) AND hazards are safe.
+  const clonesInHand = helpers.canCloneSelfLoop()
+    ? b.hand.filter(c => c.id === 'clone' && !c.neg && !helpers.isCardLocked(b, c))
+    : [];
+  const playableZeroClones = clonesInHand.filter(c => b.canPlay(c) && (Number(b.cost(c)) || 0) === 0);
+  const cloneLoopReady = playableZeroClones.length >= 1 && clonesInHand.length >= 2;
+  const canForkIgniteLoop =
+    !cloneLoopReady &&
+    clonesInHand.length >= 1 &&
+    helpers.canForkClone() &&
+    b.hand.some(c => c.id === 'fork_fork' && !c.neg && b.canPlay(c));
+  const cloneLoopAvailable = cloneLoopReady || canForkIgniteLoop;
+
+  const hasReactActive = alive.some(e => e.id === 'react' && !e.st?.paused);
+  const hasBsodAlive = alive.some(e => e.id === 'bsod');
+  const hasEffectPower = (b.player?.st?.effect || 0) > 0;
+  const hasGplRelic = Boolean(b.has?.('gpl'));
+  const hasThermalRelic = Boolean(b.has?.('thermal'));
+  const hasZeroPower = (b.player?.st?.zero || 0) > 0;
+  const hasPlayableLoopEnablerPower =
+    cloneLoopAvailable &&
+    b.hand.some(c => {
+      if (c.neg || !b.canPlay(c)) return false;
+      if (c.id === 'd_effect' && !hasEffectPower) return true;
+      if (c.id === 't_zero' && hasGplRelic && !hasZeroPower) return true;
+      if (c.id === 'p_shared' && hasGplRelic && isCoopBattle && !b.player?.st?.bond) return true;
+      return false;
+    });
+
+  const maxPumpPlays = b.far ? 18 : 34;
+  const nonUltraAlive = alive.filter(e => !e.def?.ultra);
+  const tankiestFoe = nonUltraAlive.length
+    ? nonUltraAlive.reduce(
+        (best, e) => (e.hp + (e.block || 0) + (e.st?.shell || 0) > best.hp + (best.block || 0) + (best.st?.shell || 0) ? e : best),
+        nonUltraAlive[0]
+      )
+    : null;
+  const tankiestEffHp = tankiestFoe ? tankiestFoe.hp + (tankiestFoe.block || 0) + (tankiestFoe.st?.shell || 0) : 0;
+  const hasFinisherCardInHand = Boolean(
+    tankiestFoe &&
+    b.hand.some(c => {
+      if (c.neg || helpers.isCardLocked(b, c)) return false;
+      const isFin =
+        c.id === 'drop' ||
+        c.id === 'fork_army' ||
+        (hasGplRelic && (c.id === 't_slam' || c.id === 't_switch'));
+      if (!isFin) return false;
+      if (!b.canPlay(c) && !hasThermalRelic) return false;
+      const d = CARDS[c.id];
+      const st = d ? getCardStats(b, c, d) : {};
+      const curDmg = d ? helpers.estimateCardDamage(b, c, d, st, tankiestFoe, junkCount, b.cost(c), handJunkCount) : 0;
+      // Stop pumping as soon as the finisher already one-shots the tankiest alive enemy (and is playable right now)!
+      return !b.canPlay(c) || curDmg < tankiestEffHp;
+    })
+  );
+  const blockTargetDemand = Math.max(needBlock, tankSoakNeed);
+  const hasRaiiInHandNeedBlock =
+    blockTargetDemand > 0 &&
+    b.hand.some(c => {
+      if (c.id !== 'raii' || c.neg || helpers.isCardLocked(b, c)) return false;
+      if (!b.canPlay(c) && !hasThermalRelic) return false;
+      const st = getCardStats(b, c, CARDS.raii);
+      return !b.canPlay(c) || (st.block || 0) < blockTargetDemand;
+    });
+  const hasUnaffordableUsefulCard =
+    hasThermalRelic &&
+    b.hand.some(c => {
+      if (c.neg || helpers.isCardLocked(b, c) || c.id === 'clone' || c.id === 'fork_fork') return false;
+      const d = CARDS[c.id];
+      if (!d || d.type === 'junk' || d.kw?.includes('unplayable')) return false;
+      const cst = b.cost(c);
+      if (cst === 'X') return b.energy <= 0;
+      const cn = Number(cst) || 0;
+      return cn > b.energy && cn <= 4;
+    });
+
+  const cloneLoopDirectKill = Boolean(
+    cloneLoopAvailable && !soloUltra && (hasEffectPower || (hasGplRelic && hasZeroPower))
+  );
+  const cloneLoopDirectHeal = Boolean(cloneLoopAvailable && hasEffectPower && playerHp < playerMaxHp);
+  const cloneLoopPumpKill = Boolean(
+    cloneLoopAvailable && !soloUltra && hasFinisherCardInHand && autoPlaysThisTurn < maxPumpPlays
+  );
+  const cloneLoopDefense = Boolean(
+    cloneLoopAvailable &&
+    autoPlaysThisTurn < maxPumpPlays &&
+    ((hasGplRelic &&
+      (needBlock > 0 ||
+        tankSoakNeed > 0 ||
+        (isCoopBattle && (b.player?.st?.bond || 0) > 0 && maxMateUnblockedDmg > 0))) ||
+      hasRaiiInHandNeedBlock ||
+      (b.has?.('dongle') && (b.playedThisTurn || 0) < 3 && needBlock > 0))
+  );
+  const cloneLoopEnergy = Boolean(
+    cloneLoopAvailable && hasUnaffordableUsefulCard && autoPlaysThisTurn < maxPumpPlays
+  );
+  const exhaustTotal = b.far ? (b.exhaustCount || 0) : (b.exhaust?.length || 0);
+  const cloneLoopPreStackExhaust = Boolean(
+    cloneLoopAvailable &&
+    !b.far &&
+    !hasGradientFoe &&
+    !hasReactActive &&
+    !hasBsodAlive &&
+    exhaustTotal < 8 &&
+    autoPlaysThisTurn < 10 &&
+    !b.hand.some(c => c.id === 'drop' || c.id === 'raii') &&
+    helpers.hasDeckCard(b, (_c, d) => d.id === 'drop' || d.id === 'raii')
+  );
+
+  // Hazard safety checks for `clone` infinite loop:
+  const cloneLoopBaseSafe =
+    H.cfg.godMode ||
+    (conflictCount === 0 &&
+      !hasRuleSkill &&
+      !hasRuleMany &&
+      (!hasReactActive || (b.player?.st?.effect || 0) >= 6) &&
+      (!hasBsodAlive || cloneLoopDirectKill || cloneLoopPumpKill || (hasGplRelic && (curBlock >= 36 || playableZeroClones.some(c => c.temp)))));
+  const cloneLoopBeatsGradient =
+    !hasGradientFoe || cloneLoopDirectKill || cloneLoopPumpKill || (hasGplRelic && cloneLoopDefense);
+  const cloneLoopActive = Boolean(
+    cloneLoopAvailable &&
+    cloneLoopBaseSafe &&
+    cloneLoopBeatsGradient &&
+    !hasPlayableLoopEnablerPower &&
+    (cloneLoopDirectKill ||
+      cloneLoopDirectHeal ||
+      cloneLoopPumpKill ||
+      cloneLoopDefense ||
+      cloneLoopEnergy ||
+      cloneLoopPreStackExhaust)
+  );
+
   return {
     autoPlaysThisTurn,
     incomingDmg,
@@ -560,5 +693,11 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasForgetActive,
     forgetThreatensBlock,
     hasPlayableSelfDmg,
+    cloneLoopAvailable,
+    cloneLoopReady,
+    canForkIgniteLoop,
+    hasPlayableLoopEnablerPower,
+    cloneLoopDirectKill,
+    cloneLoopActive,
   };
 }

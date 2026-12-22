@@ -99,17 +99,35 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
   $s('#tb').addEventListener('pointerup', endDrag);
   $s('#tb').addEventListener('pointercancel', endDrag);
 
+  let lastOnline = null;
+  const syncOnlineLock = isOnline => {
+    const on = !!isOnline;
+    if (on === lastOnline) return;
+    lastOnline = on;
+    menuWin.classList.toggle('online', on);
+    $$s('[data-solo]').forEach(container => {
+      if (container.matches('input, select, button')) container.disabled = on;
+      container.querySelectorAll('input, select, button').forEach(el => { el.disabled = on; });
+    });
+    const api = getApi();
+    api?.applySpeed?.(cfg.speedMult);
+    api?.syncDarkMode?.();
+  };
+
   // Watermark updater
   const updateWatermark = () => {
+    const api = getApi();
+    const st = api ? api.getState() : null;
+    if (st) syncOnlineLock(st.isOnline);
     wmEl.style.display = cfg.watermark ? 'block' : 'none';
     if (!cfg.watermark) return;
-    const api = getApi();
-    if (!api) {
+    if (!st) {
       wmEl.innerHTML = '<b>CrabHook Adv</b><span class="dim">|</span>Loading...';
       return;
     }
-    const st = api.getState();
-    const parts = ['<b>CrabHook Adv</b>', `${st.fps} fps`];
+    const parts = ['<b>CrabHook Adv</b>'];
+    if (st.isOnline) parts.push('<span class="coop-tag">CO-OP</span>');
+    parts.push(`${st.fps} fps`);
     if (st.inRun) {
       const hpCls = st.hp <= Math.max(1, st.maxHp * 0.25) ? ' class="hp-low"' : '';
       parts.push(`HP: <span${hpCls}>${st.hp}/${st.maxHp}</span>`);

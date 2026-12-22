@@ -280,7 +280,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         const targetReasons = new Set([
           'KILL ALL', 'CLEAR WAVE', 'KILL', 'KILL +HEAL', 'KILL +1E',
           'INTERRUPT', 'CRACK SHELL', 'STRIP BLOCK', 'ANTI-REVIVE',
-          'APPLY VULN', 'CONFUSE', 'RESET LOOP', 'NO SPLIT', 'UNLOCK', 'REWRITE AI',
+          'APPLY VULN', 'WEAKEN FOE', 'CONFUSE', 'RESET LOOP', 'NO SPLIT', 'UNLOCK', 'REWRITE AI',
         ]);
         pills.push({
           cls: 'target',
@@ -297,6 +297,14 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         if (pickRect) {
           pushRectPill(pickRect, { cls: 'pick', title: 'PICK', sub: '2ND CARD' });
         }
+      }
+      if (hint.mateRect && !hint.dragging) {
+        pushRectPill(hint.mateRect, {
+          cls: 'pick',
+          title: 'ALLY',
+          sub: hint.mateName ? `PICK ${hint.mateName}` : 'PICK FIRST',
+          maxW: 136,
+        });
       }
     } else if (hint.type === 'pick') {
       const pickRect = readRect(document.querySelector(`.modal .row > button.card[data-uid="${hint.pickUid}"]`));

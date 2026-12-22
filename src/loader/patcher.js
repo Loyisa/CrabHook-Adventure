@@ -142,6 +142,7 @@ export function extractGameSymbols(code) {
       pick(/([A-Za-z0-9_$]+)\.forEach\(\w+=>\{\w+\.name=[A-Za-z0-9_$]+\.gates\[\w+\.id\]/),
     SPEEDS: pick(/([A-Za-z0-9_$]+)=\[1,1\.8\]/),
     STATE: pick(/([A-Za-z0-9_$]+)=\{run:null,world:null,rng:null,wv:null,bv:null\}/),
+    ONLINE_STATE: pick(/([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\{in:!1,name:``,ways:\[\],room:null,me:0,link:`off`/),
     ENGINE: pick(/([A-Za-z0-9_$]+)\.loop\(\),await/),
     KEY_SAVE: pick(/([A-Za-z0-9_$]+)=`crab-save`/),
     KEY_SAVE2: pick(/([A-Za-z0-9_$]+)=`crab-save-2`/),
@@ -180,12 +181,14 @@ export function patchGameCode(rawCode, baseUrl) {
   code = code.replace(/([A-Za-z0-9_$]+)\.requestAnimationFrame\s*\(/g, 'window.__CHA__._rafOn($1,');
   code = code.replace(/(?<![.\w$])requestAnimationFrame\b/g, 'window.__CHA__._raf');
   code = code.replace(/\blocalStorage\.setItem\s*\(/g, 'window.__CHA__._setItem(');
+  code = code.replace(/\blocalStorage\.removeItem\s*\(/g, 'window.__CHA__._removeItem(');
   code = code.replace(
     /new\s*\(\s*window\.AudioContext\s*\|\|\s*window\.webkitAudioContext\s*\)/g,
     'new window.__CHA__._AudioCtx'
   );
   code = code.replace(/new\s+(?:window\.)?(?:webkit)?AudioContext\b/g, 'new window.__CHA__._AudioCtx');
   code = code.replace(/new\s+(?:window\.)?Audio\s*\(/g, 'new window.__CHA__._Audio(');
+  code = code.replace(/new\s+(?:window\.)?WebSocket\s*\(/g, 'new window.__CHA__._WebSocket(');
 
   // Inject compact symbol attachment call before launch export (split build) or boot IIFE (monolithic build)
   const entries = Object.entries(symbols).map(([k, v]) =>

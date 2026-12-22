@@ -12,6 +12,9 @@ Dear ImGui Default Dark trainer for **Fishing Crab Adventure** ([https://cubk.cn
 
 ## Features
 
+- **Online Co-op Safe Mode**
+  - Automatically detects multiplayer rooms & PvE co-op runs (`run.net` / `RemoteBattle` / room lobby) and locks all balance-breaking cheats, stat/deck/world edits, and Game Speed (`1.00x` enforced) at both UI and runtime hook layers (`CO-OP` badge in watermark)
+  - Preserves fair-play tools in co-op: **AGI** (`Play Advisor (Hints)`, `Auto Battle` with full `RemoteBattle` server-sync, Tank `t_*` & Priest `p_*` party AI + teammate `pal` selection, and `Deck Advisor`) plus `No Visual FX` and `Watermark`
 - **Combat**
   - `God Mode`, `OneShot`, `No Popups`, `No Junk Cards` (also blocks Chapter 2 permanent `debt` & MadIndie `dk_slop` babble), `Infinite Energy (0-Cost)`, `Damage Mult` (`1x` – `20x`, also amplifies Ultraman valuation crashes)
   - `Instant Win` (handles normal enemies, C++ `cheater` BSOD kill, Omega phase 2, Ultraman bankruptcy, and Dark Mode multi-wave evacuation/rescue cleanly), `+999 Block`, `Draw +3`, `+3 Energy`, `Clear Popups & Debuffs` (also clears `cite` fake rules, `deadlock` locks, and MadIndie masks/`dk_slop`)

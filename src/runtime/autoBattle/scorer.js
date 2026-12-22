@@ -104,6 +104,22 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasCostlyCardInHand,
     hasPlayableDsPrice,
     hasPlayableDsThink,
+    isCoopBattle,
+    aliveMates,
+    fallenMate,
+    anyMateNotEnded,
+    weakestAllyMissingHp,
+    totalTeamMissingHp,
+    mateNeedsBlock,
+    mateHasDebuff,
+    teamUnblockedDmg,
+    hasTankCoverActive,
+    tankSoakNeed,
+    activeMateHasCover,
+    hasPlayableSharedBond,
+    hasPlayableZeroPower,
+    hasPlayableBlockForSlam,
+    hasPlayableSuiteDebuff,
   } = ctx;
 
   const def = CARDS[card.id];
@@ -136,7 +152,16 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'dk_strobe' && (allEnemiesVuln || (!hasPlayableAttack && !hasPlayableHighbeam && !hasPlayableFreeDraw))) return null;
   if (def.id === 'ds_price' && !hasCostlyCardInHand && !hasPlayableDsThink && !hasPlayableFreeDraw) return null;
   if ((def.id === 't_slam' || def.id === 't_switch' || def.id === 't_double') && curBlock <= 0) return null;
-  if (def.id === 't_freeze' && (incomingDmg === 0 || b.player?.st?.half)) return null;
+  if (def.id === 't_freeze' && ((incomingDmg < 12 && needBlock < 10) || b.player?.st?.half)) return null;
+  if (def.id === 't_anchor' && b.player?.st?.coverall) return null;
+  if (def.id === 'p_shared' && b.player?.st?.bond) return null;
+  if (def.id === 'p_patch' && weakestAllyMissingHp <= 0) return null;
+  if (def.id === 'p_rolling' && totalTeamMissingHp <= 0) return null;
+  if (def.id === 'p_restore' && !fallenMate && totalTeamMissingHp < 8) return null;
+  if (isCoopBattle && (def.id === 'p_power' || def.id === 'p_canary') && !anyMateNotEnded) return null;
+  if (isCoopBattle && (def.id === 'p_ward' || def.id === 'p_undo') && !aliveMates.length) return null;
+  if (def.id === 'p_ward' && (incomingDmg === 0 || (isCoopBattle && !mateNeedsBlock && !activeMateHasCover))) return null;
+  if (def.id === 'p_undo' && incomingDmg === 0 && !mateHasDebuff) return null;
   // Chapter 2 conditional skips: shorting cards outside Ultraman fight, s_report with 0 hype, fork_upstream with 0 eligible discard
   if (def.rarity === 'short' && def.id !== 's_plug' && !hasUltraFoe) return null;
   if (def.id === 's_report' && !(ultraFoe?.st?.hype > 0)) return null;
@@ -351,7 +376,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             deadSet.add(e);
             if (kind === 'cite') deadCites++;
             if (e.id === 'c') deathBlastRaw += 10;
-            if ((b.hand || []).some(c => c.lock === e.i)) unlocksDeadlockCard = true;
+            if (e.st?.holding || (b.hand || []).some(c => c.lock === e.i)) unlocksDeadlockCard = true;
             const th = getEnemyThreat(b, e);
             if (th > 0) { killsThreat = true; killedThreatDmg += th; }
           }
@@ -422,7 +447,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           if (!targetObj.def?.minion) killsNonMinion = true;
           if (targetObj.id === 'c') deathBlastRaw += 10;
           if (targetKind === 'cite' && aliveCites.length === 1) killsLastCite = true;
-          if ((b.hand || []).some(c => c.lock === targetObj.i)) unlocksDeadlockCard = true;
+          if (targetObj.st?.holding || (b.hand || []).some(c => c.lock === targetObj.i)) unlocksDeadlockCard = true;
           const th = getEnemyThreat(b, targetObj);
           if (th > 0) { killsThreat = true; killedThreatDmg += th; }
           if (alive.length === 1 || alive.every(e => e === targetObj || e.def?.minion)) clearsCurrentWave = true;
@@ -650,8 +675,70 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       const junkClog = darkBiteCount + conflictCount;
       score += junkClog >= 2 && playableNonJunkCount <= 2 ? 260 : playableNonJunkCount <= 1 ? 140 : 35;
     }
-    if (def.id === 't_freeze' && needBlock >= 10) {
+    if (def.id === 't_freeze' && (needBlock >= 10 || (isCoopBattle && incomingDmg >= 12))) {
       score += 180 + incomingDmg * 4;
+    }
+    // Co-op Tank (`t_*`) & Priest (`p_*`) party play logic
+    if (def.id === 'p_restore') {
+      score += fallenMate ? 920 : 120 + Math.min(totalTeamMissingHp, 36) * 5;
+    }
+    if (def.id === 'p_patch' && weakestAllyMissingHp > 0) {
+      score += 110 + Math.min(stats.heal || 5, weakestAllyMissingHp) * 9;
+    }
+    if (def.id === 'p_rolling' && totalTeamMissingHp > 0) {
+      score += 120 + Math.min((stats.th || 5) * Math.max(1, aliveMates.length + 1), totalTeamMissingHp) * 5;
+    }
+    if (def.id === 'p_power' && (!isCoopBattle || anyMateNotEnded)) {
+      score += 620;
+    }
+    if (def.id === 'p_canary' && (!isCoopBattle || anyMateNotEnded)) {
+      score += 540;
+    }
+    if (def.id === 'p_pair' && freeHandSlots >= 1) {
+      score += 610;
+    }
+    if (def.id === 'p_limit') {
+      score += (incomingDmg > 0 ? 220 : 90) + (stats.draw || 1) * 40;
+    }
+    if (def.id === 'p_degrade' && incomingDmg > 0) {
+      score += 170 + (stats.down || 2) * 35;
+    }
+    if (def.id === 'p_review' && (!isCoopBattle || anyMateNotEnded)) {
+      score += 140;
+    }
+    if (def.id === 'p_ward' && (mateNeedsBlock || incomingDmg > 0)) {
+      score += 150 + (stats.mb || 8) * 5;
+    }
+    if (def.id === 'p_undo') {
+      score += (mateHasDebuff ? 260 : 130) + (stats.mb || 9) * 5;
+    }
+    if (def.id === 't_zero') {
+      score += hasPlayableBlock ? 700 : 210;
+    }
+    if (def.id === 't_cover' && isCoopBattle && incomingDmg > 0) {
+      score += 140 + (!hasTankCoverActive && teamUnblockedDmg > 0 ? 120 + Math.min(teamUnblockedDmg, curBlock + (stats.block || 7) + 8) * 3 : 0);
+    }
+    if (def.id === 't_anchor' && isCoopBattle) {
+      if (incomingDmg > 0) {
+        score += 240 + (!hasTankCoverActive && teamUnblockedDmg > 0 ? 140 + Math.min(teamUnblockedDmg, 24) * 4 : 0);
+      } else {
+        score += totalEnemyHp > 25 ? 200 : 90;
+      }
+    }
+    if (def.id === 't_keep' && (curBlock >= 8 || hasPlayableBlock)) {
+      score += 130;
+    }
+    if (def.id === 't_share' && isCoopBattle && (incomingDmg > 0 || mateNeedsBlock)) {
+      score += 160 + (stats.tb || 7) * 5;
+    }
+    if (def.id === 't_double' && curBlock >= 8) {
+      score += curBlock * 4;
+    }
+    if (def.id === 'p_lts' || def.id === 'p_merge' || def.id === 'p_deploy' || def.id === 't_plate' || def.id === 't_spike') {
+      score += totalEnemyHp > 25 ? 210 : 90;
+    }
+    if (def.id === 'p_shared' && isCoopBattle) {
+      score += hasPlayableBlock ? 660 : 180;
     }
 
     // Synergy powers & setup buffs
@@ -769,17 +856,19 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += maxPride > 0 ? 120 + maxPride * 15 : 25;
     }
     if (blockGain > 0) {
+      // In Co-op, Tank with active/playable `cover`/`coverall` also soaks teammates' unblocked damage!
+      const blockDemand = Math.max(needBlock, tankSoakNeed);
       // In Open-Weights NG+ (`isDarkSlay`), victory full-heals to 100% HP and zombies never add `dk_bite` ->
       // don't waste 1E on 24-block `ds_busy` just to stop 1-6 chip damage at high HP!
-      const tinyNgSlayChip = isDarkSlay && needBlock > 0 && needBlock <= 6 && playerHp > Math.max(40, needBlock * 4);
-      if (needBlock > 0 && !tinyNgSlayChip) {
+      const tinyNgSlayChip = isDarkSlay && blockDemand > 0 && blockDemand <= 6 && playerHp > Math.max(40, blockDemand * 4);
+      if (blockDemand > 0 && !tinyNgSlayChip) {
         // If `coroutine` relic gives 4 block per unspent energy, small block cards (<= 5) that cost energy add little extra block
         const corVal = b.has?.('coroutine') && costNum > 0 ? costNum * 4 : 0;
         const netBlock = Math.max(0, blockGain - corVal);
-        if (corVal > 0 && netBlock <= 1 && needBlock <= b.energy * 4) {
+        if (corVal > 0 && netBlock <= 1 && blockDemand <= b.energy * 4) {
           score += 10;
         } else {
-          score += 110 + Math.min(blockGain, needBlock + 4) * 5;
+          score += 110 + Math.min(blockGain, blockDemand + 4) * 5;
           if (hasThornsFoe && !H.cfg.godMode) score += 90; // Block early vs spiky foes so thorns don't chip HP!
           // In Dark Mode, ANY unblocked HP damage from a zombie adds `dk_bite` to discard -> value full-blocking zombies!
           if (hasAttackingZombie && !H.cfg.godMode && !H.cfg.noJunk && !isDarkSlay && !canBreakLungeThisTurn) {
@@ -803,7 +892,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     } else if (hasJsonBug && baseBlock > 0) {
       score += baseBlock * 1.2; // Delayed block still helps next turn, just not urgent this turn
     }
-    const directHeal = (def.id === 'dk_frisk' ? 0 : (stats.heal || 0)) + (stats.th || 0);
+    const isCoopHealCard = def.id === 'p_patch' || def.id === 'p_rolling' || def.id === 'p_restore';
+    const directHeal = isCoopHealCard ? 0 : (def.id === 'dk_frisk' ? 0 : (stats.heal || 0)) + (stats.th || 0);
     if (directHeal && playerHp < playerMaxHp) {
       const effectiveHeal = Math.min(directHeal, playerMaxHp - playerHp);
       score += ((def.id === 'x_heal' || def.id === 'dk_candle') && effectiveHeal < 4 ? 10 : 80) + effectiveHeal * 6;
@@ -1114,6 +1204,25 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'fork_army' && hasPlayableBeforeArmy && !killsAll && (b.playedThisTurn || 0) < 4) delayScore(180);
     if (def.id === 'inj_jail' && hasPlayableConfuse && !targetObj?.st?.confuse && !killsAll) delayScore(160);
     if ((def.id === 'hand_offline' || def.id === 'tab_reject') && craft === 0 && b.canTab?.() && b.tabs > 0 && hasPlayableTabBuff) delayScore(120);
+    // Co-op sequencing: play `t_zero` BEFORE block cards, build block BEFORE `t_double`/`t_slam`/`t_switch`/`t_check`, and debuff BEFORE `p_suite`!
+    if ((def.id === 't_slam' || def.id === 't_switch') && hasPlayableBlockForSlam && !killsAll) {
+      delayScore(260);
+    }
+    if (def.id === 't_double' && hasPlayableBlockForSlam && b.energy >= costNum + 1 && !killsAll) {
+      delayScore(160);
+    }
+    if (def.id === 't_check' && curBlock < 10 && hasPlayableBlockForSlam) {
+      delayScore(240);
+    }
+    if (hasPlayableZeroPower && def.id !== 't_zero' && blockGain > 0 && !killsAll) {
+      delayScore(200);
+    }
+    if (hasPlayableSharedBond && def.id !== 'p_shared' && blockGain > 0 && !killsAll) {
+      delayScore(200);
+    }
+    if (def.id === 'p_suite' && !(targetObj?.st?.weak || targetObj?.st?.vuln) && hasPlayableSuiteDebuff && !killsAll) {
+      delayScore(240);
+    }
     if (costNum === 0 && score > 0) score += 18;
   }
 
@@ -1124,15 +1233,16 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'd_catch') reason = 'DODGE HIT';
   else if (def.id === 's_plug' && ultraFoe?.key === 'raise') reason = 'UNPLUG';
   else if (def.id === 'inj_system' && targetObj?.id === 'agent') reason = 'REWRITE AI';
+  else if (def.id === 'p_restore' && fallenMate) reason = 'REVIVE ALLY';
   else if (interruptsLunge || breaksLungeCombo) reason = 'INTERRUPT';
   else if (cracksIndieShell || cracksWrapperShell) reason = 'CRACK SHELL';
   else if (def.id === 'conflict') reason = 'CLEAR CURSE';
   else if (def.id === 'dk_frisk' && killsAny && playerHp < playerMaxHp) reason = 'KILL +HEAL';
   else if (def.id === 'ds_upper' && killsAny) reason = 'KILL +1E';
+  else if (unlocksDeadlockCard) reason = 'UNLOCK';
   else if (killsThreat || killsAny || benchFinishesTarget) reason = 'KILL';
   else if (resetsLoopAgent) reason = 'RESET LOOP';
   else if (preventsCloneSplit) reason = 'NO SPLIT';
-  else if (unlocksDeadlockCard) reason = 'UNLOCK';
   else if (stripsBlock(def.id) && (targetObj?.block || 0) >= 10) reason = 'STRIP BLOCK';
   else if (def.id === 'ds_price') reason = '0-COST HAND';
   else if (def.id === 'ds_r1') reason = '2X FOCUS';
@@ -1141,6 +1251,19 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'dk_generator') reason = 'RECHARGE';
   else if (def.id === 'dk_bandage' && darkBiteCount > 0) reason = 'CLEAN BITE';
   else if (hasUnrisenNonVulnZombie && ((stats.vuln || 0) > 0 || def.id === 'x_mock')) reason = 'ANTI-REVIVE';
+  else if (def.id === 'p_power') reason = 'GIVE ENERGY';
+  else if (def.id === 'p_canary' || def.id === 'p_review') reason = 'BUFF ALLY';
+  else if (def.id === 'p_pair') reason = 'TEAM DRAW';
+  else if (def.id === 'p_undo' && mateHasDebuff) reason = 'CLEANSE ALLY';
+  else if (def.id === 'p_ward' || def.id === 'p_undo') reason = 'SHIELD ALLY';
+  else if (def.id === 'p_patch') reason = 'HEAL ALLY';
+  else if (def.id === 'p_rolling' || def.id === 'p_restore') reason = 'TEAM HEAL';
+  else if (def.id === 'p_degrade' || def.id === 'p_limit') reason = 'WEAKEN FOE';
+  else if (def.id === 't_freeze') reason = 'HALF DMG';
+  else if (def.id === 't_share') reason = 'TEAM BLOCK';
+  else if (def.id === 't_cover' || def.id === 't_anchor') reason = 'TANK COVER';
+  else if (def.id === 't_double') reason = '2X BLOCK';
+  else if (def.id === 't_keep') reason = 'KEEP BLOCK';
   else if (def.id === 'inj_roleplay' || (stats.confuse || 0) > 0) reason = 'CONFUSE';
   else if (def.id === 'tab_copilot' || def.id === 'tab_agent' || def.id === 'tab_accept' || def.id === 'tab_prompt') reason = 'BUFF TAB';
   else if (def.id === 'clone' || def.id === 'fork_fork' || def.id === 'fork_upstream' || def.id === 'x_paste') reason = 'COPY CARD';

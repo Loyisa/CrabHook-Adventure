@@ -1,6 +1,7 @@
 // Analyzes current run deck, relics, player state, mode, and remaining map foes/bosses for Pick Advisor.
 
 import { isJunkCard } from '../hooks.js';
+import { isOnlineMode, isCheatEnabled } from '../online.js';
 
 const ZOMBIE_BASE = {
   zb_wrapper: 'wrapper',
@@ -240,9 +241,11 @@ export function analyzeRunProfile(H, S) {
     loopRule,
     hasTab,
     hasDeepSeek,
-    infLight: !!H?.cfg?.infLight,
-    noJunk: !!H?.cfg?.noJunk,
-    godMode: !!H?.cfg?.godMode,
+    isCoop: isOnlineMode(S),
+    playerClass: run?.cls || '',
+    infLight: isCheatEnabled(H, S, 'infLight'),
+    noJunk: isCheatEnabled(H, S, 'noJunk'),
+    godMode: isCheatEnabled(H, S, 'godMode'),
     // Deck counts
     attacks,
     blocks,

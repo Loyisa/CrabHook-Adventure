@@ -1,0 +1,233 @@
+// Adapter translating server-authoritative Co-op `RemoteBattle` (`b.far === true`)
+// into the read-only BattleEngine interface consumed by Auto Battle and Play Advisor.
+
+export function chooseBestCoopMate(bv, b, cardId) {
+  const seats = b?.seats;
+  if (!Array.isArray(seats) || seats.length <= 2) return -1;
+  const me = bv?.me ?? b.meSeat ?? 0;
+  const candidates = [];
+  for (let i = 0; i < seats.length; i++) {
+    if (i === me) continue;
+    const s = seats[i];
+    if (!s || s.out || s.down) continue;
+    candidates.push({ i, s, cls: bv?.classes?.[i] || '' });
+  }
+  if (!candidates.length) return -1;
+
+  if (cardId === 'p_undo') {
+    candidates.sort((a, c) => {
+      const da = (a.s.st?.weak || 0) + (a.s.st?.vuln || 0);
+      const dc = (c.s.st?.weak || 0) + (c.s.st?.vuln || 0);
+      if (dc !== da) return dc - da;
+      return (a.s.hp + (a.s.block || 0)) - (c.s.hp + (c.s.block || 0));
+    });
+    return candidates[0].i;
+  }
+  if (cardId === 'p_ward') {
+    candidates.sort((a, c) => (a.s.hp + (a.s.block || 0)) - (c.s.hp + (c.s.block || 0)));
+    return candidates[0].i;
+  }
+  if (cardId === 'p_power' || cardId === 'p_review' || cardId === 'p_canary') {
+    const scoreOffense = x => {
+      let sc = x.s.ended ? -100 : 50;
+      if (x.cls === 'ferris') sc += 30;
+      else if (x.cls === 'tank') sc += 12;
+      if (cardId === 'p_canary' && x.s.st?.macro) sc -= 20;
+      return sc;
+    };
+    candidates.sort((a, c) => scoreOffense(c) - scoreOffense(a));
+    return candidates[0].i;
+  }
+  return -1;
+}
+
+export function adaptBattle(S, bv, rawB, playsThisTurn = 0) {
+  if (!rawB || !rawB.far) return rawB;
+
+  const { CARDS, STATE } = S;
+  const snap = rawB.base && rawB.base.player ? rawB.base : (bv?.snap || {});
+  if (!snap || !snap.player || !Array.isArray(snap.hand) || !Array.isArray(snap.enemies)) {
+    return null;
+  }
+
+  const run = bv?.run || STATE?.run || {};
+  const relicSet = new Set(run.relics || []);
+  const player = {
+    hp: snap.player.hp ?? 0,
+    maxHp: snap.player.maxHp ?? 75,
+    block: snap.player.block ?? 0,
+    st: snap.player.st || {},
+  };
+
+  const hand = snap.hand.map(c => ({
+    ...c,
+    bugs: Array.isArray(c.bugs) ? c.bugs : [],
+  }));
+  const trash = Array.isArray(snap.trash) ? snap.trash : [];
+
+  const enemies = [];
+  for (const se of snap.enemies) {
+    const baseEnemy = rawB.enemies?.[se.i] || {};
+    const st = se.st || {};
+    const iv = se.intent || null;
+    const move = iv
+      ? {
+          kind: iv.kind,
+          name: iv.name,
+          note: iv.note || '',
+          dmg: iv.dmg,
+          times: iv.times || 1,
+          block: iv.block || 0,
+          after: !!iv.after,
+          maul: (st.lunge || 0) > 0,
+        }
+      : null;
+    enemies[se.i] = {
+      ...baseEnemy,
+      ...se,
+      st,
+      intent: iv,
+      move,
+      def: baseEnemy.def || {},
+      // Server tracks zombie `rose` internally; approximate from HP or missing def cleanly
+      rose: baseEnemy.rose ?? false,
+    };
+  }
+  const enemyList = enemies.filter(Boolean);
+  const aliveList = enemyList.filter(e => e.alive);
+
+  // Reverse-lookup Copilot last card ID from localized card name in `snap.tab.last`
+  let lastCard = null;
+  if (snap.tab?.last && CARDS) {
+    const foundId = Object.keys(CARDS).find(id => CARDS[id]?.name === snap.tab.last);
+    if (foundId) lastCard = { id: foundId };
+  }
+
+  const has = relicId => relicSet.has(relicId);
+  const outgoing = dmg => {
+    let v =
+      (Number(dmg) || 0) +
+      (player.st.pride || 0) +
+      (player.st.craft || 0) +
+      (player.st.boost || 0) +
+      (has('rgb') ? 2 : 0) +
+      (run.cls === 'ferris' ? 2 : 0);
+    if (player.st.weak) v = Math.floor(v * 0.75);
+    if (player.st.focus) v *= 2;
+    return Math.max(0, v);
+  };
+
+  const nums = card => {
+    const def = CARDS?.[card?.id];
+    if (!def) return {};
+    const base = card.up && def.up ? { ...(def.n || {}), ...def.up } : { ...(def.n || {}) };
+    if (def.id === 't_slam' || def.id === 't_switch') {
+      return { ...base, dmg: player.block };
+    }
+    if (def.id === 't_retry') {
+      // Server renders live `t_retry` damage (scales with hits taken) inside `<b>N</b>` of `card.text`
+      const m = String(card.text || '').match(/<b>(\d+)<\/b>/);
+      if (m) {
+        const rendered = Number(m[1]);
+        const flatAdd =
+          (player.st.pride || 0) +
+          (player.st.craft || 0) +
+          (player.st.boost || 0) +
+          (has('rgb') ? 2 : 0) +
+          (run.cls === 'ferris' ? 2 : 0);
+        const unscaled = player.st.focus ? Math.round(rendered / 2) : rendered;
+        const raw = player.st.weak ? Math.round(unscaled / 0.75) : unscaled;
+        return { ...base, dmg: Math.max(base.dmg || 7, raw - flatAdd) };
+      }
+      return base;
+    }
+    if (def.id === 'd_select') {
+      return { ...base, times: Math.max(1, hand.length - 1) };
+    }
+    if (def.id === 'hand_refactor') {
+      return { ...base, dmg: (base.dmg || 6) + (base.per || 3) * (player.st.craft || 0) };
+    }
+    if (def.id === 'hand_kata') {
+      return { ...base, times: (base.times || 2) + ((player.st.craft || 0) >= 3 ? 1 : 0) };
+    }
+    if (def.id === 'fork_pr' || def.id === 'fork_mirror') {
+      const temps = hand.filter(c => c.temp).length;
+      return def.id === 'fork_pr'
+        ? { ...base, dmg: (base.dmg || 7) + (base.per || 4) * temps }
+        : { ...base, block: (base.block || 8) + (base.per || 3) * temps };
+    }
+    if (def.id === 'fork_army') {
+      return { ...base, times: playsThisTurn + 1 };
+    }
+    if (def.id === 'x_ship') {
+      const hj = hand.filter(c => CARDS?.[c.id]?.type === 'junk' && c.id !== 'nullptr').length;
+      return { ...base, times: hj };
+    }
+    if (def.id === 'drop') {
+      return { ...base, dmg: (base.dmg || 6) + (base.per || 4) * (snap.exhaust || 0) };
+    }
+    if (def.id === 'raii') {
+      return { ...base, block: (base.block || 5) + (base.per || 3) * (snap.exhaust || 0) };
+    }
+    return base;
+  };
+
+  const adapted = {
+    far: true,
+    raw: rawB,
+    run,
+    over: rawB.over || snap.over || null,
+    paused: null,
+    turn: snap.turn || rawB.turn || 0,
+    energy: snap.energy ?? 0,
+    maxEnergy: snap.maxEnergy ?? 3,
+    player,
+    seats: Array.isArray(snap.seats) ? snap.seats : null,
+    meSeat: bv?.me ?? 0,
+    mateSeat: snap.mate ?? -1,
+    hand,
+    trash,
+    draw_: [],
+    discard: [],
+    exhaust: [],
+    drawCount: snap.draw || 0,
+    discardCount: snap.discard || 0,
+    exhaustCount: snap.exhaust || 0,
+    runDeck: Array.isArray(run.deck) ? run.deck : [],
+    enemies,
+    relics: relicSet,
+    popupCount: snap.popups || 0,
+    inspector: snap.inspector || null,
+    playedThisTurn: playsThisTurn,
+    rule: rawB.rule || {},
+    waves: rawB.rule?.waves || [],
+    flags: {
+      compile: snap.compiling || null,
+      val: snap.val || rawB.flags?.val || null,
+      halt: false,
+      phase: snap.phase || 0,
+    },
+    ch2: Boolean(snap.tab),
+    tabs: snap.tab?.n || 0,
+    gen: Boolean(snap.tab?.gen || rawB.gen),
+    last: lastCard,
+    recent: Array.isArray(rawB.recent) ? rawB.recent : [],
+    alive: () => aliveList,
+    canPlay: c => Boolean(c && c.playable),
+    cost: c => (c?.cost !== undefined ? c.cost : 0),
+    has,
+    anyAttack: () => aliveList.some(e => e.intent?.dmg != null),
+    intentView: e => e?.intent || null,
+    outgoing,
+    nums,
+    canTab: () => Boolean(snap.tab?.ok),
+    play: (uid, targetIdx, pickUid) => rawB.play(uid, targetIdx, pickUid),
+    tab: () => (rawB.tab(), true),
+    generate: idx => rawB.generate(idx),
+    untrash: uid => rawB.untrash(uid),
+    closePopup: () => rawB.closePopup(),
+    send: (type, data) => rawB.send?.(type, data),
+  };
+
+  return adapted;
+}

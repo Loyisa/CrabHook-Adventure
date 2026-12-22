@@ -12,6 +12,7 @@ export function renderOverlayHtml(styleCss) {
       <button class="ib" id="cls" title="Hide">x</button>
     </div>
     <div class="content">
+      <div class="coop-bar" id="coop-bar">CO-OP SAFE MODE | Cheats locked (AGI active)</div>
       <div class="tabs" id="tabs">
         <button class="tab active" data-t="combat">Combat</button>
         <button class="tab" data-t="deck">Deck</button>
@@ -20,7 +21,7 @@ export function renderOverlayHtml(styleCss) {
         <button class="tab" data-t="misc">Misc</button>
       </div>
 
-      <div class="pane active" data-p="combat">
+      <div class="pane active" data-p="combat" data-solo="1">
         <div class="sep">Modifiers</div>
         <div class="grid2">
           <label class="chk"><input type="checkbox" data-c="godMode"><span>God Mode</span></label>
@@ -48,7 +49,7 @@ export function renderOverlayHtml(styleCss) {
         <button class="btn" id="b-clear-fx">Clear Popups &amp; Debuffs</button>
       </div>
 
-      <div class="pane" data-p="deck">
+      <div class="pane" data-p="deck" data-solo="1">
         <div class="sep">Cards</div>
         <input type="text" id="card-filter" placeholder="Filter cards...">
         <select id="card-sel"></select>
@@ -70,7 +71,7 @@ export function renderOverlayHtml(styleCss) {
         </div>
       </div>
 
-      <div class="pane" data-p="run">
+      <div class="pane" data-p="run" data-solo="1">
         <div class="sep">Stats</div>
         <div class="row">
           <input type="number" id="in-hp" placeholder="HP" value="999">
@@ -135,25 +136,25 @@ export function renderOverlayHtml(styleCss) {
 
       <div class="pane" data-p="misc">
         <div class="sep">Visuals &amp; Speed</div>
-        <div class="sline">
+        <div class="sline" data-solo="1">
           <div class="swrap"><input type="range" id="s-spd" min="1" max="5" step="0.25"><span class="sval" id="v-spd">1.00x</span></div>
           <span>Game Speed</span>
         </div>
-        <label class="chk"><input type="checkbox" data-c="noDarkness"><span>No Darkness (Fullbright)</span></label>
+        <label class="chk" data-solo="1"><input type="checkbox" data-c="noDarkness"><span>No Darkness (Fullbright)</span></label>
         <div class="grid2">
           <label class="chk"><input type="checkbox" data-c="noVisualFx"><span>No Visual FX</span></label>
           <label class="chk"><input type="checkbox" data-c="watermark"><span>Watermark</span></label>
         </div>
 
         <div class="sep">Progression</div>
-        <div class="grid2">
+        <div class="grid2" data-solo="1">
           <button class="btn" id="b-codex">Unlock Codex</button>
           <button class="btn" id="b-ach">Unlock Ach</button>
         </div>
-        <button class="btn" id="b-endless">Unlock All Modes</button>
+        <button class="btn" id="b-endless" data-solo="1">Unlock All Modes</button>
 
         <div class="sep">Saves</div>
-        <div class="grid2">
+        <div class="grid2" data-solo="1">
           <button class="btn warn" id="b-reset-run">Reset Run</button>
           <button class="btn warn" id="b-reset-meta">Reset Meta</button>
         </div>

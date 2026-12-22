@@ -1,6 +1,7 @@
 // Pure combat evaluation helpers for Auto Battle: card stats, enemy threats, damage, targeting, secondary picks.
 
 import { isJunkCard } from '../hooks.js';
+import { isCheatEnabled } from '../online.js';
 
 export function createAutoHelpers(H, S) {
   const { CARDS } = S;
@@ -17,6 +18,9 @@ export function createAutoHelpers(H, S) {
   // `strip(e)` removes ONLY `e.block`; ONLY `fork_alt` also calls `crackShell(e)` to remove `e.st.shell`!
   const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge';
   const cracksShellInstant = id => id === 'fork_alt';
+
+  const isCardLocked = (b, c) =>
+    Boolean(c && (c.lock === true || (typeof c.lock === 'number' && b.enemies?.[c.lock]?.alive)));
 
   const getCardStats = (b, card, def) => {
     if (typeof b.nums === 'function') {
@@ -78,6 +82,12 @@ export function createAutoHelpers(H, S) {
       const arr = b[pile];
       if (!arr) continue;
       for (const c of arr) {
+        const d = CARDS?.[c.id];
+        if (d && pred(c, d)) return true;
+      }
+    }
+    if (b.far && Array.isArray(b.runDeck)) {
+      for (const c of b.runDeck) {
         const d = CARDS?.[c.id];
         if (d && pred(c, d)) return true;
       }
@@ -199,7 +209,7 @@ export function createAutoHelpers(H, S) {
     if (def.target !== 'enemy') return -1;
     const id = def.pic || def.id;
 
-    if (id === 'd_quit' || id === 'inj_roleplay' || id === 'clippy') {
+    if (id === 'd_quit' || id === 'inj_roleplay' || id === 'clippy' || id === 't_breaker') {
       return alive.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), alive[0]).i;
     }
     if (id === 'inj_system') {
@@ -236,7 +246,7 @@ export function createAutoHelpers(H, S) {
       const pool = nonVuln.length ? nonVuln : alive;
       return pool.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), pool[0]).i;
     }
-    if (id === 'rfc') {
+    if (id === 'rfc' || id === 'p_degrade') {
       // Lowering enemy pride saves `down * times` damage — prefer multi-hit attackers!
       const rfcVal = e => {
         const th = getEnemyThreat(b, e);
@@ -387,6 +397,12 @@ export function createAutoHelpers(H, S) {
         if (confused) return confused.i;
       }
 
+      // Against `p_suite` (2x hits on weak or vuln target): pick a debuffed enemy!
+      if (def.id === 'p_suite') {
+        const debuffed = basePool.find(e => e.st?.weak || e.st?.vuln);
+        if (debuffed) return debuffed.i;
+      }
+
       // Focus `zhufan` in Ultraman fight (his death crashes valuation by 8%!)
       const zhu = basePool.find(e => e.id === 'zhufan');
       if (zhu) return zhu.i;
@@ -468,7 +484,7 @@ export function createAutoHelpers(H, S) {
       const candidates = others.filter(
         c =>
           !c.neg &&
-          !(c.lock != null && b.enemies?.[c.lock]?.alive) &&
+          !isCardLocked(b, c) &&
           CARDS?.[c.id]?.cost !== 'X' &&
           c.id !== 'gc' &&
           c.id !== 'x_ship'
@@ -501,7 +517,7 @@ export function createAutoHelpers(H, S) {
         if (d.id === 'dk_candle' && (b.player?.hp || 0) >= (b.player?.maxHp || 75)) return false;
         if (d.id === 'dk_highbeam' && !b.alive().some(e => e.st?.vuln)) return false;
         if (d.id === 'dk_generator' && (!b.run?.dark || b.run.dark.slay || (b.run.dark.light ?? 100) >= 85)) return false;
-        if (!H.cfg.godMode && (c.id === 'leak' || c.id === 'nightly' || c.bugs?.includes('halt'))) return false;
+        if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'nightly' || c.bugs?.includes('halt'))) return false;
         return true;
       });
       if (!candidates.length) return null;
@@ -534,6 +550,7 @@ export function createAutoHelpers(H, S) {
     enemyKind,
     stripsBlock,
     cracksShellInstant,
+    isCardLocked,
     getCardStats,
     getEnemyThreat,
     willEnemyRevive,

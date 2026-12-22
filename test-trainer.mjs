@@ -76,8 +76,36 @@ const v4IndexPath = bundleDir ? path.join(bundleDir, 'index-v4.js') : '';
 const v4GamePath = bundleDir ? path.join(bundleDir, 'game-v4.js') : '';
 const v5IndexPath = bundleDir ? path.join(bundleDir, 'index-v5.js') : '';
 const v5GamePath = bundleDir ? path.join(bundleDir, 'game-v5.js') : '';
+const v6IndexPath = bundleDir ? path.join(bundleDir, 'index-v6.js') : '';
+const v6GamePath = bundleDir ? path.join(bundleDir, 'game-v6.js') : '';
 const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2', 'RELIC_TEXT2', 'citySky']);
 const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'DARK', 'setSceneDark']);
+const ONLINE_ONLY_SYMS = new Set(['ONLINE_STATE']);
+
+if (v6IndexPath && fs.existsSync(v6IndexPath) && fs.existsSync(v6GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-CjAm8h5p.js';
+  const entryCode = fs.readFileSync(v6IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v6 index-CjAm8h5p.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-DVgVeXps.js', 'resolved v6 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-Dww9drtB.css'],
+    'resolved v6 split CSS URL'
+  );
+
+  const rawV6 = fs.readFileSync(v6GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV6, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 46 symbols extracted cleanly from v6 game-DVgVeXps.js (missing: ${missing})`);
+  assert.equal(symbols.ONLINE_STATE, 'Us');
+  assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v6 WebSocket routed through tagged isolation wrapper');
+  assert.ok(patched.includes('window.__CHA__._removeItem('), 'v6 localStorage.removeItem routed through tagged isolation wrapper');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v6');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v6.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v6 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V6 game-DVgVeXps.js (Online Co-op): 46/46 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-CzIyPY-Q.js';
@@ -93,7 +121,7 @@ if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
 
   const rawV5 = fs.readFileSync(v5GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV5, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 45 symbols extracted cleanly from v5 game-CBVAkQ8b.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'Rl');
   assert.equal(symbols.WorldView, 'nH');
@@ -129,7 +157,7 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
 
   const rawV4 = fs.readFileSync(v4GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV4, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 41 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, '_W');
   assert.equal(symbols.BattleView, 'V_');
@@ -159,7 +187,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
 
   const rawV3 = fs.readFileSync(v3GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV3, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 35 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'EI');
   assert.equal(symbols.BattleView, 'Ql');
@@ -193,7 +221,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const rawGame = fs.readFileSync(newGamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawGame, 'https://cubk.cn/rust-adventure/js/');
 
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'dI');
   assert.equal(symbols.BattleView, 'Jc');
@@ -237,7 +265,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
   assert.equal(resolveSplitEntry(entryUrl, rawOld), null, 'monolithic bundle returns null from resolveSplitEntry');
 
   const { code: patched, symbols } = patchGameCode(rawOld, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'tI');
   assert.equal(symbols.BattleView, 'zc');
@@ -685,7 +713,10 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   });
 
   const written = new Map();
-  const fakeStorageProto = { setItem(k, v) { written.set(k, v); } };
+  const fakeStorageProto = {
+    setItem(k, v) { written.set(k, v); },
+    removeItem(k) { written.delete(k); },
+  };
   const fakeLocalStore = Object.create(fakeStorageProto);
 
   const iso = installIsolation({
@@ -746,9 +777,14 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   assert.equal(written.has('crab-dark-ng'), false, 'old module blocked from overwriting Dark Mode NG+ save key');
   iso.safeSetItem('crab-hard', 'clean');
   assert.equal(written.get('crab-hard'), 'clean', 'safeSetItem writes protected save key');
+  iso.safeSetItem('crab-room', 'ABCD');
+  fakeLocalStore.removeItem('crab-room');
+  assert.equal(written.get('crab-room'), 'ABCD', 'old module blocked from deleting protected crab-room key');
+  iso.safeRemoveItem('crab-room');
+  assert.equal(written.has('crab-room'), false, 'safeRemoveItem removes protected key when called by patched module');
   iso.restore();
 
-  console.log('  [PASS] all 20 audio, rAF & storage isolation assertions passed!');
+  console.log('  [PASS] all 22 audio, rAF & storage isolation assertions passed!');
 }
 
 // 5. Smart Auto Battle AI Verification
@@ -2419,6 +2455,439 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.ok(vibeWithGuard > vibeNoGuard + 10, 'tab_vibe scores significantly higher when gitignore blocks its 2 halluc junk cards');
 
   console.log('  [PASS] all 41 AGI (Pick / Upgrade / Remove / Copy) assertions passed!');
+}
+
+// 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
+console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
+{
+  const coopCards = {
+    println: { id: 'println', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 6 }, up: { dmg: 9 } },
+    borrowck: { id: 'borrowck', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { block: 5 }, up: { block: 8 } },
+    t_rock: { id: 't_rock', type: 'skill', target: 'self', cost: 2, rarity: 'uncommon', school: 'tank', kw: [], n: { block: 18 }, up: { block: 24 } },
+    t_slam: { id: 't_slam', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'tank', kw: [], n: { dmg: 0 }, up: { cost: 0 } },
+    t_zero: { id: 't_zero', type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'tank', kw: [], n: { v: 5 }, up: { v: 7 } },
+    t_cover: { id: 't_cover', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'tank', kw: [], n: { block: 7 }, up: { block: 10 } },
+    t_anchor: { id: 't_anchor', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'tank', kw: [], n: {}, up: { cost: 0 } },
+    t_freeze: { id: 't_freeze', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'tank', kw: ['exhaust'], n: {}, up: { cost: 0 } },
+    p_patch: { id: 'p_patch', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'priest', kw: ['exhaust'], n: { heal: 5 }, up: { heal: 8 } },
+    p_ward: { id: 'p_ward', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'priest', kw: [], n: { mb: 8 }, up: { mb: 11 } },
+    p_undo: { id: 'p_undo', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'priest', kw: [], n: { mb: 9 }, up: { mb: 13 } },
+    p_power: { id: 'p_power', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'priest', kw: ['exhaust'], n: { me: 1 }, up: { me: 2 } },
+    p_review: { id: 'p_review', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'priest', kw: [], n: { dmg: 5, boost: 3 }, up: { dmg: 7, boost: 4 } },
+    p_restore: { id: 'p_restore', type: 'skill', target: 'self', cost: 2, rarity: 'legendary', school: 'priest', kw: ['exhaust'], n: { th: 8 }, up: { cost: 1, th: 9 } },
+    p_canary: { id: 'p_canary', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'priest', kw: [], n: { v: 1 }, up: { cost: 0 } },
+    p_shared: { id: 'p_shared', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'priest', kw: [], n: {}, up: { cost: 0 } },
+    p_suite: { id: 'p_suite', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'priest', kw: [], n: { dmg: 6 }, up: { dmg: 8 } },
+    t_retry: { id: 't_retry', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'tank', kw: [], n: { dmg: 7, per: 3 }, up: { dmg: 9, per: 4 } },
+    iter: { id: 'iter', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: [], n: { dmg: 3, times: 3 }, up: { times: 4 } },
+  };
+  class CoopBattleProto {
+    outgoing(d) { return d; }
+    wound(n) { this.wounded = (this.wounded || 0) + n; }
+    loseHp(n) { this.lost = (this.lost || 0) + n; }
+    cost(c) { return c.cost ?? 1; }
+    popups() { this.popped = (this.popped || 0) + 1; }
+    add(id) { this.added = (this.added || 0) + 1; }
+  }
+  class CoopBattleViewProto {
+    show() {}
+  }
+  class CoopWorldProto {
+    foesMove() { return 'moved'; }
+  }
+  const coopEngine = { fps: 60, shakes: 0, shake() { this.shakes++; } };
+  const coopSpeeds = [1, 1.8];
+  const coopMeta = { seen: [], achieved: [], wins: 0 };
+  const onlineState = { in: true, room: { code: 'ABCD' }, me: 0, link: 'on' };
+  const sentNet = [];
+
+  // Mock server-authoritative RemoteBattle (`Ux`: `far: true`, NO `alive`/`canPlay`/`cost`/`nums`/`outgoing` methods!)
+  const remoteB = {
+    far: true,
+    over: null,
+    enemies: [{ i: 0, id: 'e0', def: {}, alive: true, hp: 90 }],
+    flags: {},
+    rule: {},
+    base: {
+      turn: 1,
+      energy: 3,
+      maxEnergy: 3,
+      player: { hp: 62, maxHp: 62, block: 0, st: {} },
+      seats: [
+        { hp: 62, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+        { hp: 18, maxHp: 78, block: 0, st: { weak: 2 }, down: false, ended: false, out: false },
+        { hp: 0, maxHp: 92, block: 0, st: {}, down: true, ended: false, out: false },
+      ],
+      mate: 1,
+      enemies: [
+        { i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 14, times: 1 } },
+      ],
+      hand: [
+        { uid: 1, id: 'println', cost: 1, playable: true },
+        { uid: 2, id: 'p_restore', cost: 2, playable: true },
+      ],
+      trash: [],
+      draw: 5,
+      discard: 0,
+      exhaust: 0,
+      popups: 0,
+      inspector: null,
+    },
+    send(type, data) { sentNet.push({ type, data }); },
+    play(uid, at, pick) { sentNet.push({ type: 'play', uid, at, pick }); return true; },
+    tab() { sentNet.push({ type: 'tab' }); },
+    generate(i) { sentNet.push({ type: 'gen', i }); return true; },
+    untrash(u) { sentNet.push({ type: 'untrash', u }); return true; },
+    closePopup() { sentNet.push({ type: 'close' }); },
+  };
+  const remoteBv = {
+    b: remoteB,
+    run: { hp: 62, maxHp: 62, gold: 40, deck: [{ id: 'p_restore' }], relics: [], net: true, cls: 'priest' },
+    live: true,
+    down: false,
+    ended: false,
+    timeup: false,
+    locked: false,
+    pumping: false,
+    drag: null,
+    me: 0,
+    many: true,
+    classes: ['priest', 'ferris', 'tank'],
+    endCalls: 0,
+    end() { this.endCalls++; this.ended = true; },
+    render() {},
+  };
+  const coopState = {
+    run: remoteBv.run,
+    world: new CoopWorldProto(),
+    bv: remoteBv,
+  };
+  let coopApi = null;
+  const coopH = {
+    _noAutoLoop: true,
+    cfg: {
+      autoBattle: true,
+      agiBattle: true,
+      agi: true,
+      godMode: true,
+      oneShot: true,
+      infEnergy: true,
+      dmgMult: 10,
+      noPopups: true,
+      noJunk: true,
+      freezeFoes: true,
+      infLight: true,
+      noDarkness: true,
+      speedMult: 4,
+      noVisualFx: true,
+    },
+    _bind(api) { coopApi = api; },
+  };
+  attachCrabHookBridge(
+    coopH,
+    {
+      BattleEngine: CoopBattleProto,
+      BattleView: CoopBattleViewProto,
+      World: CoopWorldProto,
+      CARDS: coopCards,
+      RELICS: { ssd: { rarity: 'rare' }, bodhi: { rarity: 'uncommon' }, badge: { rarity: 'common' } },
+      CODEX_LIST: ['react'],
+      ACH_MAP: { react: ['r'] },
+      STATE: coopState,
+      ONLINE_STATE: onlineState,
+      META: coopMeta,
+      ENGINE: coopEngine,
+      SPEEDS: coopSpeeds,
+      makeCard: id => ({ uid: 99, id }),
+      addCard: (r, id) => r.deck.push({ id }),
+      addRelic: (r, id) => r.relics.push(id),
+    },
+    { doc: { querySelector: () => null, querySelectorAll: () => [] }, storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, loc: { reload: () => {} } }
+  );
+
+  // 7a. Fair-play enforcement: state reports `isOnline: true`, reads live HP/energy from `b.base`, blocks ALL cheats, keeps `noVisualFx`!
+  const stOnline = coopApi.getState();
+  assert.equal(stOnline.isOnline, true, 'detects online co-op mode');
+  assert.equal(stOnline.hp, 62, 'reads live HP from RemoteBattle b.base');
+  assert.equal(stOnline.energy, 3, 'reads live energy from RemoteBattle b.base');
+  assert.equal(coopSpeeds[0], 1, 'enforces 1.00x game speed in co-op even when cfg.speedMult is 4');
+  coopApi.applySpeed(5);
+  assert.equal(coopSpeeds[0], 1, 'applySpeed(5) stays locked at 1.00x in co-op');
+
+  const protoTest = new CoopBattleProto();
+  assert.equal(protoTest.outgoing(10), 10, 'bypasses oneShot & dmgMult in co-op');
+  protoTest.wound(5);
+  assert.equal(protoTest.wounded, 5, 'bypasses godMode wound block in co-op');
+  assert.equal(protoTest.cost({ cost: 2 }), 2, 'bypasses infEnergy 0-cost in co-op');
+  assert.equal(coopState.world.foesMove(), 'moved', 'bypasses freezeFoes in co-op');
+  assert.equal(coopApi.instantWin(), false, 'blocks instantWin in co-op');
+  assert.equal(coopApi.addBlock(999), false, 'blocks addBlock in co-op');
+  assert.equal(coopApi.addCardToHand('println'), false, 'blocks addCardToHand in co-op');
+  coopApi.setGold(99999);
+  assert.equal(coopState.run.gold, 40, 'blocks setGold in co-op');
+  assert.equal(coopApi.unlockCodex(), 0, 'blocks unlockCodex in co-op');
+  coopEngine.shake(1);
+  assert.equal(coopEngine.shakes, 0, 'preserves local noVisualFx accessibility in co-op');
+
+  // 7b. RemoteBattle Auto Battle + Play Advisor: revives fallen ally (`p_restore`), respects in-flight ack throttle!
+  let ch = coopApi.getBattleHint();
+  assert.equal(ch.type, 'play', 'getBattleHint works on server-authoritative RemoteBattle');
+  assert.equal(ch.cardId, 'p_restore', 'prioritizes reviving downed tank teammate with p_restore');
+  assert.equal(ch.reason, 'REVIVE ALLY', 'labels revive play as REVIVE ALLY');
+
+  assert.equal(coopApi.stepAutoBattle(), true, 'Auto Battle plays p_restore via RemoteBattle.play()');
+  assert.equal(sentNet.at(-1).uid, 2, 'sent WebSocket play for p_restore uid=2');
+  const sentCountAfterPlay = sentNet.length;
+  // Next tick BEFORE server updates `remoteB.base` must NOT double-send!
+  assert.equal(coopApi.stepAutoBattle(), false, 'in-flight ack guard prevents double-sending while waiting for server feed()');
+  assert.equal(sentNet.length, sentCountAfterPlay, 'no duplicate WebSocket frame sent');
+
+  // 7c. Server updates `base`: teammate 2 revived, teammate 1 (`ferris`) wounded & debuffed; Priest heals wounded ally even at full own HP & switches `pal`!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 3,
+    mate: 2,
+    seats: [
+      { hp: 62, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 20, maxHp: 78, block: 0, st: { weak: 2 }, down: false, ended: false, out: false },
+      { hp: 36, maxHp: 92, block: 20, st: {}, down: false, ended: true, out: false },
+    ],
+    hand: [
+      { uid: 3, id: 'p_power', cost: 0, playable: true },
+      { uid: 4, id: 'p_patch', cost: 1, playable: true },
+    ],
+  };
+  assert.equal(coopApi.stepAutoBattle(), true, 'resumes immediately once server replaces remoteB.base');
+  assert.equal(sentNet.at(-2).type, 'pal', 'switches 3p co-op pal target before playing mate buff');
+  assert.equal(sentNet.at(-2).data.to, 1, 'targets active non-ended ferris DPS seat 1 for p_power');
+  assert.equal(sentNet.at(-1).uid, 3, 'plays p_power (GIVE ENERGY) for active DPS ally');
+
+  // Next server update: only `p_patch` left while player is 62/62 HP and ally is 20/78 HP -> STILL plays `p_patch`!
+  remoteB.base = { ...remoteB.base, hand: [{ uid: 4, id: 'p_patch', cost: 1, playable: true }] };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'p_patch', 'heals wounded teammate with p_patch even when own HP is full');
+  assert.equal(ch.reason, 'HEAL ALLY', 'labels p_patch as HEAL ALLY');
+
+  // 7d. Co-op godMode bypass in AI: even with `cfg.godMode = true`, AI MUST block lethal incoming damage in co-op!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 10, maxHp: 62, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 14, times: 1 } }],
+    hand: [
+      { uid: 5, id: 'println', cost: 1, playable: true },
+      { uid: 6, id: 't_cover', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 't_cover', 'blocks incoming lethal dmg in co-op even when solo cfg.godMode is true');
+
+  // 7e. Tank sequencing: `t_zero` BEFORE `t_rock`, `t_rock` BEFORE `t_slam`!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 4,
+    player: { hp: 92, maxHp: 92, block: 0, st: {} },
+    hand: [
+      { uid: 7, id: 't_slam', cost: 1, playable: true },
+      { uid: 8, id: 't_rock', cost: 2, playable: true },
+      { uid: 9, id: 't_zero', cost: 2, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 't_zero', 'Tank plays t_zero power BEFORE block builders');
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 3,
+    player: { hp: 92, maxHp: 92, block: 6, st: {} },
+    hand: [
+      { uid: 7, id: 't_slam', cost: 1, playable: true },
+      { uid: 8, id: 't_rock', cost: 2, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 't_rock', 'Tank builds block with t_rock BEFORE firing t_slam');
+
+  // 7f. Co-op End Turn & Downed guards: NEVER double-end turn (would cancel ready!) and pause when downed!
+  remoteB.base = { ...remoteB.base, energy: 0, hand: [{ uid: 10, id: 'println', cost: 1, playable: false }] };
+  assert.equal(coopApi.stepAutoBattle(), true, 'ends turn once when no playable cards remain');
+  assert.equal(remoteBv.endCalls, 1, 'called bv.end() once');
+  remoteB.base = { ...remoteB.base }; // even after server ack, `remoteBv.ended` is true!
+  assert.equal(coopApi.stepAutoBattle(), false, 'NEVER calls bv.end() again while ended=true (would undo ready)');
+  assert.equal(remoteBv.endCalls, 1, 'endCalls remains 1');
+  remoteBv.ended = false;
+  remoteBv.down = true;
+  assert.equal(coopApi.getBattleHint(), null, 'returns null hint while player is downed');
+  remoteBv.down = false;
+
+  // 7g. Co-op Deep Optimizations: boolean `c.lock` + `e.st.holding` UNLOCK, `revive` sets `rose`, Tank `cover` soak, `p_suite` debuff aim, `p_shared` before block, `p_ward` anti-overblock, `t_retry` rendered dmg, 3p `mateRect`, and class-aware AGI!
+  // 1) Co-op boolean `c.lock === true` + `holding: 1` triggers `UNLOCK` on killing deadlock holder
+  remoteB.enemies = [
+    { i: 0, id: 'zb_deadlock', def: { zombie: true }, alive: true, hp: 20, rose: true },
+    { i: 1, id: 'zb_deadlock', def: { zombie: true }, alive: true, hp: 50, rose: true },
+  ];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 2,
+    player: { hp: 62, maxHp: 62, block: 20, st: {} },
+    enemies: [
+      { i: 0, id: 'zb_deadlock', hp: 6, maxHp: 48, block: 0, st: { holding: 1 }, alive: true, intent: { kind: 'atk', dmg: 9, times: 1 } },
+      { i: 1, id: 'zb_deadlock', hp: 50, maxHp: 48, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 9, times: 1 } },
+    ],
+    hand: [
+      { uid: 11, id: 'println', cost: 1, playable: true, lock: false },
+      { uid: 12, id: 't_rock', cost: 2, playable: false, lock: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.targetIdx, 0, 'snipes deadlock holder 0 with holding=1 in co-op');
+  assert.equal(ch.reason, 'UNLOCK', 'labels killing co-op deadlock holder as UNLOCK despite boolean c.lock');
+
+  // 2) `BattleView.prototype.show` marks `enemies[i].rose = true` on `revive` event!
+  remoteB.enemies[1].rose = false;
+  CoopBattleViewProto.prototype.show.call({ b: remoteB }, { type: 'revive', i: 1 });
+  assert.equal(remoteB.enemies[1].rose, true, 'tracks co-op zombie revive event onto enemies[i].rose');
+
+  // 3) Tank `cover` soak: even when Tank own block (18) >= enemy dmg (14), still plays `t_cover` when ally has 0 block!
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 90 }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 92, maxHp: 92, block: 18, st: {} },
+    seats: [
+      { hp: 92, maxHp: 92, block: 18, st: {}, down: false, ended: false, out: false },
+      { hp: 40, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 14, times: 1 } }],
+    hand: [
+      { uid: 13, id: 'println', cost: 1, playable: true },
+      { uid: 14, id: 't_cover', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 't_cover', 'Tank activates t_cover to soak unblocked teammate damage even when own block covers self');
+
+  // 4) `p_suite` targets debuffed enemy 1 (60 HP, weak) over un-debuffed enemy 0 (50 HP) for 2x hits!
+  remoteB.enemies = [
+    { i: 0, id: 'e0', def: {}, alive: true, hp: 50 },
+    { i: 1, id: 'e1', def: {}, alive: true, hp: 60 },
+  ];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 62, maxHp: 62, block: 20, st: {} },
+    enemies: [
+      { i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 6, times: 1 } },
+      { i: 1, id: 'e1', hp: 60, maxHp: 60, block: 0, st: { weak: 2 }, alive: true, intent: { kind: 'atk', dmg: 6, times: 1 } },
+    ],
+    hand: [{ uid: 15, id: 'p_suite', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.targetIdx, 1, 'aims p_suite at debuffed enemy 1 for 2x hits instead of lower-HP un-debuffed enemy 0');
+
+  // 5) `p_shared` plays BEFORE block cards; `p_ward` skips when teammate already has >= incoming block!
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 90 }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 2,
+    player: { hp: 62, maxHp: 62, block: 0, st: {} },
+    seats: [
+      { hp: 62, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 60, maxHp: 78, block: 20, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [
+      { uid: 16, id: 'borrowck', cost: 1, playable: true },
+      { uid: 17, id: 'p_shared', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'p_shared', 'plays p_shared (bond) BEFORE borrowck so teammate gets 50% block');
+
+  remoteB.base = { ...remoteB.base, energy: 1, hand: [{ uid: 18, id: 'p_ward', cost: 1, playable: true }] };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.type, 'end', 'skips p_ward when teammate already has 20 block vs 10 incoming dmg');
+
+  // 6) `t_retry` reads live rendered `<b>28</b>` dmg from server `card.text` -> recognizes lethal on 25-HP enemy!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    enemies: [{ i: 0, id: 'e0', hp: 25, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [
+      { uid: 19, id: 't_retry', cost: 1, playable: true, text: '造成 <b>28</b> 点伤害。' },
+      { uid: 20, id: 'borrowck', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 't_retry', 'reads server-rendered 28 dmg for t_retry to spot lethal');
+  assert.equal(ch.reason, 'KILL ALL', 'labels lethal t_retry as KILL ALL');
+
+  // 7) 3p Co-op Play Advisor exposes `mateRect` & `mateName` when `pal` switch is recommended!
+  remoteBv.names = ['Me', 'FerrisDPS', 'TankBro'];
+  remoteBv.units = new Map([[-3, { row: { getBoundingClientRect: () => ({ left: 10, top: 200, right: 130, bottom: 240, width: 120, height: 40 }) } }]]);
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    mate: 2,
+    seats: [
+      { hp: 62, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 92, maxHp: 92, block: 0, st: {}, down: false, ended: true, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 21, id: 'p_power', cost: 0, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.mateSeat, 1, 'recommends switching pal to FerrisDPS seat 1');
+  assert.equal(ch.mateName, 'FerrisDPS', 'exposes teammate name for Play Advisor ALLY pill');
+  assert.equal(ch.mateRect.left, 10, 'exposes party row rect for Play Advisor ALLY pill');
+
+  // 7h. `t_freeze` conserved on tiny 6-dmg chip turn; `t_anchor` still plays on Turn 1 when enemy isn't attacking yet!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 92, maxHp: 92, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 6, times: 1 } }],
+    hand: [{ uid: 22, id: 't_freeze', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.type, 'end', 'conserves 1-use exhaust t_freeze instead of burning it on 6-dmg chip turn');
+
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'buff', block: 10 } }],
+    hand: [{ uid: 23, id: 't_anchor', cost: 1, playable: true }, { uid: 24, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 't_anchor', 'plays permanent t_anchor on Turn 1 even when enemy is buffing (incomingDmg=0)');
+
+  // 8) Class-aware Co-op Deck Advisor (`ferris` multi-hit +2/hit, `tank` removes `println` & loves `bodhi`, `badge` team vuln)
+  const upCoop = coopApi.evaluatePicks('upgrade', [{ id: 'p_ward' }, { id: 'p_power' }, { id: 'p_review' }]);
+  assert.ok(upCoop.results[0].tag.includes('Block'), 'recognizes p_ward +mb block upgrade');
+  assert.ok(upCoop.results[1].tag.includes('Energy'), 'recognizes p_power +me energy upgrade');
+  assert.ok(upCoop.results[2].tag.includes('Ally Atk') || upCoop.results[2].tag.includes('Dmg'), 'recognizes p_review +boost upgrade');
+
+  coopState.run.cls = 'ferris';
+  const ferrisPick = coopApi.evaluatePicks('card', [{ id: 'iter' }, { id: 'println' }]);
+  assert.ok(ferrisPick.results[0].reasons.includes('Ferris +2/Hit'), 'boosts multi-hit iter for ferris (+2/hit passive)');
+
+  coopState.run.cls = 'tank';
+  coopState.run.deck = [{ id: 'println' }, { id: 'borrowck' }, { id: 't_cover' }, { id: 't_slam' }];
+  const tankRelics = coopApi.evaluatePicks('relic', ['bodhi', 'badge']);
+  assert.ok(tankRelics.results[0].reasons.includes('Tank Block'), 'boosts passive-block bodhi on Tank class');
+  assert.ok(tankRelics.results[1].reasons.includes('Team 1.5x Vuln'), 'boosts badge as Team 1.5x Vuln in co-op');
+  const tankRm = coopApi.evaluatePicks('remove', [{ id: 'println' }, { id: 'borrowck' }]);
+  assert.equal(tankRm.best.id, 'println', 'recommends Tank removes basic println over borrowck');
+
+  // Leaving co-op restores solo mode cleanly
+  onlineState.room = null;
+  coopState.run = { hp: 62, maxHp: 62, gold: 40, deck: [], relics: [] };
+  coopState.bv = null;
+  assert.equal(coopApi.getState().isOnline, false, 'returns to solo mode after leaving co-op room');
+  coopApi.applySpeed(3);
+  assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
+
+  console.log('  [PASS] all 50 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

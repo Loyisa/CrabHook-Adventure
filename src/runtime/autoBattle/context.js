@@ -30,7 +30,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   for (const c of b.hand) {
     const d = CARDS[c.id];
     if (!d || d.id === 'leak' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.kw?.includes('unplayable') || c.neg) continue;
-    if (c.lock != null && b.enemies?.[c.lock]?.alive) continue; // Locked by `deadlock` -> unplayable this turn
+    if (helpers.isCardLocked(b, c)) continue; // Locked by `deadlock` (local idx or co-op boolean) -> unplayable this turn
     const cst = b.cost(c);
     if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
     else otherPlayableCost += Number(cst) || 0;
@@ -340,6 +340,44 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     return d && d.type !== 'power' && !d.kw?.includes('exhaust') && d.rarity !== 'legendary' && d.rarity !== 'epic' && d.id !== 'd_todo' && d.id !== 'd_catch' && !c.neg && b.canPlay(c);
   });
 
+  // Co-op multiplayer party context (`b.seats`, `t_*` Tank & `p_*` Priest cards)
+  const isCoopBattle = Boolean(b.far || Array.isArray(b.seats));
+  const meSeat = b.meSeat ?? 0;
+  const seats = Array.isArray(b.seats) ? b.seats : [];
+  const mates = seats.filter((s, i) => i !== meSeat && s && !s.out);
+  const aliveMates = mates.filter(s => !s.down);
+  const fallenMate = mates.some(s => s.down);
+  const anyMateNotEnded = aliveMates.some(s => !s.ended);
+  const allAliveSeats = seats.length
+    ? seats.filter(s => s && !s.out && !s.down)
+    : [{ hp: playerHp, maxHp: playerMaxHp, block: curBlock, st: b.player?.st || {} }];
+  const weakestAllyMissingHp = Math.max(0, ...allAliveSeats.map(s => Math.max(0, (s.maxHp || 75) - (s.hp || 0))));
+  const totalTeamMissingHp = allAliveSeats.reduce((sum, s) => sum + Math.max(0, (s.maxHp || 75) - (s.hp || 0)), 0);
+  const mateNeedsBlock = aliveMates.some(m => incomingDmg > (m.block || 0));
+  const mateHasDebuff = aliveMates.some(m => (m.st?.weak || 0) > 0 || (m.st?.vuln || 0) > 0);
+  const teamUnblockedDmg = aliveMates.reduce((sum, m) => sum + Math.max(0, incomingDmg - (m.block || 0)), 0);
+  const hasTankCoverActive = Boolean(b.player?.st?.cover || b.player?.st?.coverall);
+  const hasPlayableTankCover = b.hand.some(c => (c.id === 't_cover' || c.id === 't_anchor') && !c.neg && b.canPlay(c));
+  const tankSoakNeed =
+    isCoopBattle && teamUnblockedDmg > 0 && (hasTankCoverActive || hasPlayableTankCover)
+      ? Math.max(0, incomingDmg + teamUnblockedDmg - curBlock)
+      : 0;
+  const activeMateHasCover = aliveMates.some(m => m.st?.cover || m.st?.coverall);
+  const hasPlayableSharedBond = b.hand.some(c => c.id === 'p_shared' && !c.neg && b.canPlay(c));
+  const hasPlayableZeroPower = b.hand.some(c => c.id === 't_zero' && !c.neg && b.canPlay(c));
+  const hasPlayableBlockForSlam = b.hand.some(c => {
+    const d = CARDS[c.id];
+    if (!d || c.neg || !b.canPlay(c) || d.id === 't_slam' || d.id === 't_switch' || d.id === 't_check') return false;
+    const st = getCardStats(b, c, d);
+    return (st.block || 0) > 0 || (st.tb || 0) > 0 || (d.id === 't_double' && curBlock > 0);
+  });
+  const hasPlayableSuiteDebuff = b.hand.some(c => {
+    const d = CARDS[c.id];
+    if (!d || c.neg || !b.canPlay(c)) return false;
+    const st = getCardStats(b, c, d);
+    return (st.weak || 0) > 0 || (st.vuln || 0) > 0;
+  });
+
   return {
     autoPlaysThisTurn,
     incomingDmg,
@@ -428,5 +466,21 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasCostlyCardInHand,
     hasPlayableDsPrice,
     hasPlayableDsThink,
+    isCoopBattle,
+    aliveMates,
+    fallenMate,
+    anyMateNotEnded,
+    weakestAllyMissingHp,
+    totalTeamMissingHp,
+    mateNeedsBlock,
+    mateHasDebuff,
+    teamUnblockedDmg,
+    hasTankCoverActive,
+    tankSoakNeed,
+    activeMateHasCover,
+    hasPlayableSharedBond,
+    hasPlayableZeroPower,
+    hasPlayableBlockForSlam,
+    hasPlayableSuiteDebuff,
   };
 }

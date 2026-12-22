@@ -52,18 +52,27 @@ export function installIsolation({
     return ctx.requestAnimationFrame(cb);
   };
 
-  // 2. localStorage.setItem protection against old module writes
+  // 2. localStorage.setItem & removeItem protection against old module writes/wipes
   const origSetItem = storageProto.setItem;
+  const origRemoveItem = storageProto.removeItem;
   storageProto.setItem = function (k, v) {
     if (this === localStore && PROTECT_KEYS.has(k)) return;
     return origSetItem.call(this, k, v);
   };
+  if (origRemoveItem) {
+    storageProto.removeItem = function (k) {
+      if (this === localStore && PROTECT_KEYS.has(k)) return;
+      return origRemoveItem.call(this, k);
+    };
+  }
   const safeSetItem = (k, v) => origSetItem.call(localStore, k, v);
+  const safeRemoveItem = k => origRemoveItem?.call(localStore, k);
 
-  // 3. Web Audio & HTMLAudio isolation (prevents overlapping BGM)
+  // 3. Web Audio, HTMLAudio, and WebSocket isolation (prevents overlapping BGM & duplicate room sockets)
   const OrigAudioCtx = win.AudioContext || win.webkitAudioContext;
   const OrigWebkitAudioCtx = win.webkitAudioContext;
   const OrigAudio = win.Audio;
+  const OrigWebSocket = win.WebSocket;
   const BaseAudioCtxProto = (win.BaseAudioContext || OrigAudioCtx)?.prototype;
   const AudioCtxProto = OrigAudioCtx?.prototype;
   const origClose = AudioCtxProto?.close;
@@ -121,6 +130,22 @@ export function installIsolation({
     el.__chaGen = GEN;
     return el;
   }
+  function SilentWebSocket() {
+    return {
+      __chaKilled: true,
+      readyState: 3,
+      bufferedAmount: 0,
+      send() {},
+      close() {},
+      addEventListener() {},
+      removeEventListener() {},
+    };
+  }
+  function PatchedWebSocket(...args) {
+    const ws = new OrigWebSocket(...args);
+    ws.__chaGen = GEN;
+    return ws;
+  }
 
   if (OrigAudioCtx) {
     win.AudioContext = SilentAudioCtx;
@@ -128,6 +153,9 @@ export function installIsolation({
   }
   if (OrigAudio) {
     win.Audio = SilentAudio;
+  }
+  if (OrigWebSocket) {
+    win.WebSocket = SilentWebSocket;
   }
   if (origStateDesc?.get) {
     Object.defineProperty(BaseAudioCtxProto, 'state', {
@@ -196,9 +224,11 @@ export function installIsolation({
   const restore = () => {
     win.requestAnimationFrame = origRAF;
     storageProto.setItem = origSetItem;
+    if (origRemoveItem) storageProto.removeItem = origRemoveItem;
     if (OrigAudioCtx) win.AudioContext = OrigAudioCtx;
     if (OrigWebkitAudioCtx) win.webkitAudioContext = OrigWebkitAudioCtx;
     if (OrigAudio) win.Audio = OrigAudio;
+    if (OrigWebSocket) win.WebSocket = OrigWebSocket;
     if (origStateDesc && BaseAudioCtxProto) Object.defineProperty(BaseAudioCtxProto, 'state', origStateDesc);
     if (origTimeDesc && BaseAudioCtxProto) Object.defineProperty(BaseAudioCtxProto, 'currentTime', origTimeDesc);
     if (origResume && AudioCtxProto) AudioCtxProto.resume = origResume;
@@ -260,8 +290,10 @@ export function installIsolation({
     taggedRAF,
     taggedRAFOn,
     safeSetItem,
+    safeRemoveItem,
     PatchedAudioCtx,
     PatchedAudio,
+    PatchedWebSocket,
     SilentAudioCtx,
     silenceOldAudio,
     cleanupOldDom,

@@ -5,6 +5,7 @@
 .wm .dim{color:#808080;margin:0 5px}
 .wm b{color:#4296fa;font-weight:400}
 .wm .hp-low{color:#ff5555;font-weight:700}
+.wm .coop-tag{color:#7ee081;font-weight:700}
 .wm.mobile{font-size:10px;padding:2px 6px;top:4px;right:6px}
 
 .adv-layer{position:fixed;inset:0;pointer-events:none;z-index:1}
@@ -58,6 +59,9 @@
 .content::-webkit-scrollbar-thumb{background:rgba(79,79,79,.85)}
 
 .tabs{display:flex;gap:2px;border-bottom:1px solid #3369ad;margin-bottom:var(--gap)}
+.coop-bar{display:none;margin-bottom:var(--gap);padding:3px 6px;background:rgba(41,74,122,.45);border:1px solid rgba(66,150,250,.65);color:#a6d4ff;font-size:var(--stfs);text-align:center}
+.win.online .coop-bar{display:block}
+.win.online [data-solo]{opacity:.38;pointer-events:none}
 .tab{flex:1;border:0;border-radius:3px 3px 0 0;padding:var(--tpad);background:rgba(46,89,148,.86);color:#d9e4f2;font-size:var(--fs);cursor:pointer;text-align:center;white-space:nowrap}
 .tab:hover{background:rgba(66,150,250,.8);color:#fff}
 .tab.active{background:#3369ad;color:#fff}

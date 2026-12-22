@@ -133,9 +133,44 @@ const CARD_POWER_DELTA = {
   ds_chan: 8,
   ds_punch: 4,
   ds_busy: 2,
+  // Co-op Tank `t_*` & Priest `p_*` staples
+  t_zero: 18,
+  t_switch: 16,
+  t_double: 15,
+  t_anchor: 14,
+  t_freeze: 14,
+  t_keep: 13,
+  t_plate: 13,
+  t_share: 12,
+  t_check: 12,
+  t_full: 11,
+  t_breaker: 10,
+  t_rock: 10,
+  t_spike: 10,
+  t_cover: 8,
+  t_slam: 10,
+  t_punch: 8,
+  t_retry: 8,
+  p_deploy: 18,
+  p_restore: 16,
+  p_merge: 15,
+  p_lts: 14,
+  p_canary: 14,
+  p_pair: 14,
+  p_power: 13,
+  p_limit: 12,
+  p_rolling: 12,
+  p_shared: 11,
+  p_undo: 11,
+  p_review: 10,
+  p_suite: 10,
+  p_light: 9,
+  p_degrade: 9,
+  p_ward: 8,
+  p_patch: 7,
 };
 
-const NON_STACK_POWERS = new Set(['static_life', 'x_runs', 'hand_artisan']);
+const NON_STACK_POWERS = new Set(['static_life', 'x_runs', 'hand_artisan', 't_anchor', 'p_shared']);
 const BASIC_FILLERS = new Set(['println', 'borrowck', 'dk_baidu', 'dk_water', 'x_hit', 'x_def']);
 
 function createReasonTracker() {
@@ -348,6 +383,22 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
   if (id === 'x_short' && (profile.draws >= 3 || profile.relics.has('ssd') || profile.relics.has('one_index'))) {
     add(-12, 'Hand Too Big');
+  }
+  if (id === 't_slam' || id === 't_switch' || id === 't_double' || id === 't_keep' || id === 't_zero') {
+    if (profile.blocks >= 5 || profile.playerClass === 'tank') add(12, 'Block Engine');
+  }
+  if ((id === 'p_ward' || id === 'p_undo' || id === 'p_power' || id === 'p_canary' || id === 'p_review' || id === 'p_shared' || id === 'p_merge' || id === 'p_restore' || id === 't_cover' || id === 't_anchor' || id === 't_share' || id === 't_freeze') && profile.isCoop) {
+    add(8, 'Co-op Value');
+  }
+  if (id === 'p_suite' && (profile.weaks >= 2 || profile.vulns >= 2)) {
+    add(12, '2x Debuff Hit');
+  }
+  if (
+    profile.playerClass === 'ferris' &&
+    stats.dmg != null &&
+    ((stats.times || 1) >= 2 || id === 'hand_kata' || id === 'fork_army' || id === 'fearless' || id === 'p_suite')
+  ) {
+    add(12, 'Ferris +2/Hit');
   }
   if (id === 'd_btw' && profile.multiHits >= 2) {
     add(12, 'Multi-Hit +4');
@@ -569,12 +620,16 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       else add(6, 'Turn-1 Draw');
       break;
     case 'bodhi':
-      if (!profile.godMode) add(profile.blocks / Math.max(1, profile.deckSize) < 0.25 ? 12 : 6, 'Free Block');
-      else add(-25, 'God Mode');
+      if (!profile.godMode) {
+        add(profile.blocks / Math.max(1, profile.deckSize) < 0.25 ? 12 : 6, 'Free Block');
+        if (profile.playerClass === 'tank') add(10, 'Tank Block');
+      } else add(-25, 'God Mode');
       break;
     case 'legacy':
-      if (!profile.godMode) add(profile.blocks / Math.max(1, profile.deckSize) < 0.25 ? 12 : 6, '+4 Block/Turn');
-      else add(-25, 'God Mode');
+      if (!profile.godMode) {
+        add(profile.blocks / Math.max(1, profile.deckSize) < 0.25 ? 12 : 6, '+4 Block/Turn');
+        if (profile.playerClass === 'tank') add(10, 'Tank Block');
+      } else add(-25, 'God Mode');
       break;
     case 'rgb':
       if (profile.multiHits >= 2) add(16, 'Multi-Hit +2');
@@ -590,6 +645,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
     case 'lambda':
       if (profile.highCost >= 3) add(16, '2E+ Block');
       else if (profile.highCost === 0) add(-24, 'No 2E+ Cards');
+      if (profile.playerClass === 'tank' && profile.highCost >= 2) add(8, 'Tank Block');
       break;
     case 'cooler':
       if (profile.godMode) add(-30, 'God Mode');
@@ -622,6 +678,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       break;
     case 'badge':
       if (profile.hasZombies) add(22, 'T1 Anti-Revive');
+      else if (profile.isCoop) add(18, 'Team 1.5x Vuln');
       else if (profile.attacks >= 5) add(10, 'T1 1.5x Burst');
       break;
     case 'weekly':
@@ -645,15 +702,18 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       if (profile.godMode) add(-25, 'God Mode');
       else if (profile.blocks / Math.max(1, profile.deckSize) < 0.25) add(16, 'Free 6 Block');
       else add(6, 'Passive Block');
+      if (!profile.godMode && profile.playerClass === 'tank') add(8, 'Tank Block');
       break;
     case 'coroutine':
       if (profile.godMode) add(-25, 'God Mode');
       else if (profile.energies >= 2 || profile.zeroCost >= 3) add(14, 'Spare E -> Block');
       else add(6, 'Fallback Block');
+      if (!profile.godMode && profile.playerClass === 'tank') add(8, 'Tank Block');
       break;
     case 'dongle':
       if (profile.zeroCost >= 3 || profile.draws >= 2) add(14, '3-Card Block');
       else add(5, 'Tempo Block');
+      if (profile.playerClass === 'tank') add(8, 'Tank Block');
       break;
     case 'thermal':
       if (profile.zeroCost >= 3 || profile.draws >= 3) add(14, 'Spam -> Energy');
@@ -690,6 +750,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       break;
     case 'jailbook':
       if (profile.inject >= 2 || profile.idCounts.has('inj_jail')) add(20, 'Confuse Synergy');
+      else if (profile.isCoop) add(16, 'Team Confuse');
       else add(10, 'T1 Confuse');
       break;
     case 'duck':
@@ -759,7 +820,7 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   const drawGain = ((n1.draw || 0) + (n1.td || 0)) - ((n0.draw || 0) + (n0.td || 0));
   if (drawGain > 0) add(drawGain * 16, `+${drawGain} Draw`);
 
-  const enGain = ((n1.en || 0) + (n1.e || 0)) - ((n0.en || 0) + (n0.e || 0));
+  const enGain = ((n1.en || 0) + (n1.e || 0) + (n1.me || 0)) - ((n0.en || 0) + (n0.e || 0) + (n0.me || 0));
   if (enGain > 0) add(enGain * 20, `+${enGain} Energy`);
 
   const copyGain = ((n1.n || 0) + (n1.copies || 0)) - ((n0.n || 0) + (n0.copies || 0));
@@ -777,20 +838,23 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   if (vGain > 0) add(vGain * 14, `+${vGain} Power`);
 
   const timesGain = (n1.times || 1) - (n0.times || 1);
+  const suiteMul = id === 'p_suite' && (profile.weaks >= 1 || profile.vulns >= 1) ? 2 : 1;
   const avgRange0 = n0.lo != null && n0.hi != null ? (n0.lo + n0.hi) / 2 : 0;
   const avgRange1 = n1.lo != null && n1.hi != null ? (n1.lo + n1.hi) / 2 : avgRange0;
-  const dmg0 = (n0.dmg || avgRange0) * (n0.times || 1);
-  const dmg1 = (n1.dmg || avgRange1) * (n1.times || 1);
+  const dmg0 = (n0.dmg || avgRange0) * (n0.times || 1) * suiteMul;
+  const dmg1 = (n1.dmg || avgRange1) * (n1.times || 1) * suiteMul;
   const isAoe = def.target === 'all';
   const effDmgGain = (dmg1 - dmg0) * (isAoe ? 1.55 : 1);
   if (timesGain > 0) add(timesGain * 20, `+${timesGain} Hit`);
   if (effDmgGain > 0) add(Math.min(26, effDmgGain * 1.35), `+${Math.round(dmg1 - dmg0)} Dmg`);
 
-  const blkGain = ((n1.block || 0) + (n1.tb || 0) + (n1.b2 || 0)) - ((n0.block || 0) + (n0.tb || 0) + (n0.b2 || 0));
+  const blkGain = ((n1.block || 0) + (n1.tb || 0) + (n1.b2 || 0) + (n1.mb || 0)) - ((n0.block || 0) + (n0.tb || 0) + (n0.b2 || 0) + (n0.mb || 0));
   if (blkGain > 0) {
     const blkMul = profile.isDarkSlay || profile.godMode ? 0.5 : 2.1;
     add(Math.min(20, blkGain * blkMul), `+${blkGain} Block`);
   }
+  const boostGain = (n1.boost || 0) - (n0.boost || 0);
+  if (boostGain > 0) add(boostGain * 10, `+${boostGain} Ally Atk`);
 
   const healGain = ((n1.heal || 0) + (n1.th || 0)) - ((n0.heal || 0) + (n0.th || 0));
   if (healGain > 0 && !profile.isDarkSlay && !profile.godMode) {
@@ -896,7 +960,9 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
     const atkRatio = profile.deckSize ? profile.attacks / profile.deckSize : 0.4;
     const blkRatio = profile.deckSize ? profile.blocks / profile.deckSize : 0.4;
     add(up ? 10 : 20, 'Basic Starter');
-    if (def.type === 'attack' && atkRatio > 0.42) add(8, 'Excess Attacks');
+    if (def.type === 'attack' && (atkRatio > 0.42 || profile.playerClass === 'tank')) {
+      add(profile.playerClass === 'tank' ? 10 : 8, profile.playerClass === 'tank' ? 'Tank Low Dmg' : 'Excess Attacks');
+    }
     if (def.type === 'skill' && (blkRatio > 0.36 || profile.isDarkSlay || profile.godMode)) add(12, 'Excess Block');
   }
 

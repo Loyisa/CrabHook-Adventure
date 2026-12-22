@@ -146,8 +146,10 @@ export async function bootPatchedGame({ hack, getApi }) {
   hack._raf = iso.taggedRAF;
   hack._rafOn = iso.taggedRAFOn;
   hack._setItem = iso.safeSetItem;
+  hack._removeItem = iso.safeRemoveItem;
   hack._AudioCtx = iso.PatchedAudioCtx;
   hack._Audio = iso.PatchedAudio;
+  hack._WebSocket = iso.PatchedWebSocket;
 
   const waitOrigBootPromise = origStillBooting ? watchOriginalBootFinish() : Promise.resolve();
 

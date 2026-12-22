@@ -10,6 +10,7 @@ export const PROTECT_KEYS = new Set([
   'crab-meta',
   'crab-settings',
   'crab-tape',
+  'crab-room',
 ]);
 
 export const DEFAULT_CFG = {

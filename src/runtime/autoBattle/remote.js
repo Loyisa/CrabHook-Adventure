@@ -130,17 +130,18 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
 
   const has = relicId => relicSet.has(relicId);
   const outgoing = dmg => {
+    // Matches `CoopBattle.outgoing` -> `BattleEngine.outgoing`:
+    // `rgb` (+2) and `major` are already included in `player.st.pride` by `unpack()`; only `boost` & `ferris` (+2) are added here.
     let v =
       (Number(dmg) || 0) +
       (player.st.pride || 0) +
       (player.st.craft || 0) +
       (player.st.boost || 0) +
-      (has('rgb') ? 2 : 0) +
       (run.cls === 'ferris' ? 2 : 0);
-    if (player.st.weak) v = Math.floor(v * 0.75);
-    if (rawB.rule?.mine) v = Math.floor(v * rawB.rule.mine);
+    if (rawB.rule?.mine) v *= rawB.rule.mine;
     if (player.st.focus) v *= 2;
-    return Math.max(0, v);
+    if (player.st.weak) v *= 0.75;
+    return Math.max(0, Math.floor(v));
   };
 
   const nums = card => {
@@ -167,10 +168,10 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
           (player.st.pride || 0) +
           (player.st.craft || 0) +
           (player.st.boost || 0) +
-          (has('rgb') ? 2 : 0) +
           (run.cls === 'ferris' ? 2 : 0);
-        const unscaled = player.st.focus ? Math.round(rendered / 2) : rendered;
-        const raw = player.st.weak ? Math.round(unscaled / 0.75) : unscaled;
+        const unscaled = player.st.focus ? rendered / 2 : rendered;
+        const unboosted = rawB.rule?.mine ? unscaled / rawB.rule.mine : unscaled;
+        const raw = player.st.weak ? Math.round(unboosted / 0.75) : Math.round(unboosted);
         out = { ...base, dmg: Math.max(base.dmg || 7, raw - flatAdd) };
       }
     } else if (def.id === 'd_select') {

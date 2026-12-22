@@ -7,6 +7,7 @@ import zlib from 'node:zlib';
 import { resolveSplitEntry, patchGameCode } from './src/loader/patcher.js';
 import { installIsolation } from './src/loader/isolation.js';
 import { attachCrabHookBridge } from './src/runtime/bridge.js';
+import { scanActiveChoices } from './src/ui/advisorHud.js';
 
 const distDir = path.resolve('./dist');
 const bundleDir = process.env.CRABHOOK_BUNDLE_DIR || '';
@@ -2596,7 +2597,135 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   chRes = advApi.evaluatePicks('choice', [{ id: 'ev_fund_buy', price: 60 }, { id: 'ev_fund_gold' }]);
   assert.equal(chRes.best.id, 'ev_fund_gold', 'fund event takes +25 Gold instead of spending 60G and missing upcoming Pro bill');
 
-  console.log('  [PASS] all 71 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices) assertions passed!');
+  // 6s. Shop Services (`git rm` remove & `Code Review` upgrade) + Stacked Modal Isolation (`scanActiveChoices` scopes to topmost visible `.modal`)!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 120, ch: 1, relics: [], beaten: [],
+    deck: [
+      { id: 'debt' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+      { id: 'borrowck' }, { id: 'borrowck' }, { id: 'static_life' },
+    ],
+  };
+  const shopMixed = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'println', kind: 'card', price: 45 },
+      { id: 'star', kind: 'relic', price: 80 },
+      { id: 'shop_upgrade', kind: 'service', price: 55 },
+      { id: 'shop_remove', kind: 'service', price: 50 },
+    ],
+    { shop: true }
+  );
+  const rmEntry = shopMixed.results.find(x => x.id === 'shop_remove');
+  const upEntry = shopMixed.results.find(x => x.id === 'shop_upgrade');
+  assert.equal(rmEntry.rank, 1, 'Shop counter ranks 50G git rm #1 over weak star relic when deck has debt junk');
+  assert.equal(rmEntry.tag, 'Shred Junk', 'labels junk-shredding git rm service as Shred Junk');
+  assert.ok(upEntry.score >= 70, 'Shop counter scores 55G Code Review high when unupgraded -1 Cost static_life is in deck');
+  assert.equal(upEntry.tag, 'Up: -1 Cost', 'labels Shop Code Review with best upgrade reason (Up: -1 Cost)');
+
+  // Tight Hard Mode Pro bill penalizes Shop services (`Save For Bill`), and fully upgraded deck scores `Nothing To Up`!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 75, ch: 1, hard: { left: 10, no: 1, free: false }, relics: [], beaten: [],
+    deck: [{ id: 'debt', up: true }, { id: 'println', up: true }, { id: 'println', up: true }, { id: 'borrowck', up: true }, { id: 'borrowck', up: true }, { id: 'x_burst', up: true }],
+  };
+  const shopBill = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'shop_remove', kind: 'service', price: 50 },
+      { id: 'shop_upgrade', kind: 'service', price: 55 },
+    ],
+    { shop: true }
+  );
+  assert.equal(shopBill.results[0].tag, 'Save For Bill', 'flags Shop git rm as Save For Bill when 75G-50G < 35G Pro bill');
+  assert.equal(shopBill.results[1].score, 5, 'flags Shop Code Review as 5 when no upgradeable card remains');
+  assert.equal(shopBill.results[1].tag, 'Nothing To Up', 'labels fully-upgraded Shop Code Review as Nothing To Up');
+
+  // Stacked modal isolation in `scanActiveChoices`: opening Shredder/Press/Peek/Settings over Shop MUST hide Shop buy pills!
+  const mkClassList = cls => {
+    const set = new Set(String(cls || '').split(/\s+/).filter(Boolean));
+    return { contains: c => set.has(c) };
+  };
+  const mkShopCard = id => ({
+    disabled: false,
+    classList: mkClassList('card onshelf'),
+    getAttribute: a => (a === 'data-id' ? id : ''),
+    querySelector: () => null,
+    parentElement: null,
+  });
+  const mkShopLot = (text, price, relicId = null) => ({
+    disabled: false,
+    textContent: text,
+    classList: mkClassList('lot'),
+    querySelector: sel => {
+      if (sel.includes('.note')) return { textContent: String(price) };
+      if (sel === '.relic' && relicId) return { style: { backgroundImage: `url(/relics/${relicId}.png)` }, getAttribute: () => '' };
+      return null;
+    },
+  });
+  const shopModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel === 'button.card.onshelf[data-id]') return [mkShopCard('x_burst')];
+      if (sel === 'button.lot:not(.sold)') {
+        return [
+          mkShopLot('bodhi 100', 100, 'bodhi'),
+          mkShopLot('Code Review 55 用压印机升级一张牌。', 55),
+          mkShopLot('git rm 50 用碎纸机删掉一张牌。', 50),
+        ];
+      }
+      return [];
+    },
+  };
+  const mkBenchCard = id => ({
+    disabled: false,
+    classList: mkClassList('card'),
+    getAttribute: a => (a === 'data-id' ? id : ''),
+    querySelector: () => null,
+  });
+  const mkBenchModal = backdrop => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    querySelector: sel => {
+      if (sel === '.leaf') return {};
+      if (sel === 'img.backdrop') return { getAttribute: () => backdrop };
+      if (sel === '.chalk.slate') return { textContent: backdrop.includes('shredder') ? '删掉一张牌' : '升级一张牌' };
+      return null;
+    },
+    querySelectorAll: sel => {
+      if (sel === '.leaf .pocket') return [{ querySelector: () => mkBenchCard('debt') }, { querySelector: () => mkBenchCard('println') }];
+      return [];
+    },
+  });
+  const shredderModal = mkBenchModal('assets/ui/shredder.webp');
+  const pressModal = mkBenchModal('assets/ui/press.webp');
+  const peekModal = { hidden: false, style: {}, classList: mkClassList('modal peek'), querySelector: () => null, querySelectorAll: () => [] };
+  const settingsModal = { hidden: false, style: {}, classList: mkClassList('modal'), querySelector: () => null, querySelectorAll: () => [] };
+
+  const mkDoc = modals => ({ querySelectorAll: sel => (sel === '.modal' ? modals : []) });
+  const scanShopOnly = scanActiveChoices(mkDoc([shopModal]), new Map());
+  assert.equal(scanShopOnly.shop, true, 'detects Shop when Shop is the topmost modal');
+  assert.deepEqual(
+    scanShopOnly.entries.map(e => `${e.kind}:${e.id}`),
+    ['card:x_burst', 'relic:bodhi', 'service:shop_upgrade', 'service:shop_remove'],
+    'Shop scan includes shelf card, relic, Code Review upgrade service, and git rm remove service'
+  );
+
+  const scanShopShred = scanActiveChoices(mkDoc([shopModal, shredderModal]), new Map());
+  assert.equal(scanShopShred.kind, 'remove', 'when Shredder opens over Shop, detects ONLY remove (Shredder)');
+  assert.equal(scanShopShred.shop, false, 'Shop buy pills are completely suppressed while Shredder is on top');
+  assert.deepEqual(scanShopShred.entries.map(e => e.id), ['debt', 'println'], 'exposes Shredder deck cards for DEL #1');
+
+  const scanShopPress = scanActiveChoices(mkDoc([shopModal, pressModal]), new Map());
+  assert.equal(scanShopPress.kind, 'upgrade', 'when Press opens over Shop, detects ONLY upgrade (Press)');
+  assert.equal(scanShopPress.shop, false, 'Shop buy pills are completely suppressed while Press is on top');
+
+  assert.equal(scanActiveChoices(mkDoc([shopModal, peekModal]), new Map()), null, 'Peek over Shop hides all pills cleanly');
+  assert.equal(scanActiveChoices(mkDoc([shopModal, settingsModal]), new Map()), null, 'Settings/Deck over Shop hides all pills cleanly');
+
+  console.log('  [PASS] all 87 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
@@ -3348,6 +3477,20 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   ch = coopApi.getBattleHint();
   assert.equal(ch.reason, 'KILL ALL', 'after revive event, co-op php/old-affix enemy spots true 2nd-life KILL ALL');
 
+  // 5) `rgb` relic already lives in `player.st.pride` via `unpack()` -> `remote.js` must NOT double-count +2 dmg!
+  remoteBv.run.relics = ['rgb'];
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 9 }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 50, maxHp: 62, block: 20, st: { pride: 2 } },
+    enemies: [{ i: 0, id: 'e0', hp: 9, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 60, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'KILL ALL', 'does not double-count rgb relic (+2 already in pride:2 -> 6+2=8 < 9 HP)');
+  remoteBv.run.relics = [];
+
   // 8) Class-aware Co-op Deck Advisor (`ferris` multi-hit +2/hit, `tank` removes `println` & loves `bodhi`, `badge` team vuln)
   const upCoop = coopApi.evaluatePicks('upgrade', [{ id: 'p_ward' }, { id: 'p_power' }, { id: 'p_review' }]);
   assert.ok(upCoop.results[0].tag.includes('Block'), 'recognizes p_ward +mb block upgrade');
@@ -3374,7 +3517,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 88 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 89 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

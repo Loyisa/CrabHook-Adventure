@@ -198,43 +198,104 @@ function detectShopCardPrice(cardEl) {
   return { price: bestPrice, poor: bestPoor };
 }
 
-function scanActiveChoices(doc, nameToId) {
-  if (!doc || doc.querySelector('.modal.peek')) return null;
+function matchShopServiceId(el) {
+  const txt = String(el?.textContent || '');
+  if (/git rm|碎纸机删掉一张牌|删掉一张牌/.test(txt)) return 'shop_remove';
+  if (/Code Review|压印机升级一张牌|升级一张牌/.test(txt)) return 'shop_upgrade';
+  return null;
+}
+
+export function scanActiveChoices(doc, nameToId) {
+  if (!doc) return null;
+  // Scope strictly to the topmost visible `.modal` in the Vue modal stack (`qf`),
+  // so stacked modals (e.g. Shop -> Shredder/Press/Peek/Settings/Deck) NEVER bleed background pills through!
+  const modals = [...doc.querySelectorAll('.modal')].filter(
+    el => el && !el.hidden && el.style?.display !== 'none'
+  );
+  if (!modals.length) return null;
+  const topModal = modals[modals.length - 1];
+  if (topModal.classList?.contains('peek')) return null;
 
   // 1. PickCard modal (battle reward / chest / Dark Mode stash): `.modal:not(.vend) .row > button.card[data-id]`
-  const pickCards = [...doc.querySelectorAll('.modal:not(.vend) .row > button.card[data-id]')].filter(
-    el => !el.disabled
-  );
-  if (pickCards.length >= 2) {
-    return {
-      kind: 'card',
-      shop: false,
-      entries: pickCards.map(el => ({
-        el,
+  if (!topModal.classList?.contains('vend')) {
+    const pickCards = [...topModal.querySelectorAll('.row > button.card[data-id]')].filter(
+      el => !el.disabled
+    );
+    if (pickCards.length >= 2) {
+      return {
         kind: 'card',
-        id: el.getAttribute('data-id'),
-        up: el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || ''),
-        bugs: extractCardBugs(el),
+        shop: false,
+        entries: pickCards.map(el => ({
+          el,
+          kind: 'card',
+          id: el.getAttribute('data-id'),
+          up: el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || ''),
+          bugs: extractCardBugs(el),
+          price: 0,
+          poor: false,
+        })),
+      };
+    }
+
+    // 2. PickRelic modal (3-choose-1 relic reward): `.modal:not(.vend) .row > button.rcard`
+    const pickRelics = [...topModal.querySelectorAll('.row > button.rcard')].filter(
+      el => !el.disabled
+    );
+    if (pickRelics.length >= 2) {
+      const entries = pickRelics
+        .map(el => ({ el, kind: 'relic', id: extractRelicId(el, nameToId), price: 0, poor: false }))
+        .filter(x => x.id);
+      if (entries.length >= 2) return { kind: 'relic', shop: false, entries };
+    }
+  }
+
+  // 3. Bench modal (Upgrade `press` / Remove `shredder` / Copy `press` with copy title)
+  if (topModal.classList?.contains('scene') && topModal.querySelector('.leaf')) {
+    const backdropSrc = topModal.querySelector('img.backdrop')?.getAttribute('src') || '';
+    const slateText = topModal.querySelector('.chalk.slate')?.textContent || '';
+    const isShredder = backdropSrc.includes('shredder');
+    const isCopy = !isShredder && /复制|多出来/.test(slateText);
+    const benchKind = isShredder ? 'remove' : isCopy ? 'copy' : 'upgrade';
+    const pockets = [...topModal.querySelectorAll('.leaf .pocket')];
+    const navBtns = [...topModal.querySelectorAll('nav.tabs > button')];
+    const activePageIdx = Math.max(0, navBtns.findIndex(b => b.classList.contains('on')));
+    const entries = [];
+    const doneIndices = new Set();
+    for (let pi = 0; pi < pockets.length; pi++) {
+      const slotIndex = activePageIdx * 8 + pi;
+      const cardEl = pockets[pi].querySelector('button.card[data-id]');
+      if (!cardEl || cardEl.disabled || cardEl.classList.contains('made')) {
+        doneIndices.add(slotIndex);
+        continue;
+      }
+      entries.push({
+        el: cardEl,
+        kind: benchKind,
+        id: cardEl.getAttribute('data-id'),
+        up: cardEl.classList.contains('up') || /\+/.test(cardEl.querySelector('.name, b, h4')?.textContent || ''),
+        bugs: extractCardBugs(cardEl),
         price: 0,
         poor: false,
-      })),
-    };
+        slotIndex,
+      });
+    }
+    if (entries.length) {
+      return {
+        kind: benchKind,
+        shop: false,
+        bench: true,
+        activePageIdx,
+        totalPages: Math.max(1, navBtns.length),
+        navEl: topModal.querySelector('nav.tabs'),
+        doneIndices,
+        entries,
+      };
+    }
   }
 
-  // 2. PickRelic modal (3-choose-1 relic reward): `.modal:not(.vend) .row > button.rcard`
-  const pickRelics = [...doc.querySelectorAll('.modal:not(.vend) .row > button.rcard')].filter(
-    el => !el.disabled
-  );
-  if (pickRelics.length >= 2) {
-    const entries = pickRelics
-      .map(el => ({ el, kind: 'relic', id: extractRelicId(el, nameToId), price: 0, poor: false }))
-      .filter(x => x.id);
-    if (entries.length >= 2) return { kind: 'relic', shop: false, entries };
-  }
-
-  // 3. Shop & RelicShop (`.card.onshelf` + `.lot:not(.sold)`)
-  const shopCards = [...doc.querySelectorAll('button.card.onshelf[data-id]')].filter(el => !el.disabled);
-  const shopLots = [...doc.querySelectorAll('button.lot:not(.sold)')].filter(el => !el.disabled);
+  // 4. Shop & RelicShop (`.card.onshelf` + `.lot:not(.sold)` incl. Upgrade & Remove services!)
+  const shopCards = [...topModal.querySelectorAll('button.card.onshelf[data-id]')].filter(el => !el.disabled);
+  const shopLots = [...topModal.querySelectorAll('button.lot:not(.sold)')].filter(el => !el.disabled);
   if (shopCards.length || shopLots.length) {
     const entries = [];
     for (const el of shopCards) {
@@ -250,17 +311,24 @@ function scanActiveChoices(doc, nameToId) {
       });
     }
     for (const el of shopLots) {
-      const id = extractRelicId(el, nameToId);
-      if (!id) continue;
       const priceEl = el.querySelector('.note b i, .price');
       const price = parsePriceText(priceEl?.textContent || '');
-      entries.push({ el, kind: 'relic', id, price, poor: el.classList.contains('poor') });
+      const poor = el.classList.contains('poor');
+      const rid = extractRelicId(el, nameToId);
+      if (rid) {
+        entries.push({ el, kind: 'relic', id: rid, price, poor });
+        continue;
+      }
+      const svcId = matchShopServiceId(el);
+      if (svcId) {
+        entries.push({ el, kind: 'service', id: svcId, price, poor });
+      }
     }
     if (entries.length) return { kind: shopCards.length ? 'mixed' : 'relic', shop: true, entries };
   }
 
-  // 4. Chapter 2 Vending Machine (`.modal.vend .inside .slot` + `.ptag` prices)
-  const vendModal = doc.querySelector('.modal.vend .inside');
+  // 5. Chapter 2 Vending Machine (`.modal.vend .inside .slot` + `.ptag` prices)
+  const vendModal = topModal.classList?.contains('vend') ? topModal.querySelector('.inside') : null;
   if (vendModal) {
     const priceByCode = new Map();
     for (const ptag of vendModal.querySelectorAll('.ptag:not(.sold)')) {
@@ -296,57 +364,11 @@ function scanActiveChoices(doc, nameToId) {
     if (entries.length) return { kind: 'mixed', shop: true, entries };
   }
 
-  // 5. Bench modal (Upgrade `press` / Remove `shredder` / Copy `press` with copy title)
-  const benchScene = doc.querySelector('.modal.scene .leaf')?.closest('.modal.scene');
-  if (benchScene) {
-    const backdropSrc = benchScene.querySelector('img.backdrop')?.getAttribute('src') || '';
-    const slateText = benchScene.querySelector('.chalk.slate')?.textContent || '';
-    const isShredder = backdropSrc.includes('shredder');
-    const isCopy = !isShredder && /复制|多出来/.test(slateText);
-    const benchKind = isShredder ? 'remove' : isCopy ? 'copy' : 'upgrade';
-    const pockets = [...benchScene.querySelectorAll('.leaf .pocket')];
-    const navBtns = [...benchScene.querySelectorAll('nav.tabs > button')];
-    const activePageIdx = Math.max(0, navBtns.findIndex(b => b.classList.contains('on')));
-    const entries = [];
-    const doneIndices = new Set();
-    for (let pi = 0; pi < pockets.length; pi++) {
-      const slotIndex = activePageIdx * 8 + pi;
-      const cardEl = pockets[pi].querySelector('button.card[data-id]');
-      if (!cardEl || cardEl.disabled || cardEl.classList.contains('made')) {
-        doneIndices.add(slotIndex);
-        continue;
-      }
-      entries.push({
-        el: cardEl,
-        kind: benchKind,
-        id: cardEl.getAttribute('data-id'),
-        up: cardEl.classList.contains('up') || /\+/.test(cardEl.querySelector('.name, b, h4')?.textContent || ''),
-        bugs: extractCardBugs(cardEl),
-        price: 0,
-        poor: false,
-        slotIndex,
-      });
-    }
-    if (entries.length) {
-      return {
-        kind: benchKind,
-        shop: false,
-        bench: true,
-        activePageIdx,
-        totalPages: Math.max(1, navBtns.length),
-        navEl: benchScene.querySelector('nav.tabs'),
-        doneIndices,
-        entries,
-      };
-    }
-  }
-
   // 6. Hard Mode AI Forge (`.modal.gpt`): Stage 1 (Prompt selection) & Stage 2 (Generated card Take / Redo / Drop)
-  const gptModal = doc.querySelector('.modal.gpt');
-  if (gptModal) {
-    const degraded = Boolean(gptModal.querySelector('.limit'));
+  if (topModal.classList?.contains('gpt')) {
+    const degraded = Boolean(topModal.querySelector('.limit'));
     // Stage 1: prompt choices inside `.hello`
-    const promptBtns = [...gptModal.querySelectorAll('.hello > button:not(.no)')].filter(el => !el.disabled);
+    const promptBtns = [...topModal.querySelectorAll('.hello > button:not(.no)')].filter(el => !el.disabled);
     if (promptBtns.length >= 2) {
       const entries = promptBtns
         .map(el => ({
@@ -365,7 +387,7 @@ function scanActiveChoices(doc, nameToId) {
     }
 
     // Stage 2: active generated card + `.pills` actions inside `.thread .ans:not(.old)`
-    const activeAns = gptModal.querySelector('.thread .ans:not(.old)');
+    const activeAns = topModal.querySelector('.thread .ans:not(.old)');
     const cardEl = activeAns?.querySelector('.code.made .card[data-id]');
     const pillsEl = activeAns?.querySelector('.pills');
     if (cardEl && pillsEl) {
@@ -376,8 +398,8 @@ function scanActiveChoices(doc, nameToId) {
       const takeBtn = pillsEl.querySelector('button.black');
       const dropBtn = pillsEl.querySelector('button.quiet');
       const redoBtn = [...pillsEl.querySelectorAll('button')].find(b => b !== takeBtn && b !== dropBtn) || null;
-      const attempts = Math.max(1, gptModal.querySelectorAll('.thread .ans').length);
-      const scrollEl = activeAns.closest('.thread')?.parentElement || gptModal;
+      const attempts = Math.max(1, topModal.querySelectorAll('.thread .ans').length);
+      const scrollEl = activeAns.closest('.thread')?.parentElement || topModal;
       return {
         kind: 'forgeResult',
         forgeResult: true,
@@ -396,7 +418,7 @@ function scanActiveChoices(doc, nameToId) {
   }
 
   // 7. Endless Loop Route selection (`.modal .routes > button.route`)
-  const routeBtns = [...doc.querySelectorAll('.modal .routes > button.route')].filter(el => !el.disabled);
+  const routeBtns = [...topModal.querySelectorAll('.routes > button.route')].filter(el => !el.disabled);
   if (routeBtns.length >= 2) {
     const entries = routeBtns.map(el => {
       const ruleText = el.querySelector('.law i, .law')?.textContent || '';
@@ -417,7 +439,7 @@ function scanActiveChoices(doc, nameToId) {
   }
 
   // 8. Gameplay Choices modal (`.modal .choices > button`: Boon / Campfire / Mystery Events / Hard Mode ATM)
-  const choiceBtns = [...doc.querySelectorAll('.modal .choices > button')];
+  const choiceBtns = [...topModal.querySelectorAll('.choices > button')];
   if (choiceBtns.length >= 2) {
     const raw = choiceBtns.map(el => ({
       el,
@@ -792,12 +814,13 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     if (!evalRes || !visibleResults?.length) return clear();
 
     const sig =
+      `${detected.kind}|` +
       (evalRes.recommendSkip ? 'S|' : '') +
       (bestPageHint > 0 ? `P${bestPageHint}|` : '') +
       visibleEntries
         .map((e, i) => {
           const r = visibleResults[i];
-          return `${e.id}:${r.score}:${r.rank}:${r.affordable ? 1 : 0}:${(e.bugs || []).join(',')}:${Math.round(e.rect.left)},${Math.round(e.rect.top)},${Math.round(e.rect.width)}`;
+          return `${e.id}:${r.score}:${r.rank}:${r.affordable ? 1 : 0}:${r.tag || ''}:${(e.bugs || []).join(',')}:${Math.round(e.rect.left)},${Math.round(e.rect.top)},${Math.round(e.rect.width)}`;
         })
         .join(';');
     if (sig === lastSig) return;

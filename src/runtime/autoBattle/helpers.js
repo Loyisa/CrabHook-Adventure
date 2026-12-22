@@ -68,7 +68,9 @@ export function createAutoHelpers(H, S) {
       if (b.rule?.dmg) est *= b.rule.dmg;
       if (foe.st?.weak) est *= 0.75;
       if (b.player?.st?.vuln) est *= 1.5;
-      return adjHit(Math.max(0, Math.floor(est)));
+      let hit = Math.max(0, Math.floor(est));
+      if (b.player?.st?.half) hit = Math.ceil(hit / 2);
+      return adjHit(hit);
     }
     return 0;
   };

@@ -1076,7 +1076,9 @@ export function evaluateChoices(H, S, kind, items, opts = {}) {
                 ? scoreRouteChoice(item, profile, S)
                 : itemKind === 'choice'
                   ? scoreEventChoice(item, profile, S)
-                  : scoreCardPick(item, profile, S, {
+                  : itemKind === 'service'
+                    ? scoreShopService(item, profile, S)
+                    : scoreCardPick(item, profile, S, {
                     price: itemPrice,
                     poor: itemPoor,
                     forge: !!opts.forge,
@@ -1096,20 +1098,20 @@ export function evaluateChoices(H, S, kind, items, opts = {}) {
     return sorted;
   };
 
-  // In mixed shops (cards + relics shown simultaneously), rank cards and relics separately
-  // so players clearly see BOTH the best card on the shelf AND the best relic on the counter!
+  // In mixed shops (cards + relics/services shown simultaneously), rank shelf cards and counter items separately
+  // so players clearly see BOTH the best card on the shelf AND the best relic/upgrade/remove on the counter!
   const cardGroup = scored.filter(x => x.kind === 'card');
-  const relicGroup = scored.filter(x => x.kind === 'relic');
+  const counterGroup = scored.filter(x => x.kind === 'relic' || x.kind === 'service');
   let best = null;
-  if (opts.shop && cardGroup.length && relicGroup.length) {
+  if (opts.shop && cardGroup.length && counterGroup.length) {
     const bestCard = rankGroup(cardGroup)[0];
-    const bestRelic = rankGroup(relicGroup)[0];
+    const bestCounter = rankGroup(counterGroup)[0];
     best =
-      bestCard && bestRelic
-        ? (bestCard.affordable !== bestRelic.affordable
-            ? (bestCard.affordable ? bestCard : bestRelic)
-            : (bestRelic.score >= bestCard.score ? bestRelic : bestCard))
-        : (bestCard || bestRelic || null);
+      bestCard && bestCounter
+        ? (bestCard.affordable !== bestCounter.affordable
+            ? (bestCard.affordable ? bestCard : bestCounter)
+            : (bestCounter.score >= bestCard.score ? bestCounter : bestCard))
+        : (bestCard || bestCounter || null);
   } else {
     best = rankGroup(scored)[0] || null;
   }
@@ -1426,6 +1428,92 @@ export function scoreEventChoice(choiceInput, profile, S) {
   return {
     id,
     kind: 'choice',
+    score: clamp(Math.round(score), 1, 99),
+    affordable,
+    price,
+    reasons: [tag],
+    tag,
+  };
+}
+
+export function scoreShopService(serviceInput, profile, S) {
+  const { CARDS } = S;
+  const id = typeof serviceInput === 'string' ? serviceInput : (serviceInput?.id || '');
+  const price = Number(serviceInput?.price) || 0;
+  const affordable = serviceInput?.poor ? false : (price <= 0 || profile.gold >= price);
+  const deck = profile.run?.deck || [];
+  const hard = profile.run?.hard || null;
+  const hardBillLeft = hard?.left != null ? Number(hard.left) : null;
+  const hardBillNo = Number(hard?.no || 1);
+  const hardNextBill = 35 + Math.max(0, hardBillNo - 1) * 4;
+  const billTight = Boolean(
+    hard && !hard.free && hardBillLeft != null && hardBillLeft <= 18 && price > 0 && profile.gold - price < hardNextBill
+  );
+
+  let score = 40;
+  let tag = 'Service';
+
+  if (id === 'shop_remove') {
+    if (deck.length <= 5) {
+      score = 15;
+      tag = 'Deck Too Thin';
+    } else {
+      let bestRm = null;
+      for (const c of deck) {
+        const r = scoreCardRemove(c, profile, S);
+        if (!bestRm || r.score > bestRm.score) bestRm = r;
+      }
+      score = bestRm ? bestRm.score - 4 : 45;
+      if (price > 0) {
+        if (price <= 55) score += 4;
+        else if (price >= 115) score -= 22;
+        else if (price >= 90) score -= 14;
+        else if (price >= 70) score -= 6;
+      }
+      if (billTight) {
+        score -= 22;
+        tag = 'Save For Bill';
+      } else if (bestRm && bestRm.score >= 88) {
+        tag = 'Shred Junk';
+      } else if (bestRm && bestRm.score >= 68) {
+        tag = profile.deckSize >= 13 ? 'Thin Deck' : 'Shred Weak';
+      } else {
+        tag = price >= 90 ? 'Pricey Trim' : 'Trim Card';
+      }
+    }
+  } else if (id === 'shop_upgrade') {
+    const eligible = deck.filter(
+      c => !c.up && CARDS?.[c.id]?.up && Object.keys(CARDS[c.id].up).length > 0
+    );
+    if (!eligible.length) {
+      score = 5;
+      tag = 'Nothing To Up';
+    } else {
+      let bestUp = null;
+      for (const c of eligible) {
+        const r = scoreCardUpgrade(c, profile, S);
+        if (!bestUp || r.score > bestUp.score) bestUp = r;
+      }
+      score = bestUp ? bestUp.score - 6 : 50;
+      if (price > 0) {
+        if (price >= 105) score -= 20;
+        else if (price >= 85) score -= 12;
+        else if (price >= 70) score -= 6;
+      }
+      if (billTight) {
+        score -= 22;
+        tag = 'Save For Bill';
+      } else if (bestUp?.reasons?.length && bestUp.score >= 68) {
+        tag = `Up: ${bestUp.reasons[0]}`;
+      } else {
+        tag = price >= 85 ? 'Pricey Up' : 'Upgrade Card';
+      }
+    }
+  }
+
+  return {
+    id,
+    kind: 'service',
     score: clamp(Math.round(score), 1, 99),
     affordable,
     price,

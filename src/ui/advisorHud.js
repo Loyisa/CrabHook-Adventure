@@ -259,35 +259,51 @@ export function scanActiveChoices(doc, nameToId) {
     const pockets = [...topModal.querySelectorAll('.leaf .pocket')];
     const navBtns = [...topModal.querySelectorAll('nav.tabs > button')];
     const activePageIdx = Math.max(0, navBtns.findIndex(b => b.classList.contains('on')));
+    const hasLoaded = Boolean(topModal.querySelector('.card.loaded, .slice'));
     const entries = [];
     const doneIndices = new Set();
+    const madeIndices = new Set();
+    const emptyIndices = new Set();
     for (let pi = 0; pi < pockets.length; pi++) {
       const slotIndex = activePageIdx * 8 + pi;
       const cardEl = pockets[pi].querySelector('button.card[data-id]');
-      if (!cardEl || cardEl.disabled || cardEl.classList.contains('made')) {
+      if (!cardEl) {
         doneIndices.add(slotIndex);
+        emptyIndices.add(slotIndex);
+        continue;
+      }
+      const isUpCard =
+        cardEl.classList.contains('up') ||
+        /\+/.test(cardEl.querySelector('.name, b, h4')?.textContent || '');
+      if (cardEl.disabled || cardEl.classList.contains('made') || (benchKind === 'upgrade' && isUpCard)) {
+        doneIndices.add(slotIndex);
+        madeIndices.add(slotIndex);
         continue;
       }
       entries.push({
         el: cardEl,
         kind: benchKind,
         id: cardEl.getAttribute('data-id'),
-        up: cardEl.classList.contains('up') || /\+/.test(cardEl.querySelector('.name, b, h4')?.textContent || ''),
+        up: isUpCard,
         bugs: extractCardBugs(cardEl),
         price: 0,
         poor: false,
         slotIndex,
       });
     }
-    if (entries.length) {
+    if (entries.length || madeIndices.size || emptyIndices.size) {
       return {
         kind: benchKind,
         shop: false,
         bench: true,
+        modalEl: topModal,
         activePageIdx,
         totalPages: Math.max(1, navBtns.length),
         navEl: topModal.querySelector('nav.tabs'),
+        hasLoaded,
         doneIndices,
+        madeIndices,
+        emptyIndices,
         entries,
       };
     }
@@ -474,9 +490,36 @@ export function scanActiveChoices(doc, nameToId) {
   return null;
 }
 
+export function syncBenchDoneSlots(benchState, detected, eligibleCount = 0) {
+  if (!detected?.bench || !detected.modalEl) {
+    benchState.modalEl = null;
+    benchState.doneSlots.clear();
+    return new Set();
+  }
+  if (benchState.modalEl !== detected.modalEl) {
+    benchState.modalEl = detected.modalEl;
+    benchState.doneSlots.clear();
+  }
+  for (const e of detected.entries || []) {
+    if (e.slotIndex != null) benchState.doneSlots.delete(e.slotIndex);
+  }
+  for (const idx of detected.madeIndices || []) {
+    benchState.doneSlots.add(idx);
+  }
+  if (detected.kind === 'remove' && !detected.hasLoaded) {
+    for (const idx of detected.emptyIndices || []) {
+      if (idx < eligibleCount) benchState.doneSlots.add(idx);
+    }
+  }
+  const merged = new Set(benchState.doneSlots);
+  for (const idx of detected.doneIndices || []) merged.add(idx);
+  return merged;
+}
+
 export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
   let lastSig = '';
   let nameToId = new Map();
+  const benchState = { modalEl: null, doneSlots: new Set() };
 
   const refreshRelicIndex = api => {
     if (nameToId.size > 0 || !api?.getRelics) return;
@@ -694,6 +737,8 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     if (!st?.inRun) return clear();
 
     if (st.inBattle) {
+      benchState.modalEl = null;
+      benchState.doneSlots.clear();
       if (!cfg.agiBattle || !api.getBattleHint) return clear();
       return renderBattleHint(api);
     }
@@ -702,7 +747,11 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
 
     refreshRelicIndex(api);
     const detected = scanActiveChoices(document, nameToId);
-    if (!detected || !detected.entries.length) return clear();
+    if (!detected?.bench) {
+      benchState.modalEl = null;
+      benchState.doneSlots.clear();
+    }
+    if (!detected || (!detected.entries.length && !detected.bench)) return clear();
     if (detected.kind === 'upgrade' && !cfg.agiUpgrade) return clear();
     if ((detected.kind === 'remove' || detected.kind === 'copy') && !cfg.agiRemove) return clear();
     if (!detected.bench && !cfg.agiPick) return clear();
@@ -788,7 +837,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     const visibleEntries = detected.entries
       .map(entry => ({ ...entry, rect: entry.el.getBoundingClientRect() }))
       .filter(e => e.rect.width > 18 && e.rect.height > 18);
-    if (!visibleEntries.length) return clear();
+    if (!visibleEntries.length && !detected.bench) return clear();
 
     let evalRes = null;
     let visibleResults = null;
@@ -796,10 +845,13 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
 
     // For multi-page Bench (Upgrade / Remove / Copy), score the ENTIRE eligible deck globally
     // so ranks stay accurate across pages and point to the right page when global #1 isn't on the current page!
+    // Persist already-upgraded / already-shredded slots per open Bench modal so flipping pages during multi-pick
+    // (`count > 1`, where `run.deck` is not mutated until modal close) never ping-pongs back to finished slots!
     if (detected.bench && api.getDeckSnapshot) {
       const fullDeck = api.getDeckSnapshot();
       const eligible =
         detected.kind === 'upgrade' ? fullDeck.filter(c => c.canUp) : fullDeck;
+      const doneAll = syncBenchDoneSlots(benchState, detected, eligible.length);
       const matchesDeck =
         eligible.length > 0 &&
         visibleEntries.every(e => eligible[e.slotIndex]?.id === e.id);
@@ -807,7 +859,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         const activePool = [];
         const slotToPoolIdx = new Map();
         for (let idx = 0; idx < eligible.length; idx++) {
-          if (detected.doneIndices?.has(idx)) continue;
+          if (doneAll.has(idx)) continue;
           slotToPoolIdx.set(idx, activePool.length);
           activePool.push({ ...eligible[idx], origIdx: idx });
         }
@@ -827,7 +879,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       }
     }
 
-    if (!evalRes) {
+    if (!evalRes && visibleEntries.length) {
       evalRes = api.evaluatePicks(
         detected.kind,
         visibleEntries.map(e => ({
@@ -844,12 +896,12 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       );
       visibleResults = evalRes?.results || null;
     }
-    if (!evalRes || !visibleResults?.length) return clear();
+    if (!evalRes || (!visibleResults?.length && bestPageHint <= 0)) return clear();
 
     const sig =
       `${detected.kind}|` +
       (evalRes.recommendSkip ? 'S|' : '') +
-      (bestPageHint > 0 ? `P${bestPageHint}|` : '') +
+      (bestPageHint > 0 ? `P${bestPageHint}:${evalRes.best?.score || 0}|` : '') +
       visibleEntries
         .map((e, i) => {
           const r = visibleResults[i];

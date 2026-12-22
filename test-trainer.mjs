@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import { resolveSplitEntry, patchGameCode } from './src/loader/patcher.js';
 import { installIsolation } from './src/loader/isolation.js';
 import { attachCrabHookBridge } from './src/runtime/bridge.js';
-import { scanActiveChoices } from './src/ui/advisorHud.js';
+import { scanActiveChoices, syncBenchDoneSlots } from './src/ui/advisorHud.js';
 
 const distDir = path.resolve('./dist');
 const bundleDir = process.env.CRABHOOK_BUNDLE_DIR || '';
@@ -2797,6 +2797,88 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.equal(scanActiveChoices(mkDoc([shopModal, peekModal]), new Map()), null, 'Peek over Shop hides all pills cleanly');
   assert.equal(scanActiveChoices(mkDoc([shopModal, settingsModal]), new Map()), null, 'Settings/Deck over Shop hides all pills cleanly');
 
+  // 6t. Multi-page Bench persistent finished-slot tracking (fixes Upgrade 2x / Remove 2x Page 1 <-> Page 2 ping-pong!):
+  //     When slot 11 (`coffee+`) gets `.made` on Page 2 during a multi-pick Press (before `run.deck` is mutated on close),
+  //     flipping back to Page 1 MUST remember slot 11 is already upgraded and NOT send the user back to Page 2!
+  const benchState = { modalEl: null, doneSlots: new Set() };
+  const mkBenchCardOpt = (id, { made = false, up = false } = {}) => ({
+    disabled: false,
+    classList: mkClassList(['card', made ? 'made' : '', up ? 'up' : ''].filter(Boolean).join(' ')),
+    getAttribute: a => (a === 'data-id' ? id : ''),
+    querySelector: () => (up ? { textContent: `${id}+` } : null),
+  });
+  const mkPagedPressModal = (pageIdx, pockets, { hasLoaded = false } = {}) => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    querySelector: sel => {
+      if (sel === '.leaf') return {};
+      if (sel === 'img.backdrop') return { getAttribute: () => 'assets/ui/press.webp' };
+      if (sel === '.chalk.slate') return { textContent: '升级一张牌' };
+      if (sel === '.card.loaded, .slice') return hasLoaded ? {} : null;
+      return null;
+    },
+    querySelectorAll: sel => {
+      if (sel === '.leaf .pocket') return pockets.map(c => ({ querySelector: () => c }));
+      if (sel === 'nav.tabs > button') return [0, 1].map(i => ({ classList: mkClassList(i === pageIdx ? 'on' : '') }));
+      return [];
+    },
+  });
+  const sharedPressModal = mkPagedPressModal(1, [
+    mkBenchCardOpt('println'),
+    mkBenchCardOpt('println'),
+    mkBenchCardOpt('println'),
+    mkBenchCardOpt('zero_cost', { made: true, up: true }),
+    null, null, null, null,
+  ]);
+  const scanPage2 = scanActiveChoices(mkDoc([sharedPressModal]), new Map());
+  assert.ok(scanPage2.madeIndices.has(11), 'marks upgraded .made card at slot 11 on Page 2 in madeIndices');
+  assert.equal(scanPage2.entries.some(e => e.slotIndex === 11), false, 'excludes already-upgraded slot 11 from Page 2 active entries');
+  let doneMerged = syncBenchDoneSlots(benchState, scanPage2, 12);
+  assert.ok(doneMerged.has(11), 'records slot 11 in persistent benchState on Page 2');
+
+  // Now flip SAME press modal back to Page 1 (slots 0..7 are all unupgraded; slot 11 is no longer in DOM!)
+  sharedPressModal.querySelectorAll = sel => {
+    if (sel === '.leaf .pocket') return Array.from({ length: 8 }, () => ({ querySelector: () => mkBenchCardOpt('println') }));
+    if (sel === 'nav.tabs > button') return [0, 1].map(i => ({ classList: mkClassList(i === 0 ? 'on' : '') }));
+    return [];
+  };
+  const scanPage1 = scanActiveChoices(mkDoc([sharedPressModal]), new Map());
+  doneMerged = syncBenchDoneSlots(benchState, scanPage1, 12);
+  assert.ok(doneMerged.has(11), 'remembers already-upgraded slot 11 after flipping back to Page 1 (prevents Page 1 <-> Page 2 ping-pong)');
+
+  // Closing the bench modal resets persistent `benchState` cleanly for the next Bench visit!
+  doneMerged = syncBenchDoneSlots(benchState, null, 12);
+  assert.equal(doneMerged.size, 0, 'clears benchState when Bench modal closes');
+
+  // Shredder multi-pick: empty pocket persists ONLY when `!hasLoaded` (not while a card is temporarily loaded onto machine!)
+  const sharedShredModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    _loaded: true,
+    querySelector(sel) {
+      if (sel === '.leaf') return {};
+      if (sel === 'img.backdrop') return { getAttribute: () => 'assets/ui/shredder.webp' };
+      if (sel === '.chalk.slate') return { textContent: '删掉一张牌' };
+      if (sel === '.card.loaded, .slice') return this._loaded ? {} : null;
+      return null;
+    },
+    querySelectorAll: sel => {
+      if (sel === '.leaf .pocket') return [mkBenchCardOpt('println'), null, null, null, null, null, null, null].map(c => ({ querySelector: () => c }));
+      if (sel === 'nav.tabs > button') return [0, 1].map(i => ({ classList: mkClassList(i === 1 ? 'on' : '') }));
+      return [];
+    },
+  };
+  const scanShredLoaded = scanActiveChoices(mkDoc([sharedShredModal]), new Map());
+  syncBenchDoneSlots(benchState, scanShredLoaded, 10);
+  assert.equal(benchState.doneSlots.has(9), false, 'does NOT permanently commit temporarily loaded shredder slot 9 while hasLoaded is true');
+  sharedShredModal._loaded = false;
+  const scanShredDone = scanActiveChoices(mkDoc([sharedShredModal]), new Map());
+  syncBenchDoneSlots(benchState, scanShredDone, 10);
+  assert.equal(benchState.doneSlots.has(9), true, 'permanently records shredded slot 9 once !hasLoaded so flipping to Page 1 skips it');
+  assert.equal(benchState.doneSlots.has(10), false, 'ignores trailing empty pockets >= eligibleCount');
+
   // Full 10-card starting deck Remove tie-break: Tank removes `println` over `borrowck` (NOT 98-tie!), NG+/Excess-Block removes `borrowck` over `println`!
   advState.run = {
     hp: 80, maxHp: 92, gold: 50, ch: 1, cls: 'tank', relics: [], beaten: [],
@@ -2838,7 +2920,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.equal(shopCleanCounter.best.id, 'ssd', 'Shop counter ranks S-tier ssd ahead of basic starter trim when deck has 0 junk');
   assert.notEqual(shopCleanCounter.results[1].tag, 'Shred Junk', 'Shop git rm does not falsely label basic starter trim as Shred Junk');
 
-  console.log('  [PASS] all 104 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  console.log('  [PASS] all 112 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

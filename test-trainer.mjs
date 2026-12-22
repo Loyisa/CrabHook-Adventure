@@ -2235,6 +2235,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
     x_mock: { id: 'x_mock', type: 'skill', target: 'all', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { weak: 2 }, up: { weak: 3 } },
     x_token: { id: 'x_token', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { en: 2 }, up: { en: 3 } },
+    x_burst: { id: 'x_burst', type: 'attack', target: 'enemy', cost: 2, rarity: 'epic', school: 'ai', kw: [], n: { dmg: 32 }, up: { dmg: 42 } },
     x_paste: { id: 'x_paste', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', mech: true, kw: [], n: {}, up: { cost: 0 } },
     x_jab: { id: 'x_jab', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'ai', kw: [], n: { dmg: 16 }, up: { dmg: 21 } },
     inj_ignore: { id: 'inj_ignore', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: ['exhaust'], n: { confuse: 1 }, up: { confuse: 2 } },
@@ -2476,6 +2477,41 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   const forgeBadDropNoGold = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: false, attempts: 1, degraded: false });
   assert.equal(forgeBadDropNoGold.action, 'drop', 'Forge Stage 2 recommends DROP when cursed with halt+rm and cannot afford Redo');
 
+  // Pro bill protection: when `left <= 15` and `gold - 10 < nextBill`, refuses REDO so player doesn't lose Pro plan!
+  advState.run = { hp: 55, maxHp: 75, gold: 40, ch: 1, hard: { left: 10, no: 1, heat: 0, free: false }, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  const forgeBillTight = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeBillTight.action, 'drop', 'Forge Stage 2 refuses REDO when spending 10G would miss upcoming Pro bill');
+  assert.equal(forgeBillTight.sub, 'SAVE FOR BILL', 'labels bill-protected decision as SAVE FOR BILL');
+
+  // 52..61 score band + hidden soft-degradation (`1.5 <= heat < 2.5`, no DOM `.limit` yet!):
+  // Cool GPT-5 (`heat: 0.5`) recommends REDO on a high-ceiling card hit by heavy non-halt bugs (e.g. forget+patch2 on x_burst);
+  // Warm GPT-5 (`heat: 2.0`) takes `OK PICK` instead of burning 10G + pushing heat into full degradation!
+  advState.run = { hp: 55, maxHp: 75, gold: 90, ch: 1, hard: { left: 40, no: 1, heat: 0.5, free: false }, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  const forgeMidCool = advApi.evaluateForge('x_burst', ['forget', 'patch2'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeMidCool.action, 'redo', 'Forge Stage 2 recommends REDO in 52..61 band when heat is cool (<1.5) and heavy bugs ruined top card');
+
+  advState.run.hard.heat = 2.0;
+  const forgeMidWarm = advApi.evaluateForge('x_burst', ['forget', 'patch2'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeMidWarm.action, 'take', 'Forge Stage 2 avoids risky REDO on moderate bugs during hidden soft degradation (1.5<=heat<2.5)');
+
+  // Double heavy bugs (`forget`+`slow`, -28 pts) on S-tier `x_token` recommends REDO when cool, but TAKE (SAVE FOR BILL) when Pro bill is tight!
+  advState.run.hard.heat = 0.5;
+  const forgeDoubleHeavy = advApi.evaluateForge('x_token', ['forget', 'slow'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeDoubleHeavy.action, 'redo', 'Forge Stage 2 recommends REDO when S-tier x_token gets hit by -28pt double heavy bugs at cool heat');
+  advState.run.gold = 40;
+  advState.run.hard.left = 10;
+  const forgeDoubleHeavyBill = advApi.evaluateForge('x_token', ['forget', 'slow'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeDoubleHeavyBill.action, 'take', 'Forge Stage 2 keeps playable x_token instead of risking Pro bill default');
+  assert.equal(forgeDoubleHeavyBill.sub, 'SAVE FOR BILL', 'labels bill-protected take as SAVE FOR BILL');
+  advState.run.gold = 90;
+  advState.run.hard.left = 40;
+
+  // `mech` card (`x_paste`) always rolls 1 mild bug even on degraded GPT-4o (`heat: 2.6`) -> still recommends SAFE REDO on heavy level-1 bug (`forget`)!
+  advState.run.hard.heat = 2.6;
+  const forgeMechRedo = advApi.evaluateForge('x_paste', ['forget'], { canRedo: true, attempts: 1, degraded: true });
+  assert.equal(forgeMechRedo.action, 'redo', 'Forge Stage 2 still recommends SAFE REDO for mech card x_paste with forget bug on degraded tier 2');
+  assert.equal(forgeMechRedo.sub, 'SAFE REDO', 'labels mech-card safe redo as SAFE REDO');
+
   // 6p. Endless Loop Route Advisor: prioritizes Low HP Heal at 30% HP, and Free 2 Chests (`leak` + `bucket`) + Free Relic at full HP!
   advState.run = { hp: 22, maxHp: 75, gold: 50, ch: 1, loop: { depth: 2 }, relics: [], beaten: [], deck: [{ id: 'println' }] };
   let routeRes = advApi.evaluatePicks('route', [
@@ -2491,7 +2527,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   ]);
   assert.equal(routeRes.best.id, 'leak:relic', 'recommends leak+relic route when bucket relic negates leakmem for 2 free chests');
 
-  console.log('  [PASS] all 49 AGI (Pick / Upgrade / Remove / Copy / Forge / Route) assertions passed!');
+  console.log('  [PASS] all 58 AGI (Pick / Upgrade / Remove / Copy / Forge / Route) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

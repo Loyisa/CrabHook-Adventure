@@ -574,8 +574,10 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     // Hard Mode AI Forge Stage 2: generated card evaluation + Take / Redo / Drop recommendation
     if (detected.forgeResult && api.evaluateForge) {
       const canRedo = Boolean(detected.redoBtn && !detected.redoBtn.disabled);
+      const parsedRedoCost = parsePriceText(detected.redoBtn?.querySelector?.('small')?.textContent || '');
       const res = api.evaluateForge(detected.id, detected.bugs, {
         canRedo,
+        redoCost: parsedRedoCost > 0 ? parsedRedoCost : 10,
         attempts: detected.attempts,
         degraded: detected.degraded,
       });

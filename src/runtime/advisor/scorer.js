@@ -411,9 +411,12 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     else add(-3, 'Finite Wear');
   }
 
-  // Hard Mode AI Forge: on degraded models (`GPT-4o` / `4o mini`), `mech` cards only roll 1 low-level bug (`level < 2`, never `halt`/`rm`/`blood`/`forget`/`slow`)!
-  if (opts.forge && opts.degraded && def.mech) {
-    add(8, 'Safer Bugs');
+  // Hard Mode AI Forge: `mech` cards always roll 1 low-level bug (`level < 2`, never `halt`/`rm`/`owe`/`slow`/`json`),
+  // so they gain increasing safety advantage once `run.hard.heat` crosses soft (`>= 1.5`) or full (`>= 2.5` / degraded) thresholds!
+  if (opts.forge && def.mech) {
+    const forgeHeat = Number(profile.run?.hard?.heat ?? 0);
+    if (opts.degraded || forgeHeat >= 2.5) add(8, 'Safer Bugs');
+    else if (forgeHeat >= 1.5) add(4, 'Safer Bugs');
   }
 
   // Hard Mode AI card bug penalties
@@ -1211,27 +1214,87 @@ export function scoreRouteChoice(routeInput, profile, S) {
 }
 
 export function evaluateForgeResult(H, S, cardId, bugs = [], opts = {}) {
+  const { CARDS, STATE } = S;
   const profile = analyzeRunProfile(H, S);
   const actual = scoreCardPick({ id: cardId, up: false, bugs }, profile, S);
   const clean = scoreCardPick({ id: cardId, up: false, bugs: [] }, profile, S);
+  const def = CARDS?.[cardId];
+  const isMech = Boolean(def?.mech);
+  const hard = STATE?.run?.hard || profile.run?.hard || null;
   const canRedo = !!opts.canRedo;
   const attempts = Number(opts.attempts) || 1;
   const degraded = !!opts.degraded;
+  const redoCost = opts.redoCost != null ? Number(opts.redoCost) : 10;
+  const gold = opts.gold != null ? Number(opts.gold) : Number(profile.gold ?? STATE?.run?.gold ?? 0);
+
+  // Mirror game `K4` / `F4` heat tiers (`[1.5, 2.5, 4]`):
+  // - tier 0 (`heat < 1.5`): GPT-5 cool (30% 2 bugs, low severity) -> great REDO odds
+  // - tier 1 (`1.5 <= heat < 2.5`): hidden soft degradation (50% 2 bugs, NO `.limit` banner yet!) -> strict REDO
+  // - tier 2+ (`heat >= 2.5` or DOM `.limit`): degraded (75-100% 2 bugs, severe spike) -> avoid REDO except `mech`
+  const heat = opts.heat != null ? Number(opts.heat) : Number(hard?.heat ?? (degraded ? 2.5 : 0));
+  const rawTier = heat >= 4 ? 3 : heat >= 2.5 ? 2 : heat >= 1.5 ? 1 : 0;
+  const tier = Math.max(rawTier, degraded ? 2 : 0);
+
+  // Pro subscription bill risk (`P4 = 35 + (no - 1) * 4`): don't spend 10G on REDO if it risks defaulting to Free Plan!
+  const billFree = Boolean(hard?.free);
+  const billLeft = opts.billLeft != null ? Number(opts.billLeft) : (hard?.left != null ? Number(hard.left) : null);
+  const billNo = opts.billNo != null ? Number(opts.billNo) : Number(hard?.no || 1);
+  const nextBill = 35 + Math.max(0, billNo - 1) * 4;
+  const billTight = Boolean(!billFree && billLeft != null && billLeft <= 15 && gold - redoCost < nextBill);
+  const canAffordRedo = canRedo && gold >= redoCost && !billTight;
+
+  const gap = clean.score - actual.score;
   const hasSevereBug = bugs.includes('halt') || bugs.includes('rm');
+  const hasHeavyBug =
+    hasSevereBug ||
+    bugs.includes('forget') ||
+    bugs.includes('slow') ||
+    bugs.includes('json') ||
+    bugs.includes('owe');
+
+  let worthRedo = false;
+  if (attempts < 2) {
+    if (isMech) {
+      // `mech` cards ALWAYS roll 1 bug of level < 2, even on degraded models!
+      worthRedo = tier <= 2 && clean.score >= 70 && gap >= 14 && actual.score <= 62;
+    } else if (tier === 0) {
+      worthRedo =
+        clean.score >= 68 &&
+        gap >= 16 &&
+        (actual.score < 58 || (hasHeavyBug && actual.score < 62) || (gap >= 26 && actual.score < 68));
+    } else if (tier === 1) {
+      worthRedo = clean.score >= 72 && gap >= 20 && (actual.score < 50 || (hasSevereBug && actual.score < 62));
+    }
+  }
 
   let action = 'take';
   let sub = 'GOOD CARD';
-  if (actual.score >= 62 && !hasSevereBug) {
+  if (actual.score >= 68 && !hasSevereBug) {
     action = 'take';
     sub = 'GOOD CARD';
-  } else if (actual.score < 52 || (hasSevereBug && actual.score < 62)) {
-    if (canRedo && attempts < 2 && !degraded && clean.score >= 68 && clean.score - actual.score >= 16) {
+  } else if (worthRedo) {
+    if (canAffordRedo) {
       action = 'redo';
-      sub = 'BAD BUGS';
+      sub = hasSevereBug ? 'FIX FATAL BUG' : isMech ? 'SAFE REDO' : `BAD BUGS (-${redoCost}G)`;
+    } else if (billTight) {
+      action = actual.score >= 54 && !hasSevereBug ? 'take' : 'drop';
+      sub = 'SAVE FOR BILL';
+    } else if (actual.score >= 62 && !hasSevereBug) {
+      action = 'take';
+      sub = 'GOOD CARD';
+    } else if (actual.score >= 52 && !hasSevereBug && profile.deckSize < 16) {
+      action = 'take';
+      sub = 'OK PICK';
     } else {
       action = 'drop';
       sub = bugs.length ? 'AVOID BUGS' : 'WEAK CARD';
     }
+  } else if (actual.score >= 62 && !hasSevereBug) {
+    action = 'take';
+    sub = 'GOOD CARD';
+  } else if (actual.score < 52 || (hasSevereBug && actual.score < 62)) {
+    action = 'drop';
+    sub = tier >= 2 && canRedo ? 'HEAT TOO HIGH' : (bugs.length ? 'AVOID BUGS' : 'WEAK CARD');
   } else if (profile.deckSize >= 16) {
     action = 'drop';
     sub = 'THICK DECK';
@@ -1245,5 +1308,7 @@ export function evaluateForgeResult(H, S, cardId, bugs = [], opts = {}) {
     clean,
     action,
     sub,
+    tier,
+    billTight,
   };
 }

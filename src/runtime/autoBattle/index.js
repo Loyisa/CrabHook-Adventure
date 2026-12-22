@@ -330,8 +330,10 @@ export function createAutoBattle(H, S, env = {}) {
     const decideTabAction = beforeEnd => {
       if (!b.ch2 || typeof b.canTab !== 'function' || !b.canTab()) return null;
       const craft = ctx.craft;
-      if (craft > 0 && ctx.hasPlayableCraftPayoff) return null;
-      if (!b.player?.st?.artisan && (craft >= 4 || (craft >= 2 && ctx.hasHandDeck))) return null;
+      if (ctx.genIgniteCloneIdx < 0) {
+        if (craft > 0 && ctx.hasPlayableCraftPayoff) return null;
+        if (!b.player?.st?.artisan && (craft >= 4 || (craft >= 2 && ctx.hasHandDeck))) return null;
+      }
       const hasTabsure = !!(b.player?.st?.tabsure && !b.player?.st?.yolo);
       const hasTabfull = !!(b.player?.st?.tabfull > 0);
       const safeTab = !!(b.player?.st?.tabsure || b.player?.st?.yolo || (b.has?.('duck') && !b.flags?.tabbed));
@@ -348,6 +350,15 @@ export function createAutoBattle(H, S, env = {}) {
       if (b.gen && typeof b.generate === 'function') {
         if (!b.recent?.length || b.hand.length >= 9) return null;
         if (!beforeEnd && ctx.hasPlayableTabBuff) return null;
+        // Instant infinite-loop ignition via DeepSeek `generate`: generating `clone` / `fork_fork+` immediately completes a loop!
+        if (ctx.genIgniteCloneIdx >= 0 && b.recent[ctx.genIgniteCloneIdx]) {
+          return {
+            type: 'generate',
+            pickIdx: ctx.genIgniteCloneIdx,
+            cardId: b.recent[ctx.genIgniteCloneIdx]?.id || '',
+            reason: 'GEN LOOP',
+          };
+        }
         let pickIdx = -1;
         let pickVal = 0;
         for (let i = 0; i < b.recent.length; i++) {

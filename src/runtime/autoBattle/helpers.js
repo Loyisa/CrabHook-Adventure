@@ -638,6 +638,7 @@ export function createAutoHelpers(H, S) {
     if (d.id === 'p_shared' && b.player?.st?.bond) return -1;
     if (d.id === 'ds_r1' && b.player?.st?.focus) return -1;
     if (d.id === 'ds_price' && !(ctx?.hasCostlyCardInHand)) return -1;
+    if (d.id === 'x_reset') return -1;
     if ((d.id === 't_slam' || d.id === 't_switch' || d.id === 't_double') && curBlock <= 0) return -1;
     if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
 
@@ -662,6 +663,10 @@ export function createAutoHelpers(H, S) {
     if (d.id === 't_double' && curBlock >= 10) {
       const hasBlockFin = b.hand.some(h => h.id === 't_slam' || h.id === 't_switch');
       val += curBlock * 3.5 + (hasBlockFin ? 140 : 0) + (needBlock > 0 ? 60 : 0);
+    }
+    if (d.id === 'hand_masterpiece' && (b.player?.st?.craft || 0) >= 2) {
+      // Exponential `craft *= 2` scaling on every `hand_masterpiece` play!
+      val += (b.player.st.craft || 0) * 18;
     }
     if (d.id === 'p_restore' && fallenMate) val += 300;
     if ((d.id === 'p_ward' || d.id === 'p_undo') && ctx?.mateInLethalDanger) val += 220;
@@ -735,7 +740,10 @@ export function createAutoHelpers(H, S) {
         const d = CARDS[c.id];
         const curC = Number(b.cost(c)) || 0;
         const baseDmg = estimateCardDamage(b, c, d, getCardStats(b, c, d), refFoe);
-        return baseDmg * Math.max(0, curC - 1) + curC * 10;
+        const craftBonus = d.id === 'hand_masterpiece' && (b.player?.st?.craft || 0) >= 2 && curC >= 2
+          ? (b.player.st.craft || 0) * 25
+          : 0;
+        return baseDmg * Math.max(0, curC - 1) + curC * 10 + craftBonus;
       };
       candidates.sort((a, c) => pasteVal(c) - pasteVal(a));
       return candidates[0].uid;

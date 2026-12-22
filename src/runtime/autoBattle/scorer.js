@@ -56,6 +56,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     reactTriggerNext,
     bsodNearCap,
     hasBigAttackInHand,
+    hasEchoAttackInHand,
+    hasPlayableXPaste,
+    hasN2AttackInHand,
     hasCheapProbe,
     hasRuleAtk,
     hasRuleSkill,
@@ -121,6 +124,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     tankSoakNeed,
     activeMateHasCover,
     mateWantsSpareBlock,
+    mateMaxZeroDmg,
     hasPlayableSharedBond,
     hasPlayableZeroPower,
     hasPlayableBlockForSlam,
@@ -788,10 +792,18 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += 140;
     }
     if (def.id === 'p_ward' && (mateNeedsBlock || incomingDmg > 0 || mateWantsSpareBlock)) {
-      score += (mateNeedsBlock || incomingDmg > 0 ? 150 : 95) + (stats.mb || 8) * 5 + (mateInLethalDanger ? 280 : 0);
+      score +=
+        (mateNeedsBlock || incomingDmg > 0 ? 150 : 95) +
+        (stats.mb || 8) * 5 +
+        (mateInLethalDanger ? 280 : 0) +
+        (mateMaxZeroDmg > 0 && !soloUltra ? mateMaxZeroDmg * 10 : 0);
     }
     if (def.id === 'p_undo') {
-      score += (mateHasDebuff ? 260 : 130) + (stats.mb || 9) * 5 + (mateInLethalDanger ? 280 : 0);
+      score +=
+        (mateHasDebuff ? 260 : 130) +
+        (stats.mb || 9) * 5 +
+        (mateInLethalDanger ? 280 : 0) +
+        (mateMaxZeroDmg > 0 && !soloUltra ? mateMaxZeroDmg * 10 : 0);
     }
     if (def.id === 't_zero') {
       score += hasPlayableBlock ? 700 : 210;
@@ -851,7 +863,23 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'own_system' && hasPlayableMove) score += 740;
     if (def.id === 'arcmutex' && hasPlayableBorrow) score += 740;
     if (def.id === 'macro') score += hasFollowUpAttack ? 625 : 45;
-    if (def.id === 'x_paste') score += 590;
+    if (def.id === 'x_paste') {
+      // If an `n2`-bugged attack is in hand AND we can cheaply play another non-`n2` card first, let `n2` inflate its cost so `echo` gains +1 free hit!
+      const canInflateN2First =
+        hasN2AttackInHand &&
+        b.hand.some(oc => {
+          if (oc === card || oc.neg || oc.bugs?.includes('n2') || oc.id === 'x_paste' || !b.canPlay(oc)) return false;
+          const od = CARDS[oc.id];
+          if (!od || od.type === 'junk') return false;
+          const ocst = b.cost(oc);
+          if (ocst === 'X') return false;
+          const oCost = Number(ocst) || 0;
+          const ost = getCardStats(b, oc, od);
+          const oEn = od.id === 'later' || od.id === 'dk_shutdown' || od.id === 'dk_nap' || od.id === 'ds_upper' ? 0 : (ost.en || ost.e || 0);
+          return oCost <= 1 && b.energy + oEn >= costNum + oCost;
+        });
+      score += canInflateN2First ? 20 : 590;
+    }
     if (def.id === 'x_blame') score += hasPlayableSelfDmg ? 710 : 120;
     if (def.id === 'x_runs') score += playerFlawCount >= 2 && hasPlayableAttack ? 670 : 110;
     if (def.id === 'x_jit' && hasPlayableAttack) score += 580;
@@ -859,7 +887,12 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'd_btw' || def.id === 'x_readme') score += hasPlayableAttack ? 560 : 150;
     if (def.id === 'd_kubectl' || def.id === 'x_scale') score += (needBlock > 0 || totalEnemyHp > 20) ? 190 : 90;
     if (def.id === 'x_reset') {
-      score += b.hand.length >= 3 && b.energy <= costNum + 1 ? 140 : 25;
+      score +=
+        b.hand.length >= 5 && b.energy <= costNum + 1
+          ? 280 + b.hand.length * 25
+          : b.hand.length >= 3 && b.energy <= costNum + 1
+            ? 140
+            : 25;
     }
 
     // Chapter 2 Ultraman shorting cards (`s_*`)
@@ -1060,9 +1093,17 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     // Pure ordering helper (clamps positive scores to >= 1 so valid cards are NEVER accidentally dropped!)
     const delayScore = pen => { if (score > 0) score = Math.max(1, score - pen); };
 
-    // When `macro` is active (next attack hits 2x), avoid letting weak attacks steal it from a big nuke!
-    if (macroActive && def.type === 'attack' && hasBigAttackInHand && !killsAll && (stats.dmg || 0) <= 10 && (stats.times || 1) === 1) {
-      delayScore(220);
+    // When `macro` is active (next attack hits 2x):
+    // 1) Multiply `macro` with `x_paste` (`echo >= 2` -> `f = 2 * echo`!) instead of letting a normal attack steal `macro`!
+    // 2) Otherwise avoid letting weak attacks steal `macro` from a big nuke or `hand_masterpiece`!
+    if (macroActive && def.type === 'attack' && !killsAll) {
+      if ((card.echo || 1) >= 2) {
+        score += 240;
+      } else if (hasEchoAttackInHand) {
+        delayScore(240);
+      } else if (hasBigAttackInHand && (stats.dmg || 0) <= 10 && (stats.times || 1) === 1 && !(def.id === 'hand_masterpiece' && craft >= 2)) {
+        delayScore(220);
+      }
     }
     // `d_select` scales with hand size: fire while hand is full!
     if (def.id === 'd_select' && b.hand.length >= 4) score += 180;
@@ -1385,7 +1426,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       delayScore(55);
     }
     // Hard Mode AI bug penalties & ordering
-    if (bugs.includes('n2') && !hasHaltBug) score += 140; // Play squared-complexity cards BEFORE cost balloons!
+    if (bugs.includes('n2') && !hasHaltBug) {
+      // If `x_paste` is playable in hand, DO NOT rush an `n2` attack early — let its cost inflate for mega `echo` hits!
+      if (hasPlayableXPaste && def.type === 'attack' && !killsAll) delayScore(120);
+      else score += 140; // Play squared-complexity cards BEFORE cost balloons!
+    }
     if (bugs.includes('customs') && b.hand.length >= 4 && !killsAll) delayScore(45); // Play customs cards AFTER thinning hand!
     if (hasHaltBug && !killsAll && hasNonHaltPlayable) {
       delayScore(500); // Play halt-bugged cards LAST in the turn!

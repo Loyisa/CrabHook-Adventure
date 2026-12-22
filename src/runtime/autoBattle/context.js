@@ -376,8 +376,15 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     const d = CARDS[c.id];
     if (!d || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
     const st = getCardStats(b, c, d);
-    return (st.dmg || 0) >= 14;
+    return (st.dmg || 0) >= 14 || (c.echo || 1) >= 2 || (d.id === 'hand_masterpiece' && craft >= 2);
   });
+  const hasEchoAttackInHand = b.hand.some(
+    c => (c.echo || 1) >= 2 && !c.neg && CARDS[c.id]?.type === 'attack' && b.canPlay(c)
+  );
+  const hasPlayableXPaste = b.hand.some(c => c.id === 'x_paste' && !c.neg && b.canPlay(c));
+  const hasN2AttackInHand = b.hand.some(
+    c => !c.neg && !helpers.isCardLocked(b, c) && c.bugs?.includes('n2') && CARDS[c.id]?.type === 'attack'
+  );
   const hasCheapProbe = hasNginxFirstCard && b.hand.some(c => {
     const d = CARDS[c.id];
     return d && d.type !== 'power' && !d.kw?.includes('exhaust') && d.rarity !== 'legendary' && d.rarity !== 'epic' && d.id !== 'd_todo' && d.id !== 'd_catch' && !c.neg && b.canPlay(c);
@@ -423,6 +430,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       !s.down &&
       ((s.st?.zero || 0) > 0 || (s.st?.keepb || 0) > 0 || (s.st?.static_life || 0) > 0 || (b.seatClasses?.[i] === 'tank' && !s.ended))
   );
+  const mateMaxZeroDmg = aliveMates.reduce((mx, m) => Math.max(mx, m.st?.zero || 0), 0);
   const hasPlayableSharedBond = b.hand.some(c => c.id === 'p_shared' && !c.neg && b.canPlay(c));
   const hasPlayableZeroPower = b.hand.some(c => c.id === 't_zero' && !c.neg && b.canPlay(c));
   const hasPlayableBlockForSlam = b.hand.some(c => {
@@ -646,6 +654,31 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       cloneLoopPreStackExhaust)
   );
 
+  // Chapter 2 DeepSeek (`b.gen`) instant infinite-loop ignition check:
+  // Even a SINGLE `clone` (or `clone + fork_fork+`) in hand can ignite an infinite loop right now by generating `clone` / `fork_fork+` from `b.recent`!
+  const hasAnyClonePayoff = Boolean(
+    hasEffectPower ||
+    (hasGplRelic && (hasZeroPower || needBlock > 0 || tankSoakNeed > 0)) ||
+    hasFinisherCardInHand ||
+    hasRaiiInHandNeedBlock ||
+    hasUnaffordableUsefulCard
+  );
+  const genIgniteCloneIdx = (() => {
+    if (!b.ch2 || !b.gen || !Array.isArray(b.recent) || !b.recent.length || b.hand.length >= 9) return -1;
+    if (!superLoopSafe || hasPlayableLoopEnablerPower || cloneForkSuperActive || cloneLoopActive) return -1;
+    // 1) Super-loop ignition (`C=1, F=1 + payload` -> generating either `clone` or `fork_fork+` enters State A/B!)
+    if (helpers.canCloneFork() && hasSuperLoopPayload && clonesInHand.length >= 1 && forksUpInHand.length >= 1) {
+      const idx = b.recent.findIndex(rc => rc.id === 'clone' || (rc.id === 'fork_fork' && rc.up));
+      if (idx >= 0) return idx;
+    }
+    // 2) Standard `clone` loop ignition (`C=1 + real payoff` -> generating `0E temp clone` enters `cloneLoopReady`!)
+    if (helpers.canCloneSelfLoop() && clonesInHand.length >= 1 && hasAnyClonePayoff && cloneLoopBaseSafe && cloneLoopBeatsGradient) {
+      const idx = b.recent.findIndex(rc => rc.id === 'clone');
+      if (idx >= 0) return idx;
+    }
+    return -1;
+  })();
+
   return {
     autoPlaysThisTurn,
     incomingDmg,
@@ -680,6 +713,9 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     reactTriggerNext,
     bsodNearCap,
     hasBigAttackInHand,
+    hasEchoAttackInHand,
+    hasPlayableXPaste,
+    hasN2AttackInHand,
     hasCheapProbe,
     hasRuleAtk,
     hasRuleSkill,
@@ -750,6 +786,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     tankSoakNeed,
     activeMateHasCover,
     mateWantsSpareBlock,
+    mateMaxZeroDmg,
     hasPlayableSharedBond,
     hasPlayableZeroPower,
     hasPlayableBlockForSlam,
@@ -767,5 +804,6 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     superLoopState,
     cloneForkSuperActive,
     hasReadyFreeSuperPayload,
+    genIgniteCloneIdx,
   };
 }

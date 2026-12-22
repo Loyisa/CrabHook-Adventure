@@ -944,8 +944,10 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       const base = c.up && def.up?.cost != null ? def.up.cost : def.cost;
       if (base === 'X') return c.free ? 0 : 'X';
       if (c.free) return 0;
-      if (typeof base === 'number' && base >= 2 && this.has('usb') && !this.flags.usb) return 0;
-      return base;
+      const n2Extra = c.bugs?.includes('n2') ? (this.playedThisTurn || 0) : 0;
+      const eff = Math.max(0, base + n2Extra);
+      if (typeof base === 'number' && eff >= 2 && this.has('usb') && !this.flags.usb) return 0;
+      return eff;
     }
     canPlay(c) {
       const d = autoCards[c.id];
@@ -2538,7 +2540,63 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.reason, 'KILL ALL', 'spots raw AoE blame lethal through 50 enemy block');
   ab.player.st = {};
 
-  console.log('  [PASS] all 262 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z9) DeepSeek `GEN LOOP` ignition, `macro * echo` stacking, `x_paste + n2` cost-inflation combo, & `hand_masterpiece` exponential craft!
+  //   1) DeepSeek `generate(clone)` immediately ignites `clone + fork_fork+` Super-Loop from just 1 `clone` + 1 `fork_fork+` in hand!
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 150, maxHp: 150, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.ch2 = true; ab.gen = true; ab.tabs = 1; ab.energy = 0;
+  ab.recent = [{ uid: 901, id: 'println' }, { uid: 902, id: 'clone' }];
+  ab.hand = [
+    { uid: 430, id: 'clone' },
+    { uid: 431, id: 'fork_fork', up: true },
+    { uid: 432, id: 'println' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'generate', 'DeepSeek generates clone mid-turn to ignite Super-Loop');
+  assert.equal(hint.pickIdx, 1, 'picks clone at recent index 1 over println');
+  assert.equal(hint.reason, 'GEN LOOP', 'labels loop-igniting DeepSeek generation as GEN LOOP');
+  ab.ch2 = false; ab.gen = false; ab.tabs = 0; ab.recent = [];
+
+  //   2) `macro` active multiplies `echo >= 2` attack (`f = 2 * echo`) instead of letting normal `move_heavy` steal `macro`!
+  ab.player.st = { macro: 1 }; ab.energy = 1;
+  ab.hand = [
+    { uid: 433, id: 'move_heavy' },
+    { uid: 434, id: 'x_rewrite', echo: 3, free: true },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 434, 'feeds active macro to echo=3 x_rewrite (6x hits!) instead of letting move_heavy steal macro');
+  ab.player.st = {};
+
+  //   3) `x_paste` + `n2` attack: plays cheap `println` FIRST to inflate `n2` attack cost (1->2E) before `x_paste` echoes it!
+  ab.playedThisTurn = 0; ab.energy = 2;
+  ab.hand = [
+    { uid: 435, id: 'x_paste' },
+    { uid: 436, id: 'x_hit', bugs: ['n2'] },
+    { uid: 437, id: 'println' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 437, 'plays cheap println FIRST to inflate n2-bugged x_hit cost (1->2E) for x_paste echo');
+  ab.playedThisTurn = 1; ab.energy = 1;
+  ab.hand = [
+    { uid: 435, id: 'x_paste' },
+    { uid: 436, id: 'x_hit', bugs: ['n2'] },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 435, 'now fires x_paste on cost-inflated 2E n2-bugged x_hit for free 2x echo');
+  assert.equal(hint.pickUid, 436, 'targets inflated n2-bugged x_hit with x_paste');
+  ab.playedThisTurn = 0;
+
+  //   4) `hand_masterpiece` exponential `craft` doubling (`craft = 4`): `x_paste` picks `hand_masterpiece` (quadruples craft 4->16!) over 15-dmg `mut_borrow`!
+  ab.player.st = { craft: 4 }; ab.energy = 2;
+  ab.hand = [
+    { uid: 438, id: 'x_paste' },
+    { uid: 439, id: 'mut_borrow' },
+    { uid: 440, id: 'hand_masterpiece' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.pickUid, 440, 'x_paste chooses hand_masterpiece at craft=4 for exponential craft*4 doubling over mut_borrow');
+  ab.player.st = {};
+
+  console.log('  [PASS] all 270 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification

@@ -411,6 +411,11 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     else add(-3, 'Finite Wear');
   }
 
+  // Hard Mode AI Forge: on degraded models (`GPT-4o` / `4o mini`), `mech` cards only roll 1 low-level bug (`level < 2`, never `halt`/`rm`/`blood`/`forget`/`slow`)!
+  if (opts.forge && opts.degraded && def.mech) {
+    add(8, 'Safer Bugs');
+  }
+
   // Hard Mode AI card bug penalties
   if (bugs.length) {
     for (const bug of bugs) {
@@ -418,6 +423,12 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
       if ((bug === 'sorry' || bug === 'api' || bug === 'deps' || bug === 'smoke') && profile.noJunk) continue;
       const entry = BUG_PENALTIES[bug];
       if (entry) add(entry[0], entry[1]);
+    }
+    if (
+      bugs.includes('halt') &&
+      ((stats.en || 0) > 0 || (stats.e || 0) > 0 || (stats.draw || 0) > 0 || id === 'x_mock' || id === 'x_blame' || id === 'x_short' || id === 'x_paste')
+    ) {
+      add(-16, 'Halt Bricks Turn');
     }
   }
 
@@ -1036,7 +1047,14 @@ export function evaluateChoices(H, S, kind, items, opts = {}) {
             ? scoreCardRemove(item, profile, S)
             : itemKind === 'copy'
               ? scoreCardCopy(item, profile, S)
-              : scoreCardPick(item, profile, S, { price: itemPrice, poor: itemPoor });
+              : itemKind === 'route'
+                ? scoreRouteChoice(item, profile, S)
+                : scoreCardPick(item, profile, S, {
+                    price: itemPrice,
+                    poor: itemPoor,
+                    forge: !!opts.forge,
+                    degraded: !!opts.degraded,
+                  });
     return { ...res, index };
   });
 
@@ -1082,5 +1100,150 @@ export function evaluateChoices(H, S, kind, items, opts = {}) {
     results: scored,
     best,
     recommendSkip,
+  };
+}
+
+export function scoreRouteChoice(routeInput, profile, S) {
+  const { CARDS } = S;
+  const rule = routeInput?.rule || 'none';
+  const perk = routeInput?.perk || '';
+  const reasons = createReasonTracker();
+  let score = 50;
+  const add = (delta, label) => {
+    score += delta;
+    reasons.add(delta, label);
+  };
+
+  const upgradeableCount = (profile.run?.deck || []).filter(
+    c => !c.up && CARDS?.[c.id]?.up && Object.keys(CARDS[c.id].up).length > 0 && !BASIC_FILLERS.has(c.id)
+  ).length;
+
+  // 1. Floor Perk value
+  switch (perk) {
+    case 'relic':
+      add(24, 'Free Relic');
+      break;
+    case 'up':
+      add(upgradeableCount >= 2 ? 20 : 10, 'Upgrade 2x');
+      break;
+    case 'trim':
+      add(profile.junks > 0 || profile.deckSize >= 14 ? 22 : 8, 'Thin 2 Cards');
+      break;
+    case 'card':
+      add(17, 'Epic+ Card');
+      break;
+    case 'heal':
+      if (profile.godMode) add(-12, 'God Mode');
+      else if (profile.hpPct < 0.45) add(36, 'Low HP Heal');
+      else if (profile.hpPct < 0.75) add(18, 'Heal 40%');
+      else add(-6, 'High HP');
+      break;
+    case 'body':
+      add(!profile.godMode && profile.hpPct < 0.65 ? 18 : 13, '+8 MaxHP');
+      break;
+    case 'gold':
+      add(12, '+110 Gold');
+      break;
+    default:
+      break;
+  }
+
+  // 2. Floor Rule value (synergy with relics, deck, and HP)
+  switch (rule) {
+    case 'dark':
+      add(18, '+2 Free Chests');
+      break;
+    case 'warm':
+      add(profile.playerClass === 'tank' ? 18 : 14, '+16 Start Blk');
+      break;
+    case 'funded':
+      add(10, '2x Gold Econ');
+      break;
+    case 'leak':
+      if (profile.relics.has('bucket') || profile.relics.has('gitignore') || profile.noJunk || profile.idCounts.has('gc')) {
+        add(20, 'Free 2 Chests');
+      } else {
+        add(-10, 'Leak Junk');
+      }
+      break;
+    case 'oom':
+      if (profile.draws >= 3 || profile.relics.has('ssd') || profile.highCost >= 3) add(12, '+1E Engine');
+      else if (profile.draws <= 1) add(-12, 'Low Draw');
+      break;
+    case 'micro':
+      if (profile.aoes >= 2) add(10, 'AoE +40%G');
+      else add(-8, 'Extra Pod');
+      break;
+    case 'boost':
+      if (profile.godMode || (profile.attacks >= 6 && profile.hpPct >= 0.65)) add(8, '+25% Burst');
+      else if (profile.hpPct < 0.5) add(-14, '+25% Foe Dmg');
+      break;
+    case 'nolog':
+      if (profile.isCoop) add(-12, 'Hidden Intents');
+      else add(6, '4-Card Picks');
+      break;
+    case 'friday':
+      if (!profile.godMode && profile.hpPct < 0.55) add(-14, '+20% Foe Dmg');
+      else add(4, '+50% Gold');
+      break;
+    case 'gray':
+      if (!profile.godMode && profile.hpPct < 0.55) add(4, '+6 Heal/Fight');
+      else add(-12, 'Extra Affix');
+      break;
+    case 'none':
+      add(4, 'Safe Floor');
+      break;
+    default:
+      break;
+  }
+
+  const finalScore = clamp(Math.round(score), 1, 99);
+  const top = reasons.topReasons(2);
+  return {
+    id: `${rule}:${perk}`,
+    kind: 'route',
+    score: finalScore,
+    affordable: true,
+    price: 0,
+    reasons: top,
+    tag: top.join(' / ') || 'Good Route',
+  };
+}
+
+export function evaluateForgeResult(H, S, cardId, bugs = [], opts = {}) {
+  const profile = analyzeRunProfile(H, S);
+  const actual = scoreCardPick({ id: cardId, up: false, bugs }, profile, S);
+  const clean = scoreCardPick({ id: cardId, up: false, bugs: [] }, profile, S);
+  const canRedo = !!opts.canRedo;
+  const attempts = Number(opts.attempts) || 1;
+  const degraded = !!opts.degraded;
+  const hasSevereBug = bugs.includes('halt') || bugs.includes('rm');
+
+  let action = 'take';
+  let sub = 'GOOD CARD';
+  if (actual.score >= 62 && !hasSevereBug) {
+    action = 'take';
+    sub = 'GOOD CARD';
+  } else if (actual.score < 52 || (hasSevereBug && actual.score < 62)) {
+    if (canRedo && attempts < 2 && !degraded && clean.score >= 68 && clean.score - actual.score >= 16) {
+      action = 'redo';
+      sub = 'BAD BUGS';
+    } else {
+      action = 'drop';
+      sub = bugs.length ? 'AVOID BUGS' : 'WEAK CARD';
+    }
+  } else if (profile.deckSize >= 16) {
+    action = 'drop';
+    sub = 'THICK DECK';
+  } else {
+    action = 'take';
+    sub = 'OK PICK';
+  }
+
+  return {
+    actual,
+    clean,
+    action,
+    sub,
   };
 }

@@ -354,6 +354,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const weakestAllyMissingHp = Math.max(0, ...allAliveSeats.map(s => Math.max(0, (s.maxHp || 75) - (s.hp || 0))));
   const totalTeamMissingHp = allAliveSeats.reduce((sum, s) => sum + Math.max(0, (s.maxHp || 75) - (s.hp || 0)), 0);
   const mateNeedsBlock = aliveMates.some(m => incomingDmg > (m.block || 0));
+  const mateInLethalDanger = aliveMates.some(m => incomingDmg > 0 && (m.hp || 0) + (m.block || 0) <= incomingDmg);
   const mateHasDebuff = aliveMates.some(m => (m.st?.weak || 0) > 0 || (m.st?.vuln || 0) > 0);
   const teamUnblockedDmg = aliveMates.reduce((sum, m) => sum + Math.max(0, incomingDmg - (m.block || 0)), 0);
   const hasTankCoverActive = Boolean(b.player?.st?.cover || b.player?.st?.coverall);
@@ -376,6 +377,14 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     if (!d || c.neg || !b.canPlay(c)) return false;
     const st = getCardStats(b, c, d);
     return (st.weak || 0) > 0 || (st.vuln || 0) > 0;
+  });
+  const playerFlawCount =
+    ['weak', 'vuln', 'forget', 'owe', 'slow'].filter(k => (b.player?.st?.[k] || 0) > 0).length +
+    ((b.player?.st?.pride || 0) < 0 ? 1 : 0);
+  const hasPlayableSelfDmg = b.hand.some(c => {
+    const d = CARDS[c.id];
+    if (!d || c.neg || d.id === 'x_blame' || !b.canPlay(c)) return false;
+    return Boolean(d.kw?.includes('unsafe') || (d.pic || d.id) === 'unwrap' || c.bugs?.includes('blood'));
   });
 
   return {
@@ -473,6 +482,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     weakestAllyMissingHp,
     totalTeamMissingHp,
     mateNeedsBlock,
+    mateInLethalDanger,
     mateHasDebuff,
     teamUnblockedDmg,
     hasTankCoverActive,
@@ -482,5 +492,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasPlayableZeroPower,
     hasPlayableBlockForSlam,
     hasPlayableSuiteDebuff,
+    playerFlawCount,
+    hasPlayableSelfDmg,
   };
 }

@@ -111,6 +111,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     weakestAllyMissingHp,
     totalTeamMissingHp,
     mateNeedsBlock,
+    mateInLethalDanger,
     mateHasDebuff,
     teamUnblockedDmg,
     hasTankCoverActive,
@@ -120,6 +121,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasPlayableZeroPower,
     hasPlayableBlockForSlam,
     hasPlayableSuiteDebuff,
+    playerFlawCount,
+    hasPlayableSelfDmg,
   } = ctx;
 
   const def = CARDS[card.id];
@@ -676,7 +679,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += junkClog >= 2 && playableNonJunkCount <= 2 ? 260 : playableNonJunkCount <= 1 ? 140 : 35;
     }
     if (def.id === 't_freeze' && (needBlock >= 10 || (isCoopBattle && incomingDmg >= 12))) {
-      score += 180 + incomingDmg * 4;
+      score += 180 + incomingDmg * 4 + (mateInLethalDanger ? 280 : 0);
     }
     // Co-op Tank (`t_*`) & Priest (`p_*`) party play logic
     if (def.id === 'p_restore') {
@@ -707,20 +710,26 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += 140;
     }
     if (def.id === 'p_ward' && (mateNeedsBlock || incomingDmg > 0)) {
-      score += 150 + (stats.mb || 8) * 5;
+      score += 150 + (stats.mb || 8) * 5 + (mateInLethalDanger ? 280 : 0);
     }
     if (def.id === 'p_undo') {
-      score += (mateHasDebuff ? 260 : 130) + (stats.mb || 9) * 5;
+      score += (mateHasDebuff ? 260 : 130) + (stats.mb || 9) * 5 + (mateInLethalDanger ? 280 : 0);
     }
     if (def.id === 't_zero') {
       score += hasPlayableBlock ? 700 : 210;
     }
     if (def.id === 't_cover' && isCoopBattle && incomingDmg > 0) {
-      score += 140 + (!hasTankCoverActive && teamUnblockedDmg > 0 ? 120 + Math.min(teamUnblockedDmg, curBlock + (stats.block || 7) + 8) * 3 : 0);
+      score +=
+        140 +
+        (!hasTankCoverActive && teamUnblockedDmg > 0 ? 120 + Math.min(teamUnblockedDmg, curBlock + (stats.block || 7) + 8) * 3 : 0) +
+        (mateInLethalDanger ? 280 : 0);
     }
     if (def.id === 't_anchor' && isCoopBattle) {
       if (incomingDmg > 0) {
-        score += 240 + (!hasTankCoverActive && teamUnblockedDmg > 0 ? 140 + Math.min(teamUnblockedDmg, 24) * 4 : 0);
+        score +=
+          240 +
+          (!hasTankCoverActive && teamUnblockedDmg > 0 ? 140 + Math.min(teamUnblockedDmg, 24) * 4 : 0) +
+          (mateInLethalDanger ? 280 : 0);
       } else {
         score += totalEnemyHp > 25 ? 200 : 90;
       }
@@ -729,7 +738,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += 130;
     }
     if (def.id === 't_share' && isCoopBattle && (incomingDmg > 0 || mateNeedsBlock)) {
-      score += 160 + (stats.tb || 7) * 5;
+      score += 160 + (stats.tb || 7) * 5 + (mateInLethalDanger ? 280 : 0);
     }
     if (def.id === 't_double' && curBlock >= 8) {
       score += curBlock * 4;
@@ -761,6 +770,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'arcmutex' && hasPlayableBorrow) score += 740;
     if (def.id === 'macro') score += hasPlayableAttack ? 625 : 35;
     if (def.id === 'x_paste') score += 590;
+    if (def.id === 'x_blame') score += hasPlayableSelfDmg ? 710 : 120;
+    if (def.id === 'x_runs') score += playerFlawCount >= 2 && hasPlayableAttack ? 670 : 110;
     if (def.id === 'x_jit' && hasPlayableAttack) score += 580;
     if (def.id === 'x_short') score += hasPlayableAttack ? 570 : 40;
     if (def.id === 'd_btw' || def.id === 'x_readme') score += hasPlayableAttack ? 560 : 150;
@@ -877,6 +888,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         }
       } else if (tinyNgSlayChip) {
         score += blockGain * 2;
+      } else if (b.player?.st?.bond > 0 && isCoopBattle && mateNeedsBlock) {
+        // Active `p_shared` (`bond`) passes half of our gained block to our teammate!
+        score += 80 + Math.floor(blockGain / 2) * 6 + (mateInLethalDanger ? 180 : 0);
       } else if (hasThornsFoe && !H.cfg.godMode && hasPlayableAttack && curBlock < 6) {
         // Put up a shield BEFORE attacking a thorns enemy even when enemy isn't attacking -> absorbs thorns cleanly!
         score += 120 + Math.min(blockGain, 8) * 4;
@@ -1247,6 +1261,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'ds_price') reason = '0-COST HAND';
   else if (def.id === 'ds_r1') reason = '2X FOCUS';
   else if (def.id === 'macro') reason = '2X NEXT ATK';
+  else if (def.id === 'x_blame' && hasPlayableSelfDmg) reason = 'REFLECT DMG';
   else if (def.id === 's_audit') reason = '2X SHORT';
   else if (def.id === 'dk_generator') reason = 'RECHARGE';
   else if (def.id === 'dk_bandage' && darkBiteCount > 0) reason = 'CLEAN BITE';
@@ -1255,6 +1270,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'p_canary' || def.id === 'p_review') reason = 'BUFF ALLY';
   else if (def.id === 'p_pair') reason = 'TEAM DRAW';
   else if (def.id === 'p_undo' && mateHasDebuff) reason = 'CLEANSE ALLY';
+  else if (mateInLethalDanger && (def.id === 'p_ward' || def.id === 'p_undo' || def.id === 't_share' || def.id === 't_cover' || def.id === 't_anchor' || def.id === 't_freeze')) reason = 'SAVE ALLY';
   else if (def.id === 'p_ward' || def.id === 'p_undo') reason = 'SHIELD ALLY';
   else if (def.id === 'p_patch') reason = 'HEAL ALLY';
   else if (def.id === 'p_rolling' || def.id === 'p_restore') reason = 'TEAM HEAL';
@@ -1273,6 +1289,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if ((stats.vuln || 0) > 0 || def.id === 'x_mock') reason = 'APPLY VULN';
   else if (def.type === 'power') reason = 'POWER';
   else if (needBlock > 0 && cardBlockNow > 0) reason = 'BLOCK';
+  else if (b.player?.st?.bond > 0 && isCoopBattle && mateNeedsBlock && cardBlockNow > 0) reason = 'SHARE BLOCK';
   else if ((stats.en || stats.e || 0) > costNum) reason = 'ENERGY';
   else if ((stats.draw || 0) > 0 && costNum === 0) reason = 'DRAW';
   else if (def.rarity === 'short') reason = 'SHORT';

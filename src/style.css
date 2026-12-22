@@ -11,6 +11,7 @@
 .adv-layer{position:fixed;inset:0;pointer-events:none;z-index:1}
 .adv-pill{position:fixed;transform:translate(-50%,-100%);pointer-events:none;background:rgba(15,15,15,.94);border:1px solid var(--bd);border-top:2px solid #4296fa;color:#d6e2f5;font-size:11px;line-height:1.22;padding:3px 6px;text-align:center;box-shadow:0 2px 8px rgba(0,0,0,.55);display:flex;flex-direction:column;align-items:center}
 .adv-pill.inside{transform:translate(-50%,0)}
+.adv-pill.dock-right{transform:translate(-100%,-50%);flex-direction:row;gap:5px;white-space:nowrap}
 .adv-pill b{color:#7cb8ff;font-weight:700;white-space:nowrap}
 .adv-pill .adv-sub{font-size:9.5px;color:#aebfd6;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .adv-pill.best{border-color:rgba(240,196,77,.75);border-top:2px solid #f0c44d;color:#fff}

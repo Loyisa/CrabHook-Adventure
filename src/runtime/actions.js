@@ -3,7 +3,7 @@
 
 import { isJunkCard } from './hooks.js';
 import { isOnlineMode } from './online.js';
-import { evaluateChoices } from './advisor/scorer.js';
+import { evaluateChoices, evaluateForgeResult } from './advisor/scorer.js';
 
 export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, getBattleHint }, env = {}) {
   const {
@@ -63,6 +63,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     stepAutoBattle,
     getBattleHint,
     evaluatePicks: (kind, items, opts) => evaluateChoices(H, S, kind, items, opts),
+    evaluateForge: (cardId, bugs, opts) => evaluateForgeResult(H, S, cardId, bugs, opts),
     getDeckSnapshot: () =>
       (STATE?.run?.deck || []).map(c => ({
         id: c.id,

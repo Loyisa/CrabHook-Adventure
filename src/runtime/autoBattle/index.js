@@ -392,7 +392,7 @@ export function createAutoBattle(H, S, env = {}) {
       }
       const mateSeat =
         rawB.far && MATE_TARGET_CARDS.has(best.card.id)
-          ? chooseBestCoopMate(bv, b, best.card.id)
+          ? chooseBestCoopMate(bv, b, best.card.id, ctx.incomingDmg)
           : -1;
       return {
         type: 'play',

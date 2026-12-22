@@ -9,33 +9,131 @@ const BUG_MATCHERS = [
   ['halt', /死循环|立刻结束回合|门禁熔断/],
   ['rm', /清理冗余|删掉抽牌堆|永久清退候选队列/],
   ['blood', /你失去 4 点生命|4 单位单次代价/],
-  ['forget', /上下文遗忘|护盾清空/],
-  ['slow', /全世界停顿|下回合少抽/],
+  ['forget', /上下文遗忘|护盾清空|边界契约即告失效/],
+  ['slow', /全世界停顿|下回合少抽|少拉起 2 份夹具/],
   ['json', /写进硬盘|下回合开始时才生效|结果先行落盘/],
-  ['owe', /算力超支|下回合少 1 点算力/],
-  ['bloat', /代码膨胀|本场费用加 1/],
-  ['n2', /平方复杂度|每打过一张牌，费用加 1/],
-  ['praise', /情绪价值|敌人获得 1 点傲慢/],
+  ['owe', /算力超支|下回合少 1 点算力|算力预算预先扣减 1/],
+  ['bloat', /代码膨胀|本场费用加 1|本产物准入门槛上调 1/],
+  ['n2', /平方复杂度|每打过一张牌，费用加 1|每已交付 1 份产物，准入门槛上调 1/],
+  ['praise', /情绪价值|敌人获得 1 点傲慢|单次负载基线同步上调 1/],
   ['patch', /敌人获得 7 点护盾|7 单位边界契约/],
   ['patch2', /敌人获得 2 点护盾|2 单位边界契约/],
-  ['customs', /过海关|手里每有一张别的牌/],
-  ['vuln', /给自己 2 层弃用|入口负载口径放大/],
-  ['limit', /给自己 2 层限流|出口吞吐下调/],
+  ['customs', /过海关|手里每有一张别的牌|每存在 1 份其他夹具，上述数值核减 1/],
+  ['vuln', /给自己 2 层弃用|本侧入口负载口径放大/],
+  ['limit', /给自己 2 层限流|本侧出口吞吐下调/],
   ['sorry', /非常抱歉|致歉声明/],
   ['api', /不存在的 API|尚未存在的接口/],
   ['deps', /未导入的依赖|待确认依赖/],
   ['smoke', /冒烟测试|冒烟产物/],
-  ['token', /按量计费|花 3 金币/],
+  ['token', /按量计费|花 3 金币|3 单位外部计费/],
 ];
+
+// Hard Mode Chapter 1 AI Forge prompt text -> [cardId, needle, compactEffect]
+const FORGE_PROMPTS = [
+  ['x_burst', '写一个一下就能打死人的算法', '2E 32 Dmg'],
+  ['x_jab', '给我一个普通的攻击函数', '1E 16 Dmg'],
+  ['x_loop', '把这段攻击复制四遍', '1E 5x4 Dmg'],
+  ['x_all', '我要一次打所有人', '1E 14 AoE'],
+  ['x_free', '网上说零成本很厉害', '0E 9 Dmg'],
+  ['x_leech', '能不能一边打一边回血', '2E 22D+7H'],
+  ['x_idle', '跑个分，要比别人快二十倍', '1E 10/30D'],
+  ['x_rewrite', '把整个后端用 Rust 重写一遍', '3E 60 Dmg'],
+  ['x_wall', '写一个绝对不会被打穿的防御', '2E 28 Blk'],
+  ['x_guard', '防御也要，跟上面那个一样就行', '1E 14 Blk'],
+  ['x_dump', '把代码全部发出来', '1E Draw 4'],
+  ['x_token', '算力不够，想想办法', '0E +2E'],
+  ['x_mock', '帮我写一封很有礼貌的信', '1E AoE Wk+Vu'],
+  ['x_same', '照着他的防御抄一份', '1E 9+Foe Blk'],
+  ['x_heal', '我身上都是报错，帮我修一下', '1E Heal 9'],
+  ['x_readme', 'README 写夸张一点', '1E +3 Pride'],
+  ['x_scale', '每回合自动给我加防御', '2E +7 Blk/T'],
+  ['x_jit', '我想要越跑越快的那种', '2E +Pride/Atk'],
+  ['x_ship', '编译不过，但是明天要上线', '1E 8xJunk'],
+  ['x_fool', '甲方问进度，怎么回', '1E Junk Blk'],
+  ['x_blame', '出了事故，帮我写复盘', '0E Reflect+D1'],
+  ['x_runs', '全是警告，但是能跑', '1E -1E Atk'],
+  ['x_reset', '你已经听不懂我说话了', '1E Reset Hand'],
+  ['x_short', '只看我最后一句话', '1E 2x Dmg'],
+  ['x_paste', '这段代码太贵了', '1E Echo Atk'],
+];
+
+const FORGE_SUMMARY_BY_ID = new Map(FORGE_PROMPTS.map(([id, , summary]) => [id, summary]));
+
+const ROUTE_RULES = [
+  ['none', '没有附加规则'],
+  ['friday', '周五下午上线'],
+  ['nolog', '没有日志'],
+  ['micro', '微服务'],
+  ['oom', '内存不足'],
+  ['leak', '内存泄漏'],
+  ['boost', '超频'],
+  ['warm', '缓存预热'],
+  ['dark', '深色模式'],
+  ['gray', '灰度发布'],
+  ['funded', '刚拿到融资'],
+];
+
+const ROUTE_PERKS = [
+  ['heal', '回复四成生命'],
+  ['relic', '一件依赖包'],
+  ['card', '一张史诗以上的牌'],
+  ['up', '升级两张牌'],
+  ['trim', '删掉两张牌'],
+  ['gold', '110 金币'],
+  ['body', '最大生命增加'],
+];
+
+function matchByPrefix(text, list) {
+  const s = String(text || '').trim();
+  for (const [key, needle] of list) {
+    if (s.includes(needle)) return key;
+  }
+  return '';
+}
+
+function extractBugsFromText(text) {
+  if (!text) return [];
+  const bugs = [];
+  for (const [key, re] of BUG_MATCHERS) {
+    if (re.test(text)) bugs.push(key);
+  }
+  return bugs;
+}
 
 function extractCardBugs(el) {
   const tip = el.getAttribute?.('data-tip-html') || '';
   if (!tip || !tip.includes('class="ai')) return [];
-  const bugs = [];
-  for (const [key, re] of BUG_MATCHERS) {
-    if (re.test(tip)) bugs.push(key);
+  return extractBugsFromText(tip);
+}
+
+function matchForgePromptId(text) {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  for (const [id, needle] of FORGE_PROMPTS) {
+    if (s.includes(needle)) return id;
   }
-  return bugs;
+  // 7. Endless Loop Route selection (`.modal .routes > button.route`)
+  const routeBtns = [...doc.querySelectorAll('.modal .routes > button.route')].filter(el => !el.disabled);
+  if (routeBtns.length >= 2) {
+    const entries = routeBtns.map(el => {
+      const ruleText = el.querySelector('.law i, .law')?.textContent || '';
+      const perkText = el.querySelector('.perk')?.textContent || '';
+      const rule = matchByPrefix(ruleText, ROUTE_RULES) || 'none';
+      const perk = matchByPrefix(perkText, ROUTE_PERKS);
+      return {
+        el,
+        kind: 'route',
+        id: `${rule}:${perk}`,
+        rule,
+        perk,
+        price: 0,
+        poor: false,
+      };
+    });
+    return { kind: 'route', shop: false, entries };
+  }
+
+  return null;
 }
 
 function extractRelicId(el, nameToId) {
@@ -49,6 +147,27 @@ function extractRelicId(el, nameToId) {
   const bEl = el.querySelector?.('b');
   const rawName = (bEl?.firstChild?.textContent || bEl?.textContent || '').replace(/^\[\d+\]\s*/, '').trim();
   if (rawName && nameToId.has(rawName)) return nameToId.get(rawName);
+  // 7. Endless Loop Route selection (`.modal .routes > button.route`)
+  const routeBtns = [...doc.querySelectorAll('.modal .routes > button.route')].filter(el => !el.disabled);
+  if (routeBtns.length >= 2) {
+    const entries = routeBtns.map(el => {
+      const ruleText = el.querySelector('.law i, .law')?.textContent || '';
+      const perkText = el.querySelector('.perk')?.textContent || '';
+      const rule = matchByPrefix(ruleText, ROUTE_RULES) || 'none';
+      const perk = matchByPrefix(perkText, ROUTE_PERKS);
+      return {
+        el,
+        kind: 'route',
+        id: `${rule}:${perk}`,
+        rule,
+        perk,
+        price: 0,
+        poor: false,
+      };
+    });
+    return { kind: 'route', shop: false, entries };
+  }
+
   return null;
 }
 
@@ -214,6 +333,81 @@ function scanActiveChoices(doc, nameToId) {
         entries,
       };
     }
+  }
+
+  // 6. Hard Mode AI Forge (`.modal.gpt`): Stage 1 (Prompt selection) & Stage 2 (Generated card Take / Redo / Drop)
+  const gptModal = doc.querySelector('.modal.gpt');
+  if (gptModal) {
+    const degraded = Boolean(gptModal.querySelector('.limit'));
+    // Stage 1: prompt choices inside `.hello`
+    const promptBtns = [...gptModal.querySelectorAll('.hello > button:not(.no)')].filter(el => !el.disabled);
+    if (promptBtns.length >= 2) {
+      const entries = promptBtns
+        .map(el => ({
+          el,
+          kind: 'card',
+          id: matchForgePromptId(el.textContent),
+          up: false,
+          bugs: [],
+          price: 0,
+          poor: false,
+        }))
+        .filter(x => x.id);
+      if (entries.length) {
+        return { kind: 'card', shop: false, forgePrompt: true, degraded, entries };
+      }
+    }
+
+    // Stage 2: active generated card + `.pills` actions inside `.thread .ans:not(.old)`
+    const activeAns = gptModal.querySelector('.thread .ans:not(.old)');
+    const cardEl = activeAns?.querySelector('.code.made .card[data-id]');
+    const pillsEl = activeAns?.querySelector('.pills');
+    if (cardEl && pillsEl) {
+      const id = cardEl.getAttribute('data-id');
+      const tipBugs = extractCardBugs(cardEl);
+      const ansBugs = extractBugsFromText(activeAns.textContent);
+      const bugs = [...new Set([...tipBugs, ...ansBugs])];
+      const takeBtn = pillsEl.querySelector('button.black');
+      const dropBtn = pillsEl.querySelector('button.quiet');
+      const redoBtn = [...pillsEl.querySelectorAll('button')].find(b => b !== takeBtn && b !== dropBtn) || null;
+      const attempts = Math.max(1, gptModal.querySelectorAll('.thread .ans').length);
+      const scrollEl = activeAns.closest('.thread')?.parentElement || gptModal;
+      return {
+        kind: 'forgeResult',
+        forgeResult: true,
+        degraded,
+        attempts,
+        id,
+        bugs,
+        cardEl,
+        scrollEl,
+        takeBtn,
+        redoBtn,
+        dropBtn,
+        entries: [{ el: cardEl, kind: 'card', id, bugs }],
+      };
+    }
+  }
+
+  // 7. Endless Loop Route selection (`.modal .routes > button.route`)
+  const routeBtns = [...doc.querySelectorAll('.modal .routes > button.route')].filter(el => !el.disabled);
+  if (routeBtns.length >= 2) {
+    const entries = routeBtns.map(el => {
+      const ruleText = el.querySelector('.law i, .law')?.textContent || '';
+      const perkText = el.querySelector('.perk')?.textContent || '';
+      const rule = matchByPrefix(ruleText, ROUTE_RULES) || 'none';
+      const perk = matchByPrefix(perkText, ROUTE_PERKS);
+      return {
+        el,
+        kind: 'route',
+        id: `${rule}:${perk}`,
+        rule,
+        perk,
+        price: 0,
+        poor: false,
+      };
+    });
+    return { kind: 'route', shop: false, entries };
   }
 
   return null;
@@ -409,6 +603,82 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     if ((detected.kind === 'remove' || detected.kind === 'copy') && !cfg.agiRemove) return clear();
     if (!detected.bench && !cfg.agiPick) return clear();
 
+    // Hard Mode AI Forge Stage 2: generated card evaluation + Take / Redo / Drop recommendation
+    if (detected.forgeResult && api.evaluateForge) {
+      const canRedo = Boolean(detected.redoBtn && !detected.redoBtn.disabled);
+      const res = api.evaluateForge(detected.id, detected.bugs, {
+        canRedo,
+        attempts: detected.attempts,
+        degraded: detected.degraded,
+      });
+      const mob = isMobileRef();
+      const pills = [];
+      const sRect = readRect(detected.scrollEl);
+      const viewTop = sRect ? Math.max(24, sRect.top + 8) : 24;
+      const viewBot = sRect ? Math.min(window.innerHeight - 8, sRect.bottom - 6) : window.innerHeight - 16;
+      const cRect = readRect(detected.cardEl);
+      if (cRect && cRect.bottom > viewTop + 16 && cRect.top < viewBot - 12) {
+        const cls = res.actual.score >= 62 ? 'best' : res.actual.score < 52 ? 'del' : '';
+        const cx = Math.max(48, Math.min(window.innerWidth - 48, cRect.left + cRect.width / 2));
+        const dockInside = cRect.top < viewTop + (mob ? 24 : 34);
+        pills.push({
+          cls,
+          title: `SCORE ${res.actual.score}`,
+          sub: res.actual.tag,
+          cx: Math.round(cx),
+          top: Math.round(dockInside ? Math.max(viewTop, cRect.top + 4) : cRect.top - 5),
+          dockInside,
+          maxW: Math.max(110, Math.round(cRect.width + 24)),
+        });
+      }
+      const actionBtn =
+        res.action === 'redo' ? detected.redoBtn : res.action === 'drop' ? detected.dropBtn : detected.takeBtn;
+      const aRect = readRect(actionBtn);
+      if (aRect && aRect.bottom > viewTop + 8 && aRect.top < viewBot) {
+        const aCls =
+          res.action === 'redo' ? 'pick' : res.action === 'drop' ? 'del' : res.actual.score >= 62 ? 'best' : 'end';
+        const cx = Math.max(48, Math.min(window.innerWidth - 48, aRect.left + aRect.width / 2));
+        const dockInside = aRect.top < viewTop + (mob ? 24 : 34);
+        pills.push({
+          cls: aCls,
+          title: res.action.toUpperCase(),
+          sub: res.sub,
+          cx: Math.round(cx),
+          top: Math.round(dockInside ? Math.max(viewTop, aRect.top + 4) : aRect.top - 5),
+          dockInside,
+          maxW: Math.max(96, Math.round(aRect.width + 20)),
+        });
+      }
+      if (!pills.length) return clear();
+      const sig =
+        'F|' +
+        `${detected.id}:${res.actual.score}:${res.action}:${detected.bugs.join(',')}|` +
+        pills.map(p => `${p.cls}:${p.title}:${p.cx},${p.top}`).join(';');
+      if (sig === lastSig) return;
+      lastSig = sig;
+      const frag = document.createDocumentFragment();
+      for (const p of pills) {
+        const pill = document.createElement('div');
+        pill.className = 'adv-pill' + (p.cls ? ' ' + p.cls : '') + (p.dockInside ? ' inside' : '') + (mob ? ' mobile' : '');
+        pill.style.left = p.cx + 'px';
+        pill.style.top = p.top + 'px';
+        pill.style.maxWidth = p.maxW + 'px';
+        const bEl = document.createElement('b');
+        bEl.textContent = p.title;
+        pill.appendChild(bEl);
+        if (p.sub) {
+          const subEl = document.createElement('span');
+          subEl.className = 'adv-sub';
+          subEl.textContent = p.sub;
+          pill.appendChild(subEl);
+        }
+        frag.appendChild(pill);
+      }
+      layerEl.innerHTML = '';
+      layerEl.appendChild(frag);
+      return;
+    }
+
     const visibleEntries = detected.entries
       .map(entry => ({ ...entry, rect: entry.el.getBoundingClientRect() }))
       .filter(e => e.rect.width > 18 && e.rect.height > 18);
@@ -454,8 +724,17 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     if (!evalRes) {
       evalRes = api.evaluatePicks(
         detected.kind,
-        visibleEntries.map(e => ({ id: e.id, kind: e.kind, up: e.up, bugs: e.bugs, price: e.price, poor: e.poor })),
-        { shop: detected.shop }
+        visibleEntries.map(e => ({
+          id: e.id,
+          kind: e.kind,
+          up: e.up,
+          bugs: e.bugs,
+          rule: e.rule,
+          perk: e.perk,
+          price: e.price,
+          poor: e.poor,
+        })),
+        { shop: detected.shop, forge: !!detected.forgePrompt, degraded: !!detected.degraded }
       );
       visibleResults = evalRes?.results || null;
     }
@@ -512,14 +791,21 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         'adv-pill' +
         (isTop ? (isDel ? ' del' : ' best') : '') +
         (!r.affordable ? ' poor' : '') +
+        (detected.forgePrompt ? ' dock-right' : '') +
         (mob || narrow ? ' mobile' : '');
 
-      const cx = Math.max(46, Math.min(window.innerWidth - 46, rect.left + rect.width / 2));
-      const dockInside = rect.top < (mob || narrow ? 36 : 44);
-      pill.style.left = Math.round(cx) + 'px';
-      pill.style.top = Math.round(dockInside ? rect.top + 3 : rect.top - 5) + 'px';
-      pill.style.maxWidth = Math.max(88, Math.round(rect.width + 12)) + 'px';
-      if (dockInside) pill.classList.add('inside');
+      if (detected.forgePrompt) {
+        pill.style.left = Math.round(Math.min(window.innerWidth - 10, rect.right - 8)) + 'px';
+        pill.style.top = Math.round(rect.top + rect.height / 2) + 'px';
+        pill.style.maxWidth = Math.max(110, Math.round(rect.width * 0.48)) + 'px';
+      } else {
+        const cx = Math.max(46, Math.min(window.innerWidth - 46, rect.left + rect.width / 2));
+        const dockInside = rect.top < (mob || narrow ? 36 : 44);
+        pill.style.left = Math.round(cx) + 'px';
+        pill.style.top = Math.round(dockInside ? rect.top + 3 : rect.top - 5) + 'px';
+        pill.style.maxWidth = Math.max(88, Math.round(rect.width + 12)) + 'px';
+        if (dockInside) pill.classList.add('inside');
+      }
 
       const prefix = !r.affordable
         ? `NO GOLD ${r.score}`
@@ -544,7 +830,15 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       if (r.tag && !narrow) {
         const sub = document.createElement('span');
         sub.className = 'adv-sub';
-        sub.textContent = r.reasons?.length && rect.width < 150 ? r.reasons[0] : r.tag;
+        if (detected.forgePrompt) {
+          const brief = FORGE_SUMMARY_BY_ID.get(visibleEntries[i].id) || '';
+          const reasonShort = r.reasons?.length ? r.reasons[0] : '';
+          sub.textContent = brief
+            ? (reasonShort && rect.width >= 360 ? `${brief} · ${reasonShort}` : brief)
+            : (reasonShort || r.tag);
+        } else {
+          sub.textContent = r.reasons?.length && rect.width < 150 ? r.reasons[0] : r.tag;
+        }
         pill.appendChild(sub);
       }
       frag.appendChild(pill);

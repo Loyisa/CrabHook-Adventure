@@ -1,7 +1,7 @@
 // Adapter translating server-authoritative Co-op `RemoteBattle` (`b.far === true`)
 // into the read-only BattleEngine interface consumed by Auto Battle and Play Advisor.
 
-export function chooseBestCoopMate(bv, b, cardId) {
+export function chooseBestCoopMate(bv, b, cardId, incomingDmg = 0) {
   const seats = b?.seats;
   if (!Array.isArray(seats) || seats.length <= 2) return -1;
   const me = bv?.me ?? b.meSeat ?? 0;
@@ -14,17 +14,29 @@ export function chooseBestCoopMate(bv, b, cardId) {
   }
   if (!candidates.length) return -1;
 
+  const shieldNeedScore = x => {
+    const blk = x.s.block || 0;
+    const hp = x.s.hp || 1;
+    const unblocked = Math.max(0, incomingDmg - blk);
+    const lethal = incomingDmg > 0 && unblocked >= hp;
+    const hasCover = Boolean(x.s.st?.cover || x.s.st?.coverall);
+    if (lethal) return 10000 + unblocked * 10 - hp;
+    if (unblocked > 0) return 5000 + unblocked * 8 - hp * 2;
+    if (hasCover) return 2000 - blk;
+    return -hp - blk;
+  };
+
   if (cardId === 'p_undo') {
     candidates.sort((a, c) => {
       const da = (a.s.st?.weak || 0) + (a.s.st?.vuln || 0);
       const dc = (c.s.st?.weak || 0) + (c.s.st?.vuln || 0);
       if (dc !== da) return dc - da;
-      return (a.s.hp + (a.s.block || 0)) - (c.s.hp + (c.s.block || 0));
+      return shieldNeedScore(c) - shieldNeedScore(a);
     });
     return candidates[0].i;
   }
   if (cardId === 'p_ward') {
-    candidates.sort((a, c) => (a.s.hp + (a.s.block || 0)) - (c.s.hp + (c.s.block || 0)));
+    candidates.sort((a, c) => shieldNeedScore(c) - shieldNeedScore(a));
     return candidates[0].i;
   }
   if (cardId === 'p_power' || cardId === 'p_review' || cardId === 'p_canary') {
@@ -113,6 +125,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0) {
       (has('rgb') ? 2 : 0) +
       (run.cls === 'ferris' ? 2 : 0);
     if (player.st.weak) v = Math.floor(v * 0.75);
+    if (rawB.rule?.mine) v = Math.floor(v * rawB.rule.mine);
     if (player.st.focus) v *= 2;
     return Math.max(0, v);
   };
@@ -158,6 +171,11 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0) {
     }
     if (def.id === 'fork_army') {
       return { ...base, times: playsThisTurn + 1 };
+    }
+    if (def.id === 'x_fool') {
+      const m = String(card.text || '').match(/<b>(\d+)<\/b>/);
+      if (m) return { ...base, block: Math.max(base.block || 5, Number(m[1])) };
+      return base;
     }
     if (def.id === 'x_ship') {
       const hj = hand.filter(c => CARDS?.[c.id]?.type === 'junk' && c.id !== 'nullptr').length;

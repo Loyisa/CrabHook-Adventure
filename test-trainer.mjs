@@ -2234,6 +2234,9 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     ds_price: { id: 'ds_price', type: 'skill', target: 'self', cost: 0, rarity: 'epic', school: 'deepseek', ds: true, kw: ['exhaust'], n: {}, up: {} },
     x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
     x_mock: { id: 'x_mock', type: 'skill', target: 'all', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { weak: 2 }, up: { weak: 3 } },
+    x_token: { id: 'x_token', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { en: 2 }, up: { en: 3 } },
+    x_paste: { id: 'x_paste', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', mech: true, kw: [], n: {}, up: { cost: 0 } },
+    x_jab: { id: 'x_jab', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'ai', kw: [], n: { dmg: 16 }, up: { dmg: 21 } },
     inj_ignore: { id: 'inj_ignore', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: ['exhaust'], n: { confuse: 1 }, up: { confuse: 2 } },
     ub: { id: 'ub', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'unsafe', kw: ['unsafe'], n: { hp: 2, lo: 6, hi: 28 }, up: { lo: 12, hi: 40 } },
     tab_vibe: { id: 'tab_vibe', type: 'attack', target: 'enemy', cost: 1, rarity: 'epic', school: 'tab', kw: ['exhaust'], n: { dmg: 20, bugs: 2 }, up: { dmg: 26 } },
@@ -2454,7 +2457,41 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   const vibeWithGuard = advApi.evaluatePicks('card', [{ id: 'tab_vibe' }]).results[0].score;
   assert.ok(vibeWithGuard > vibeNoGuard + 10, 'tab_vibe scores significantly higher when gitignore blocks its 2 halluc junk cards');
 
-  console.log('  [PASS] all 41 AGI (Pick / Upgrade / Remove / Copy) assertions passed!');
+  // 6o. Hard Mode AI Forge: prompt scoring (degraded model boosts safer `mech` cards) & Stage 2 Take / Redo / Drop decisions!
+  advState.run = { hp: 55, maxHp: 75, gold: 80, ch: 1, hard: { left: 10 }, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  advState.world.s.foes = [];
+  const forgePrompts = advApi.evaluatePicks('card', [{ id: 'x_jab' }, { id: 'x_paste' }, { id: 'x_token' }], { forge: true, degraded: true });
+  assert.equal(forgePrompts.best.id, 'x_token', 'Forge Stage 1 ranks x_token (0E +2E) ahead of x_jab');
+  assert.ok(forgePrompts.results[1].reasons.includes('Safer Bugs'), 'Forge Stage 1 gives mech card x_paste Safer Bugs bonus on degraded GPT-4o model');
+
+  const forgeGood = advApi.evaluateForge('x_token', ['patch2'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeGood.action, 'take', 'Forge Stage 2 recommends TAKE for strong x_token with minor bug');
+
+  const forgeBadRedo = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeBadRedo.action, 'redo', 'Forge Stage 2 recommends REDO on 1st attempt when strong x_token rolls halt+rm bugs on non-degraded model');
+
+  const forgeBadDropDegraded = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: true, attempts: 1, degraded: true });
+  assert.equal(forgeBadDropDegraded.action, 'drop', 'Forge Stage 2 recommends DROP instead of wasting gold on REDO when model is already degraded');
+
+  const forgeBadDropNoGold = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: false, attempts: 1, degraded: false });
+  assert.equal(forgeBadDropNoGold.action, 'drop', 'Forge Stage 2 recommends DROP when cursed with halt+rm and cannot afford Redo');
+
+  // 6p. Endless Loop Route Advisor: prioritizes Low HP Heal at 30% HP, and Free 2 Chests (`leak` + `bucket`) + Free Relic at full HP!
+  advState.run = { hp: 22, maxHp: 75, gold: 50, ch: 1, loop: { depth: 2 }, relics: [], beaten: [], deck: [{ id: 'println' }] };
+  let routeRes = advApi.evaluatePicks('route', [
+    { rule: 'friday', perk: 'gold' },
+    { rule: 'warm', perk: 'heal' },
+  ]);
+  assert.equal(routeRes.best.id, 'warm:heal', 'recommends warm+heal Endless route when HP is low (22/75)');
+
+  advState.run = { hp: 72, maxHp: 75, gold: 50, ch: 1, loop: { depth: 3 }, relics: ['bucket'], beaten: [], deck: [{ id: 'println' }] };
+  routeRes = advApi.evaluatePicks('route', [
+    { rule: 'leak', perk: 'relic' },
+    { rule: 'gray', perk: 'heal' },
+  ]);
+  assert.equal(routeRes.best.id, 'leak:relic', 'recommends leak+relic route when bucket relic negates leakmem for 2 free chests');
+
+  console.log('  [PASS] all 49 AGI (Pick / Upgrade / Remove / Copy / Forge / Route) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
@@ -2479,6 +2516,9 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
     p_shared: { id: 'p_shared', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'priest', kw: [], n: {}, up: { cost: 0 } },
     p_suite: { id: 'p_suite', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'priest', kw: [], n: { dmg: 6 }, up: { dmg: 8 } },
     t_retry: { id: 't_retry', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'tank', kw: [], n: { dmg: 7, per: 3 }, up: { dmg: 9, per: 4 } },
+    x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
+    x_runs: { id: 'x_runs', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { v: 1 }, up: { cost: 0 } },
+    x_fool: { id: 'x_fool', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'ai', kw: [], n: { block: 5, per: 2 }, up: { block: 7, per: 3 } },
     iter: { id: 'iter', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: [], n: { dmg: 3, times: 3 }, up: { times: 4 } },
   };
   class CoopBattleProto {
@@ -2861,6 +2901,98 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   ch = coopApi.getBattleHint();
   assert.equal(ch.cardId, 't_anchor', 'plays permanent t_anchor on Turn 1 even when enemy is buffing (incomingDmg=0)');
 
+  // 7i. Hard Mode `x_blame` plays BEFORE `blood`-bugged attacks (`REFLECT DMG`), `x_runs` plays BEFORE attacks when >=2 flaws, and `x_fool` reads live server block!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 2,
+    player: { hp: 50, maxHp: 62, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 8, times: 1 } }],
+    hand: [
+      { uid: 25, id: 'println', cost: 1, playable: true, bugs: ['blood'] },
+      { uid: 26, id: 'x_blame', cost: 0, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'x_blame', 'plays x_blame BEFORE blood-bugged attack to reflect 2x AoE damage');
+  assert.equal(ch.reason, 'REFLECT DMG', 'labels x_blame before self-dmg card as REFLECT DMG');
+
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 2,
+    player: { hp: 50, maxHp: 62, block: 20, st: { weak: 2, vuln: 2 } },
+    hand: [
+      { uid: 27, id: 'println', cost: 1, playable: true },
+      { uid: 28, id: 'x_runs', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'x_runs', 'plays x_runs BEFORE attacks when player has >= 2 flaws to discount attacks');
+
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 14, maxHp: 62, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 16, times: 1 } }],
+    hand: [
+      { uid: 29, id: 'borrowck', cost: 1, playable: true },
+      { uid: 30, id: 'x_fool', cost: 1, playable: true, text: '获得 <b>17</b> 点护盾。' },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'x_fool', 'reads live server-rendered 17 block on x_fool over 5-block borrowck');
+
+  // 7j. Co-op Endless `boost` rule (`mine: 1.25`) scales `remote.js` outgoing damage -> spots 1.25x lethal (`floor(6 * 1.25) = 7`)!
+  remoteB.rule = { mine: 1.25 };
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 50, maxHp: 62, block: 20, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 7, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 31, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'KILL ALL', 'applies Endless boost rule mine=1.25 in RemoteBattle outgoing damage estimation');
+  remoteB.rule = {};
+
+  // 7k. Ally shielding intelligence: 3p `p_ward` targets unblocked Seat 2 over already-shielded low-HP Seat 1, labels dying ally rescue as `SAVE ALLY`, and active `bond` passes half-block when self block is already full!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    mate: 1,
+    player: { hp: 62, maxHp: 62, block: 20, st: {} },
+    seats: [
+      { hp: 62, maxHp: 62, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 35, maxHp: 78, block: 30, st: {}, down: false, ended: false, out: false },
+      { hp: 16, maxHp: 92, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 18, times: 1 } }],
+    hand: [
+      { uid: 32, id: 'println', cost: 1, playable: true },
+      { uid: 33, id: 'p_ward', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'p_ward', 'prioritizes p_ward to save dying teammate');
+  assert.equal(ch.reason, 'SAVE ALLY', 'labels lethal ally shield rescue as SAVE ALLY');
+  assert.equal(ch.mateSeat, 2, 'targets unblocked dying Seat 2 instead of already-shielded low-HP Seat 1');
+
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 62, maxHp: 62, block: 20, st: { bond: 1 } },
+    seats: [
+      { hp: 62, maxHp: 62, block: 20, st: { bond: 1 }, down: false, ended: false, out: false },
+      { hp: 14, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    hand: [
+      { uid: 34, id: 'println', cost: 1, playable: true },
+      { uid: 35, id: 'borrowck', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'borrowck', 'uses borrowck under active bond to pass half-block to dying teammate even when own block is full');
+  assert.equal(ch.reason, 'SHARE BLOCK', 'labels bond block sharing as SHARE BLOCK');
+
   // 8) Class-aware Co-op Deck Advisor (`ferris` multi-hit +2/hit, `tank` removes `println` & loves `bodhi`, `badge` team vuln)
   const upCoop = coopApi.evaluatePicks('upgrade', [{ id: 'p_ward' }, { id: 'p_power' }, { id: 'p_review' }]);
   assert.ok(upCoop.results[0].tag.includes('Block'), 'recognizes p_ward +mb block upgrade');
@@ -2887,7 +3019,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 50 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 62 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

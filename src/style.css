@@ -87,11 +87,8 @@ label.chk input:checked::after{content:"";position:absolute;left:31%;top:12%;wid
 
 .row{display:flex;gap:5px;align-items:center}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
-.grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
 
-button.btn{border:0;background:var(--hov);color:#fff;height:var(--btn);padding:0 6px;font-size:var(--fs);cursor:pointer;white-space:nowrap}
+button.btn{border:0;background:var(--hov);color:#fff;height:var(--btn);padding:0 6px;font-size:var(--fs);cursor:pointer;white-space:nowrap;flex-shrink:0}
 button.btn:hover{background:#4296fa}
 button.btn:active{background:#0f87fa}
 button.btn.active{background:#3369ad;outline:1px solid #4296fa;outline-offset:-1px}
@@ -103,4 +100,5 @@ input[type="number"]:hover,input[type="text"]:hover,select:hover{background:var(
 input[type="number"]:focus,input[type="text"]:focus,select:focus{background:rgba(66,150,250,.55)}
 input::placeholder{color:#8fa4c4}
 select option{background:#141923;color:#fff}
+select optgroup{background:#0f141e;color:#9bb6df;font-style:normal}
 .note{font-size:var(--stfs);color:#9aa7bd}

@@ -13,17 +13,16 @@ Dear ImGui Default Dark trainer for **Fishing Crab Adventure** ([https://cubk.cn
 ## Features
 
 - **Combat**
-  - `God Mode`, `No Popups`, `No Junk Cards` (also blocks Chapter 2 permanent `debt` & MadIndie `dk_slop` babble), `Clear Popups & Debuffs` (also clears `cite` fake rules, `deadlock` locks, and MadIndie masks/`dk_slop`)
-  - `OneShot`, `Infinite Energy (0-Cost)`, `Damage Mult` (`1x` – `20x`, also amplifies Ultraman valuation crashes)
-  - `Instant Win` (handles normal enemies, C++ `cheater` BSOD kill, Omega phase 2, Ultraman bankruptcy, and Dark Mode multi-wave evacuation/rescue cleanly), `+999 Block`, `Draw +3`, `+3 Energy`
+  - `God Mode`, `OneShot`, `No Popups`, `No Junk Cards` (also blocks Chapter 2 permanent `debt` & MadIndie `dk_slop` babble), `Infinite Energy (0-Cost)`, `Damage Mult` (`1x` – `20x`, also amplifies Ultraman valuation crashes)
+  - `Instant Win` (handles normal enemies, C++ `cheater` BSOD kill, Omega phase 2, Ultraman bankruptcy, and Dark Mode multi-wave evacuation/rescue cleanly), `+999 Block`, `Draw +3`, `+3 Energy`, `Clear Popups & Debuffs` (also clears `cite` fake rules, `deadlock` locks, and MadIndie masks/`dk_slop`)
 - **Deck**
   - Filterable browser for all **224 cards** (Chapter 1, Hard Mode AI, Chapter 2 `hand`/`fork`/`inject`/`tab`/`short`/`k_*`, Dark Mode `dk_*`, Open-Weights NG+ `ds_*`, Co-op `t_*`/`p_*`, and junk cards; `Add to Hand` / `Add to Deck`, optional `Upgraded (+)`)
   - `Upgrade All` deck, `Purge Junk`
-  - All **38 relics** selector (`Add Relic` / `Unlock All Relics`, with full localized names across Ch1/Ch2/Dark)
-- **World**
-  - Live `HP` / `MaxHP` / `Gold` editor, `+500G` / `+10KG` / `99.9K` / `Heal` (also refills Dark Mode flashlight to 100%)
-  - `Freeze Foes (No Aggro)`, `Infinite Flashlight` (0 drain on walk, dig, and light cards), `No Darkness (Fullbright)` (restores full overworld & battle lighting and enemy visibility), `Reveal Map`, `Unlock Gates`, `Reset Shops & Events`
-  - Direct Boss triggers — Chapter 1 (`React`, `K8s`, `Arch`, `C++`, `Omega`) & Chapter 2 / Dark (`Indie`, `Vibe`, `Agent`, `Ultra`, `Painter`, `MadIndie`)
+  - All **38 relics** selector (`Add Relic` / `Unlock All`, with full localized names across Ch1/Ch2/Dark)
+- **Run**
+  - Live `HP` (`Set` / `Max` / `Heal`, also refills Dark Mode flashlight to 100%) and `Gold` (`Set` / `+10K` / `99K`) editor
+  - `Freeze Foes (No Aggro)`, `Infinite Flashlight` (0 drain on walk, dig, and light cards), `Reveal Map`, `Unlock Gates`, `Reset Shops & Events`
+  - Chapter-grouped Boss Fight selector (`[Ch1]` React / K8s / Arch / C++ / Omega, `[Ch2]` Indie / Vibe / Agent / Ultraman / Painter, `[Dark]` MadIndie)
 - **AGI**
   - **Battle**
     - `Play Advisor (Hints)` — live floating combat recommendations (`PLAY` + reason tag on card, `TARGET` on enemy, `PICK` on secondary card, `USE TAB` / `GEN #1`, `CLOSE`, `END TURN`) powered by the exact same battle AI without auto-playing cards
@@ -31,8 +30,8 @@ Dear ImGui Default Dark trainer for **Fishing Crab Adventure** ([https://cubk.cn
   - **Deck Advisor**
     - `Enable Advisor` with toggleable sub-advisors: `Card & Relic Picks` (rewards, shops, vending machines), `Upgrade Cards` (press bench), and `Remove & Copy Cards` (shredder/copy bench) — context-aware across deck synergies, relics, HP/battery/gold, Hard Mode AI bugs, and remaining map foes/bosses
 - **Misc**
-  - `Game Speed` (`1.00x` – `5.00x`), `No Visual FX`, top-right `Watermark` (shows `Light: XX%` in Dark Mode)
-  - `Unlock All Codex` (Ch1 + Ch2), `Unlock All Achievements` (Ch1 + Ch2), `Unlock All Modes` (Ch2 / Endless / Hard / Dark / NG+)
+  - `Game Speed` (`1.00x` – `5.00x`), `No Darkness (Fullbright)` (restores full overworld & battle lighting and enemy visibility), `No Visual FX`, top-right `Watermark` (shows `Light: XX%` in Dark Mode and `HINTS` / `AUTO` in battle)
+  - `Unlock Codex` (Ch1 + Ch2), `Unlock Ach` (Ch1 + Ch2), `Unlock All Modes` (Ch2 / Endless / Hard / Dark / NG+)
   - 2-click confirmed `Reset Run` / `Reset Meta`
 
 ## Build & Test

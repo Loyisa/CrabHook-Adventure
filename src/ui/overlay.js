@@ -139,7 +139,8 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
     saveCfg();
   };
   $$s('.tab').forEach(b => b.addEventListener('click', () => activateTab(b.dataset.t)));
-  activateTab(['combat', 'deck', 'world', 'agi', 'misc'].includes(cfg.activeTab) ? cfg.activeTab : 'combat');
+  const initialTab = cfg.activeTab === 'world' ? 'run' : cfg.activeTab;
+  activateTab(['combat', 'deck', 'run', 'agi', 'misc'].includes(initialTab) ? initialTab : 'combat');
 
   const agiSubEl = $s('#agi-sub');
   const syncSubGroups = () => {
@@ -233,20 +234,17 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
   $s('#b-add-relic').addEventListener('click', () => getApi()?.addRelic(relicSelEl.value));
   $s('#b-all-relics').addEventListener('click', () => getApi()?.unlockAllRelics());
 
-  // World & Run buttons
+  // Run & Exploration buttons
   $s('#b-hp').addEventListener('click', () => getApi()?.setHp($s('#in-hp').value));
   $s('#b-maxhp').addEventListener('click', () => getApi()?.setMaxHp($s('#in-hp').value));
   $s('#b-gold').addEventListener('click', () => getApi()?.setGold($s('#in-gold').value));
-  $s('#b-g500').addEventListener('click', () => getApi()?.addGold(500));
   $s('#b-g10k').addEventListener('click', () => getApi()?.addGold(10000));
   $s('#b-g99k').addEventListener('click', () => getApi()?.setGold(99999));
   $s('#b-heal').addEventListener('click', () => getApi()?.fullHeal());
   $s('#b-map').addEventListener('click', () => getApi()?.revealMap());
   $s('#b-gates').addEventListener('click', () => getApi()?.unlockGates());
   $s('#b-services').addEventListener('click', () => getApi()?.resetWorldServices());
-  $$s('[data-boss]').forEach(btn =>
-    btn.addEventListener('click', () => getApi()?.fightBoss(btn.dataset.boss))
-  );
+  $s('#b-boss').addEventListener('click', () => getApi()?.fightBoss($s('#boss-sel').value));
 
   // Meta & Save buttons (2-click confirm on destructive resets)
   $s('#b-codex').addEventListener('click', () => getApi()?.unlockCodex());

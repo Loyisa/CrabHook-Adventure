@@ -92,6 +92,10 @@ export function createAutoHelpers(H, S) {
         if (CARDS?.[c.id]?.type === 'junk') total++;
       }
     }
+    if (b.far && (b.drawCount || 0) + (b.discardCount || 0) > 0 && Array.isArray(b.runDeck)) {
+      const deckJunks = b.runDeck.filter(c => CARDS?.[c.id]?.type === 'junk').length;
+      if (deckJunks > total) total = deckJunks;
+    }
     return total;
   };
 

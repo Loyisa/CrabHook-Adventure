@@ -86,14 +86,20 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     const st = getCardStats(b, c, d);
     return (st.draw || 0) > 0;
   });
-  const hasZeroCostInDeck = ['draw_', 'discard'].some(pile =>
-    (b[pile] || []).some(c => {
-      const d = CARDS[c.id];
-      if (!d || d.type === 'junk' || d.kw?.includes('unplayable')) return false;
-      const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
-      return baseC === 0 || !!c.free;
-    })
-  );
+  const isZeroCostPlayable = c => {
+    const d = CARDS[c.id];
+    if (!d || d.type === 'junk' || d.kw?.includes('unplayable')) return false;
+    const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
+    return baseC === 0 || !!c.free;
+  };
+  const hasZeroCostInDeck =
+    ['draw_', 'discard'].some(pile => (b[pile] || []).some(isZeroCostPlayable)) ||
+    Boolean(
+      b.far &&
+      (b.drawCount || 0) + (b.discardCount || 0) > 0 &&
+      Array.isArray(b.runDeck) &&
+      b.runDeck.some(isZeroCostPlayable)
+    );
   const maxDiscardDsAtkCost = (b.discard || []).reduce((mx, c) => {
     const d = CARDS[c.id];
     if (!d || !d.ds || d.type !== 'attack') return mx;
@@ -322,12 +328,17 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     const cn = Number(cst) || 0;
     return b.energy - cn >= armyCost;
   });
-  const discardUpstreamEligible = (b.discard || []).filter(c => {
+  const isUpstreamEligible = c => {
     const d = CARDS[c.id];
     if (!d || d.type === 'junk' || d.id === 'fork_fork' || d.id === 'fork_upstream') return false;
     const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
     return typeof baseC === 'number';
-  }).length;
+  };
+  const discardUpstreamEligible = b.far
+    ? (b.discardCount || 0) > 0 && (!Array.isArray(b.runDeck) || !b.runDeck.length || b.runDeck.some(isUpstreamEligible))
+      ? b.discardCount
+      : 0
+    : (b.discard || []).filter(isUpstreamEligible).length;
 
   const hasBigAttackInHand = b.hand.some(c => {
     const d = CARDS[c.id];
@@ -368,6 +379,14 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       ? Math.max(0, incomingDmg + teamUnblockedDmg - curBlock)
       : 0;
   const activeMateHasCover = aliveMates.some(m => m.st?.cover || m.st?.coverall);
+  const mateWantsSpareBlock = seats.some(
+    (s, i) =>
+      i !== meSeat &&
+      s &&
+      !s.out &&
+      !s.down &&
+      ((s.st?.zero || 0) > 0 || (s.st?.keepb || 0) > 0 || (b.seatClasses?.[i] === 'tank' && !s.ended))
+  );
   const hasPlayableSharedBond = b.hand.some(c => c.id === 'p_shared' && !c.neg && b.canPlay(c));
   const hasPlayableZeroPower = b.hand.some(c => c.id === 't_zero' && !c.neg && b.canPlay(c));
   const hasPlayableBlockForSlam = b.hand.some(c => {
@@ -495,6 +514,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasTankCoverActive,
     tankSoakNeed,
     activeMateHasCover,
+    mateWantsSpareBlock,
     hasPlayableSharedBond,
     hasPlayableZeroPower,
     hasPlayableBlockForSlam,

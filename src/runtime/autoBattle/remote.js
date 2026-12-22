@@ -74,9 +74,15 @@ export function chooseBestCoopMate(bv, b, cardId, incomingDmg = 0) {
     const unblocked = Math.max(0, incomingDmg - blk);
     const lethal = incomingDmg > 0 && unblocked >= hp;
     const hasCover = Boolean(x.s.st?.cover || x.s.st?.coverall);
+    const hasZero = (x.s.st?.zero || 0) > 0;
+    const hasKeep = (x.s.st?.keepb || 0) > 0;
+    const activeTank = x.cls === 'tank' && !x.s.ended;
     if (lethal) return 10000 + unblocked * 10 - hp;
     if (unblocked > 0) return 5000 + unblocked * 8 - hp * 2;
     if (hasCover) return 2000 - blk;
+    if (hasZero) return 1400 + x.s.st.zero * 20;
+    if (hasKeep) return 1100 - blk;
+    if (activeTank) return 800 + blk;
     return -hp - blk;
   };
 
@@ -287,6 +293,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     maxEnergy: snap.maxEnergy ?? 3,
     player,
     seats: Array.isArray(snap.seats) ? snap.seats : null,
+    seatClasses: Array.isArray(bv?.classes) ? bv.classes : [],
     meSeat: bv?.me ?? 0,
     mateSeat: snap.mate ?? -1,
     hand,

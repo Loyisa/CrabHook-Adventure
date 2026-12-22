@@ -2984,7 +2984,12 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
     p_restore: { id: 'p_restore', type: 'skill', target: 'self', cost: 2, rarity: 'legendary', school: 'priest', kw: ['exhaust'], n: { th: 8 }, up: { cost: 1, th: 9 } },
     p_canary: { id: 'p_canary', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'priest', kw: [], n: { v: 1 }, up: { cost: 0 } },
     p_shared: { id: 'p_shared', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'priest', kw: [], n: {}, up: { cost: 0 } },
+    p_degrade: { id: 'p_degrade', type: 'skill', target: 'enemy', cost: 1, rarity: 'rare', school: 'priest', kw: [], n: { down: 2 }, up: { down: 3 } },
     p_suite: { id: 'p_suite', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'priest', kw: [], n: { dmg: 6 }, up: { dmg: 8 } },
+    dk_slop: { id: 'dk_slop', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: [], n: {} },
+    dk_reboot: { id: 'dk_reboot', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { draw: 2 }, up: { cost: 0 } },
+    dk_torch: { id: 'dk_torch', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'sense', kw: [], n: { light: 2, weak: 1, vuln: 3 }, up: { weak: 2 } },
+    fork_upstream: { id: 'fork_upstream', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: [], n: { copies: 3 } },
     t_retry: { id: 't_retry', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'tank', kw: [], n: { dmg: 7, per: 3 }, up: { dmg: 9, per: 4 } },
     x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
     x_runs: { id: 'x_runs', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { v: 1 }, up: { cost: 0 } },
@@ -3868,6 +3873,76 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   ch = coopApi.getBattleHint();
   assert.equal(ch.giveAlly, false, 'keeps t_rock on SELF when nightly+debt self-dmg + incoming dmg would drop own HP into danger');
 
+  // 7o. Co-op Dark Mode (`madindie` babble / `p_degrade` / `dk_reboot` / `p_ward` / `fork_upstream` on empty server piles):
+  // 1) Masked `p_degrade` plays even on non-attacking boss turn (`incomingDmg === 0`), while `dk_slop` stays strictly skipped!
+  remoteB.turn = 7;
+  remoteB.enemies = [{ i: 0, id: 'madindie', def: {}, alive: true, hp: 180 }];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 7,
+    energy: 1,
+    draw: 10,
+    discard: 5,
+    player: { hp: 60, maxHp: 62, block: 6, st: {} },
+    seats: [
+      { hp: 60, maxHp: 62, block: 6, st: {}, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 0, st: {}, down: false, ended: true, out: false },
+    ],
+    enemies: [{ i: 0, id: 'madindie', hp: 180, maxHp: 210, block: 0, st: {}, alive: true, intent: { kind: 'buff' } }],
+    hand: [
+      { uid: 73, id: 'dk_slop', cost: 0, playable: true, mask: true },
+      { uid: 74, id: 'p_degrade', cost: 1, playable: true, mask: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'p_degrade', 'plays masked permanent -pride p_degrade even when boss is not attacking this turn');
+
+  remoteB.base = { ...remoteB.base, hand: [{ uid: 73, id: 'dk_slop', cost: 0, playable: true, mask: true }] };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.type, 'end', 'strictly skips masked 0-cost dk_slop (would halt entire turn)');
+
+  // 2) Co-op `dk_reboot` at 1E uses `run.deck` for `hasZeroCostInDeck` even though `b.draw_` & `b.discard` are empty arrays!
+  remoteBv.run.deck = [{ id: 'println' }, { id: 'dk_torch' }, { id: 'dk_reboot' }];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    draw: 12,
+    discard: 6,
+    hand: [
+      { uid: 75, id: 'dk_reboot', cost: 1, playable: true },
+      { uid: 76, id: 'p_ward', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'dk_reboot', 'plays dk_reboot at 1E in Co-op by detecting 0-cost dk_torch inside run.deck');
+
+  // 3) Co-op `p_ward` feeds un-ended Tank / `zero` / `keepb` ally even when `incomingDmg === 0`, and targets Tank seat!
+  remoteBv.many = true;
+  remoteBv.classes = ['priest', 'ferris', 'tank'];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    seats: [
+      { hp: 60, maxHp: 62, block: 6, st: {}, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 0, st: {}, down: false, ended: true, out: false },
+      { hp: 90, maxHp: 92, block: 10, st: { zero: 5 }, down: false, ended: false, out: false },
+    ],
+    hand: [{ uid: 77, id: 'p_ward', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'p_ward', 'plays p_ward on non-attacking turn when Tank teammate has active zero / is un-ended');
+  assert.equal(ch.toSeat, 2, 'targets Tank seat 2 with active zero instead of ended Ferris seat 1');
+
+  // 4) Co-op `fork_upstream` checks `snap.discard > 0` instead of empty `b.discard` array!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    discard: 5,
+    hand: [{ uid: 78, id: 'fork_upstream', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'fork_upstream', 'plays fork_upstream in Co-op when snap.discard > 0 despite empty b.discard array');
+
   // 8) Class-aware Co-op Deck Advisor (`ferris` multi-hit +2/hit, `tank` removes `println` & loves `bodhi`, `badge` team vuln)
   const upCoop = coopApi.evaluatePicks('upgrade', [{ id: 'p_ward' }, { id: 'p_power' }, { id: 'p_review' }]);
   assert.ok(upCoop.results[0].tag.includes('Block'), 'recognizes p_ward +mb block upgrade');
@@ -3894,7 +3969,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 113 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 119 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

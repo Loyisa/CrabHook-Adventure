@@ -120,6 +120,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasTankCoverActive,
     tankSoakNeed,
     activeMateHasCover,
+    mateWantsSpareBlock,
     hasPlayableSharedBond,
     hasPlayableZeroPower,
     hasPlayableBlockForSlam,
@@ -168,8 +169,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'p_restore' && !fallenMate && totalTeamMissingHp < 8) return null;
   if (isCoopBattle && (def.id === 'p_power' || def.id === 'p_canary') && !anyMateNotEnded) return null;
   if (isCoopBattle && (def.id === 'p_ward' || def.id === 'p_undo') && !aliveMates.length) return null;
-  if (def.id === 'p_ward' && (incomingDmg === 0 || (isCoopBattle && !mateNeedsBlock && !activeMateHasCover))) return null;
-  if (def.id === 'p_undo' && incomingDmg === 0 && !mateHasDebuff) return null;
+  if (def.id === 'p_ward' && (isCoopBattle ? (!mateNeedsBlock && !activeMateHasCover && !mateWantsSpareBlock) : incomingDmg === 0)) return null;
+  if (def.id === 'p_undo' && incomingDmg === 0 && !mateHasDebuff && !mateWantsSpareBlock) return null;
   // Chapter 2 conditional skips: shorting cards outside Ultraman fight, s_report with 0 hype, fork_upstream with 0 eligible discard
   if (def.rarity === 'short' && def.id !== 's_plug' && !hasUltraFoe) return null;
   if (def.id === 's_report' && !(ultraFoe?.st?.hype > 0)) return null;
@@ -716,14 +717,17 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'p_limit') {
       score += (incomingDmg > 0 ? 220 : 90) + (stats.draw || 1) * 40;
     }
-    if (def.id === 'p_degrade' && incomingDmg > 0) {
-      score += 170 + (stats.down || 2) * 35;
+    if (def.id === 'p_degrade') {
+      // `-pride` is PERMANENT for the entire fight -> still high value on non-attacking boss turns!
+      if (incomingDmg > 0) score += 170 + (stats.down || 2) * 35;
+      else if (totalEnemyHp > 20) score += 110 + (stats.down || 2) * 25;
+      else score += 30;
     }
     if (def.id === 'p_review' && (!isCoopBattle || anyMateNotEnded)) {
       score += 140;
     }
-    if (def.id === 'p_ward' && (mateNeedsBlock || incomingDmg > 0)) {
-      score += 150 + (stats.mb || 8) * 5 + (mateInLethalDanger ? 280 : 0);
+    if (def.id === 'p_ward' && (mateNeedsBlock || incomingDmg > 0 || mateWantsSpareBlock)) {
+      score += (mateNeedsBlock || incomingDmg > 0 ? 150 : 95) + (stats.mb || 8) * 5 + (mateInLethalDanger ? 280 : 0);
     }
     if (def.id === 'p_undo') {
       score += (mateHasDebuff ? 260 : 130) + (stats.mb || 9) * 5 + (mateInLethalDanger ? 280 : 0);
@@ -956,7 +960,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += 140;
     }
     if (stats.weak && needBlock > 0) score += 65;
-    if (stats.down && incomingDmg > 0) score += 75;
+    if (stats.down) score += incomingDmg > 0 ? 75 : (totalEnemyHp > 20 ? 45 : 0);
 
     // Offense & RIIR
     if (killsAll) score += 3000;

@@ -5,6 +5,7 @@ import { isJunkCard } from '../hooks.js';
 import { analyzeRunProfile } from './profile.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const compressHigh = v => (v <= 85 ? v : 85 + (v - 85) * 0.45);
 
 const RARITY_BASE = {
   common: 42,
@@ -257,7 +258,8 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   const owned = Math.max(0, (profile.idCounts.get(id) || 0) - (opts.inDeck ? 1 : 0));
   const reasons = createReasonTracker();
 
-  let score = (RARITY_BASE[def.rarity] ?? 48) + (CARD_POWER_DELTA[id] ?? 0);
+  const baseDelta = CARD_POWER_DELTA[id] ?? CARD_POWER_DELTA[baseId] ?? 0;
+  let score = (RARITY_BASE[def.rarity] ?? 48) + baseDelta;
   if (up) {
     score += 7;
     reasons.add(7, 'Upgraded');
@@ -307,7 +309,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
   if (id === 'tab_vibe') {
     if (profile.noJunk || profile.relics.has('gitignore')) add(10, 'No Halluc');
-    else add(-8, 'Adds Halluc');
+    else add(-14, 'Adds 2 Halluc');
   }
   if (baseId === 'gc') {
     if (profile.unsafe >= 2 || profile.junks >= 2 || profile.hasJunkMakers) add(15, 'Junk Payoff');
@@ -367,7 +369,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
 
   if (id === 'dk_highbeam') {
     if (profile.vulns >= 2) add(18, 'Vuln AoE');
-    else if (profile.vulns === 1) add(4, 'Needs Vuln');
+    else if (profile.vulns === 1) add(-4, 'Needs Vuln');
     else add(-34, 'No Vuln');
   }
   if (id === 'dk_generator') {
@@ -402,7 +404,11 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (id === 't_slam' || id === 't_switch' || id === 't_double' || id === 't_keep' || id === 't_zero') {
     if (profile.blocks >= 5 || profile.playerClass === 'tank') add(12, 'Block Engine');
   }
-  if ((id === 'p_ward' || id === 'p_undo' || id === 'p_power' || id === 'p_canary' || id === 'p_review' || id === 'p_shared' || id === 'p_merge' || id === 'p_restore' || id === 't_cover' || id === 't_anchor' || id === 't_share' || id === 't_freeze') && profile.isCoop) {
+  if (id === 'p_deploy' && profile.isCoop) {
+    add(14, 'Team Draw/Turn');
+  } else if (id === 'p_lts' && profile.isCoop) {
+    add(10, 'Team Block/Turn');
+  } else if ((id === 'p_ward' || id === 'p_undo' || id === 'p_power' || id === 'p_canary' || id === 'p_review' || id === 'p_shared' || id === 'p_merge' || id === 'p_restore' || id === 'p_pair' || id === 'p_rolling' || id === 't_cover' || id === 't_anchor' || id === 't_share' || id === 't_freeze') && profile.isCoop) {
     add(8, 'Co-op Value');
   }
   if (id === 'p_suite' && (profile.weaks >= 2 || profile.vulns >= 2)) {
@@ -562,15 +568,16 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     if (effAtk && (stats.dmg || 0) >= 20 && (stats.times || 1) === 1) {
       addAtkCounter(Math.round(9 * bigHitScale), 'Beats Fan Armor');
     }
-    if ((id === 'dk_crowbar' || id === 'ds_charge') && profile.strips < 2) add(8, 'Strips Block');
   }
   if (profile.hasMadIndie) {
-    if ((id === 'dk_crowbar' || id === 'ds_charge') && profile.strips < 2) add(10, 'Strips Think');
     if (effAtk && (stats.dmg || 0) >= 18) addAtkCounter(Math.round(7 * bigHitScale), 'Boss Burst');
+  }
+  if ((profile.hasPainter || profile.hasMadIndie) && (id === 'dk_crowbar' || id === 'ds_charge') && profile.strips < 2) {
+    add(profile.strips === 0 ? 10 : 5, profile.hasMadIndie ? 'Strips Think' : 'Strips Block');
   }
   if (profile.hasDodge) {
     if (stats.riir != null && def.type !== 'attack') {
-      add(14, 'Hits e404');
+      add(profile.sures < 2 ? 10 : 4, 'Hits e404');
     } else if ((!isUnprimedAttack && kw.includes('sure')) || isAoe) {
       const sureScale = profile.sures === 0 ? 1 : profile.sures === 1 ? 0.6 : 0.3;
       addAtkCounter(Math.round(14 * sureScale), 'Hits e404');
@@ -589,7 +596,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
   if (profile.hasThorns && !profile.godMode) {
     if (effAtk && (stats.times || 1) >= 3 && (stats.dmg || 0) <= 6) add(-12, 'Eats Thorns');
-    if (stats.riir != null && def.type !== 'attack') add(12, 'Bypasses Thorns');
+    if (stats.riir != null && def.type !== 'attack') add(8, 'Bypasses Thorns');
   }
   if (profile.hasViberust && id === 'inj_err') add(20, 'Vibe Counter');
   if (profile.hasAgent && (id === 'inj_system' || (stats.confuse || 0) > 0)) add(14, 'Agent Counter');
@@ -626,7 +633,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     (stats.weak || 0) > 0 ||
     (stats.confuse || 0) > 0 ||
     (stats.riir || 0) > 0 ||
-    (CARD_POWER_DELTA[id] || 0) >= 10 ||
+    baseDelta >= 10 ||
     def.rarity === 'legendary' ||
     def.rarity === 'epic';
   if (profile.hasGradient && def.type === 'skill' && !isHighImpactSkill) {
@@ -657,12 +664,14 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     else if (price <= 55 && score >= 60) add(6, 'Good Deal');
   }
 
-  const finalScore = clamp(Math.round(score), 1, 99);
+  const rawScore = Math.round(score);
+  const finalScore = clamp(Math.round(compressHigh(score)), 1, 99);
   const top = reasons.topReasons(2);
   return {
     id,
     kind: 'card',
     score: finalScore,
+    _raw: rawScore,
     affordable,
     price,
     reasons: top,
@@ -744,20 +753,25 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       else add(6, 'Turn-1 Draw');
       break;
     case 'bodhi':
-      if (!profile.godMode) {
+      if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.isDarkSlay) add(-12, 'Full Heal Mode');
+      else {
         add(profile.blocks / Math.max(1, profile.deckSize) < 0.25 ? 12 : 6, 'Free Block');
         if (profile.playerClass === 'tank') add(10, 'Tank Block');
-      } else add(-25, 'God Mode');
+      }
       break;
     case 'legacy':
-      if (!profile.godMode) {
+      if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.isDarkSlay) add(-12, 'Full Heal Mode');
+      else {
         add(profile.blocks / Math.max(1, profile.deckSize) < 0.25 ? 12 : 6, '+4 Block/Turn');
         if (profile.playerClass === 'tank') add(10, 'Tank Block');
-      } else add(-25, 'God Mode');
+      }
       break;
     case 'rgb':
       if (profile.multiHits >= 2) add(16, 'Multi-Hit +2');
       else if (profile.attacks >= 5) add(8, '+2 All Hits');
+      else add(2, '+2 All Hits');
       break;
     case 'major':
       add(profile.isLoop ? 14 : 8, 'Perm Scaling');
@@ -773,6 +787,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       break;
     case 'cooler':
       if (profile.godMode) add(-30, 'God Mode');
+      else if (profile.isDarkSlay) add(-8, 'Full Heal Mode');
       else if (profile.hasMultiHitFoes) add(22, 'Cuts Multi-Hit');
       else add(6, '-1 Per Hit');
       break;
@@ -790,10 +805,12 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
     case 'headphone':
       if (profile.hasWeakMakers) add(18, 'Blocks Weak');
       else if (profile.attacks >= 6) add(6, 'Protects Dmg');
+      else add(2, 'Weak Immune');
       break;
     case 'keyboard':
       if (profile.multiHits >= 2) add(18, 'Multi-Hit +8');
       else if (profile.attacks >= 4) add(6, 'Burst Opener');
+      else add(2, 'Burst Opener');
       break;
     case 'manifesto':
       if (profile.riir >= 2 || profile.benchCount >= 1) add(24, 'RIIR Core');
@@ -804,6 +821,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       if (profile.hasZombies) add(22, 'T1 Anti-Revive');
       else if (profile.isCoop) add(18, 'Team 1.5x Vuln');
       else if (profile.attacks >= 5) add(10, 'T1 1.5x Burst');
+      else add(3, 'T1 1.5x Vuln');
       break;
     case 'weekly':
     case 'chair':
@@ -813,31 +831,36 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       break;
     case 'plush':
       if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.isDarkSlay) add(-12, 'Full Heal Mode');
       else if (profile.hpPct < 0.65) add(14, '+10 MaxHP');
       else add(6, '+10 HP');
       break;
     case 'backup':
     case 'fish':
       if (profile.godMode) add(-35, 'God Mode');
+      else if (profile.isDarkSlay) add(-14, 'Full Heal Mode');
       else if (profile.hpPct < 0.5 || profile.isHard || profile.isDark) add(16, 'Cheat Death');
       else add(6, 'Safety Net');
       break;
     case 'firewall':
       if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.isDarkSlay) add(-14, 'Full Heal Mode');
       else if (profile.blocks / Math.max(1, profile.deckSize) < 0.25) add(16, 'Free 6 Block');
       else add(6, 'Passive Block');
-      if (!profile.godMode && profile.playerClass === 'tank') add(8, 'Tank Block');
+      if (!profile.godMode && !profile.isDarkSlay && profile.playerClass === 'tank') add(8, 'Tank Block');
       break;
     case 'coroutine':
       if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.isDarkSlay) add(-14, 'Full Heal Mode');
       else if (profile.energies >= 2 || profile.zeroCost >= 3) add(14, 'Spare E -> Block');
       else add(6, 'Fallback Block');
-      if (!profile.godMode && profile.playerClass === 'tank') add(8, 'Tank Block');
+      if (!profile.godMode && !profile.isDarkSlay && profile.playerClass === 'tank') add(8, 'Tank Block');
       break;
     case 'dongle':
-      if (profile.zeroCost >= 3 || profile.draws >= 2) add(14, '3-Card Block');
+      if (profile.isDarkSlay) add(-10, 'Full Heal Mode');
+      else if (profile.zeroCost >= 3 || profile.draws >= 2) add(14, '3-Card Block');
       else add(5, 'Tempo Block');
-      if (profile.playerClass === 'tank') add(8, 'Tank Block');
+      if (!profile.isDarkSlay && profile.playerClass === 'tank') add(8, 'Tank Block');
       break;
     case 'thermal':
       if (profile.zeroCost >= 3 || profile.draws >= 3) add(14, 'Spam -> Energy');
@@ -885,6 +908,12 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       if (profile.isCh2) add(12, 'Generates Cards');
       else add(-25, 'Ch2 Only');
       break;
+    case 'copilot':
+      add(profile.isCh2 ? 6 : 2, 'Tab Replay');
+      break;
+    case 'ds_harness':
+      add(profile.isDarkSlay ? 8 : 2, 'DeepSeek Core');
+      break;
     case 'star':
       add(0, 'Flavor Only');
       break;
@@ -899,12 +928,14 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
     else if (price <= 80 && score >= 68) add(6, 'Great Value');
   }
 
-  const finalScore = clamp(Math.round(score), 1, 99);
+  const rawScore = Math.round(score);
+  const finalScore = clamp(Math.round(compressHigh(score)), 1, 99);
   const top = reasons.topReasons(2);
   return {
     id: relicId,
     kind: 'relic',
     score: finalScore,
+    _raw: rawScore,
     affordable,
     price,
     reasons: top,
@@ -1013,7 +1044,13 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   if (pctGain > 0) add(profile.hasUltra ? pctGain * 4 : 4, `+${pctGain}% Short`);
 
   const lightSave = (n0.light || 0) - (n1.light || 0);
-  if (lightSave > 0 && profile.isDark && !profile.infLight) add(lightSave * 7, `-${lightSave} Light`);
+  if (lightSave > 0) {
+    if (profile.isDark && !profile.infLight) {
+      add(lightSave * 7, `-${lightSave} Light`);
+    } else if (Object.keys(def.up).length === 1 && def.up.light != null) {
+      add(-22, 'No Light Need');
+    }
+  }
 
   const chargeGain = (n1.charge || 0) - (n0.charge || 0);
   if (chargeGain > 0) add(profile.isDark && !profile.infLight ? 14 : -14, `+${chargeGain} Light`);
@@ -1024,12 +1061,14 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   if (BASIC_FILLERS.has(id)) add(-14, 'Basic Starter');
   if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-18, '1 Wear Left');
 
-  const finalScore = clamp(Math.round(score), 1, 99);
+  const rawScore = Math.round(score);
+  const finalScore = clamp(Math.round(compressHigh(score)), 1, 99);
   const top = reasons.topReasons(2);
   return {
     id,
     kind: 'upgrade',
     score: finalScore,
+    _raw: rawScore,
     affordable: true,
     price: 0,
     reasons: top,
@@ -1047,19 +1086,20 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
 
   // 1. Junk / permanent curses are ALWAYS top priority to shred
   if (id === 'debt') {
-    return { id, kind: 'remove', score: 99, affordable: true, price: 0, reasons: ['Burns 3HP/Turn'], tag: 'Burns 3HP/Turn' };
+    return { id, kind: 'remove', score: 99, _raw: 120, affordable: true, price: 0, reasons: ['Burns 3HP/Turn'], tag: 'Burns 3HP/Turn' };
   }
   if (isJunkCard(CARDS, id)) {
-    return { id, kind: 'remove', score: 96, affordable: true, price: 0, reasons: ['Junk Card'], tag: 'Junk Card' };
+    return { id, kind: 'remove', score: 95, _raw: 112, affordable: true, price: 0, reasons: ['Junk Card'], tag: 'Junk Card' };
   }
   if (!def) {
-    return { id: id || 'unknown', kind: 'remove', score: 50, affordable: true, price: 0, reasons: ['Unknown'], tag: 'Unknown' };
+    return { id: id || 'unknown', kind: 'remove', score: 50, _raw: 50, affordable: true, price: 0, reasons: ['Unknown'], tag: 'Unknown' };
   }
 
-  // 2. Inverse of card value in current deck/relics/map
+  // 2. Inverse of card value in current deck/relics/map (bounded to 1..74 so basic starters
+  //    don't collide at the 98 ceiling and excess-role adjustments cleanly break println vs borrowck ties!)
   // Pass `inDeck: true` so a single copy of a non-stacking power (`static_life`) is protected while duplicates still get shredded!
   const baseEval = scoreCardPick({ id, up, bugs }, profile, S, { inDeck: true });
-  let score = 100 - baseEval.score;
+  let score = clamp(Math.round(80 - baseEval.score * 0.8), 1, 74);
   const add = (delta, label) => {
     score += delta;
     reasons.add(delta, label);
@@ -1083,11 +1123,16 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
   if (BASIC_FILLERS.has(id)) {
     const atkRatio = profile.deckSize ? profile.attacks / profile.deckSize : 0.4;
     const blkRatio = profile.deckSize ? profile.blocks / profile.deckSize : 0.4;
-    add(up ? 10 : 20, 'Basic Starter');
+    add(up ? 4 : 10, 'Basic Starter');
     if (def.type === 'attack' && (atkRatio > 0.42 || profile.playerClass === 'tank')) {
-      add(profile.playerClass === 'tank' ? 10 : 8, profile.playerClass === 'tank' ? 'Tank Low Dmg' : 'Excess Attacks');
+      add(profile.playerClass === 'tank' ? 10 : 6, profile.playerClass === 'tank' ? 'Tank Low Dmg' : 'Excess Attacks');
     }
-    if (def.type === 'skill' && (blkRatio > 0.36 || profile.isDarkSlay || profile.godMode)) add(12, 'Excess Block');
+    if (
+      def.type === 'skill' &&
+      (profile.isDarkSlay || profile.godMode || (profile.playerClass !== 'tank' && blkRatio > 0.36))
+    ) {
+      add(10, 'Excess Block');
+    }
   }
 
   // Dead conditional card in current build
@@ -1107,12 +1152,14 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
   if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-14, 'Breaks Soon');
   if (baseEval.score >= 76 && !bugs.length) add(-12, 'Keep Core');
 
-  const finalScore = clamp(Math.round(score), 1, 98);
+  const rawScore = Math.round(score);
+  const finalScore = clamp(Math.round(compressHigh(score)), 1, 98);
   const top = reasons.topReasons(2);
   return {
     id,
     kind: 'remove',
     score: finalScore,
+    _raw: rawScore,
     affordable: true,
     price: 0,
     reasons: top,
@@ -1126,7 +1173,7 @@ export function scoreCardCopy(cardInput, profile, S, opts = {}) {
   const bugs = Array.isArray(cardInput?.bugs) ? cardInput.bugs : (Array.isArray(opts.bugs) ? opts.bugs : []);
   const base = scoreCardPick({ id, up, bugs }, profile, S);
   const reasons = createReasonTracker();
-  let score = base.score;
+  let score = base._raw ?? base.score;
   const add = (delta, label) => {
     score += delta;
     reasons.add(delta, label);
@@ -1134,12 +1181,14 @@ export function scoreCardCopy(cardInput, profile, S, opts = {}) {
   if (NON_STACK_POWERS.has(id)) add(-55, 'Non-Stackable');
   if (up) add(8, 'Copies +');
   if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-12, '1 Wear Left');
-  const finalScore = clamp(Math.round(score), 1, 99);
+  const rawScore = Math.round(score);
+  const finalScore = clamp(Math.round(compressHigh(score)), 1, 99);
   const top = [...reasons.topReasons(1), ...(base.reasons || [])].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 2);
   return {
     ...base,
     kind: 'copy',
     score: finalScore,
+    _raw: rawScore,
     reasons: top,
     tag: top.join(' / ') || 'Best Copy',
   };
@@ -1178,7 +1227,8 @@ export function evaluateChoices(H, S, kind, items, opts = {}) {
   const rankGroup = group => {
     const sorted = group.slice().sort((a, b) => {
       if ((opts.shop || kind === 'choice') && a.affordable !== b.affordable) return a.affordable ? -1 : 1;
-      return b.score - a.score;
+      if (b.score !== a.score) return b.score - a.score;
+      return (b._raw ?? b.score) - (a._raw ?? a.score);
     });
     sorted.forEach((entry, rankIdx) => {
       entry.rank = rankIdx + 1;
@@ -1250,7 +1300,7 @@ export function scoreRouteChoice(routeInput, profile, S) {
       add(17, 'Epic+ Card');
       break;
     case 'heal':
-      if (profile.godMode) add(-12, 'God Mode');
+      if (profile.godMode || profile.isDarkSlay) add(-12, profile.godMode ? 'God Mode' : 'Full Heal Mode');
       else if (profile.hpPct < 0.45) add(36, 'Low HP Heal');
       else if (profile.hpPct < 0.75) add(18, 'Heal 40%');
       else add(-6, 'High HP');
@@ -1314,12 +1364,14 @@ export function scoreRouteChoice(routeInput, profile, S) {
       break;
   }
 
-  const finalScore = clamp(Math.round(score), 1, 99);
+  const rawScore = Math.round(score);
+  const finalScore = clamp(Math.round(compressHigh(score)), 1, 99);
   const top = reasons.topReasons(2);
   return {
     id: `${rule}:${perk}`,
     kind: 'route',
     score: finalScore,
+    _raw: rawScore,
     affordable: true,
     price: 0,
     reasons: top,
@@ -1389,7 +1441,7 @@ export function scoreEventChoice(choiceInput, profile, S) {
       else set(60, 'Remove Card');
       break;
     case 'camp_heal':
-      if (god) set(18, 'God Mode');
+      if (god || profile.isDarkSlay) set(18, god ? 'God Mode' : 'Full Heal Mode');
       else if (hpPct < 0.45) set(92, 'Critical Heal');
       else if (hpPct < 0.65) set(80, 'Heal 50%');
       else if (hpPct < 0.8) set(56, 'Top Off HP');
@@ -1450,7 +1502,7 @@ export function scoreEventChoice(choiceInput, profile, S) {
       else set(32, 'Costs Half HP');
       break;
     case 'ev_crash_heal':
-      set(god ? 20 : (hpPct < 0.55 ? 78 : 54), 'Heal +8 HP');
+      set(god || profile.isDarkSlay ? 20 : (hpPct < 0.55 ? 78 : 54), god ? 'God Mode' : profile.isDarkSlay ? 'Full Heal Mode' : 'Heal +8 HP');
       break;
     case 'ev_any_copy':
       set(copyableGems >= 1 ? 82 : 58, copyableGems >= 1 ? 'Copy Core' : 'Copy Card');
@@ -1469,7 +1521,7 @@ export function scoreEventChoice(choiceInput, profile, S) {
       else set(god || hpPct >= 0.7 ? 74 : 46, '+9 MaxHP');
       break;
     case 'ev_wait_heal':
-      set(god ? 20 : (hpPct < 0.7 ? 80 : 48), 'Heal +12 HP');
+      set(god || profile.isDarkSlay ? 20 : (hpPct < 0.7 ? 80 : 48), god ? 'God Mode' : profile.isDarkSlay ? 'Full Heal Mode' : 'Heal +12 HP');
       break;
     case 'ev_compile_up':
       if (!god && hp <= 24) set(16, 'HP Too Low');
@@ -1498,7 +1550,7 @@ export function scoreEventChoice(choiceInput, profile, S) {
       else set(god || hpPct >= 0.65 ? 80 : 48, '+80 Gold');
       break;
     case 'ev_clone_heal':
-      set(god ? 20 : (hpPct < 0.65 ? 78 : 50), 'Heal +10 HP');
+      set(god || profile.isDarkSlay ? 20 : (hpPct < 0.65 ? 78 : 50), god ? 'God Mode' : profile.isDarkSlay ? 'Full Heal Mode' : 'Heal +10 HP');
       break;
     case 'ev_paper_max':
       set(god ? 32 : (profile.playerClass === 'tank' || hpPct < 0.7 ? 70 : 58), '+5 MaxHP');
@@ -1517,6 +1569,7 @@ export function scoreEventChoice(choiceInput, profile, S) {
     id,
     kind: 'choice',
     score: clamp(Math.round(score), 1, 99),
+    _raw: Math.round(score),
     affordable,
     price,
     reasons: [tag],
@@ -1561,8 +1614,10 @@ export function scoreShopService(serviceInput, profile, S) {
       if (billTight) {
         score -= 22;
         tag = 'Save For Bill';
-      } else if (bestRm && bestRm.score >= 88) {
+      } else if (bestRm && (bestRm.id === 'debt' || isJunkCard(CARDS, bestRm.id))) {
         tag = 'Shred Junk';
+      } else if (bestRm && bestRm.score >= 88 && !BASIC_FILLERS.has(bestRm.id)) {
+        tag = 'Shred Bad Card';
       } else if (bestRm && bestRm.score >= 68) {
         tag = profile.deckSize >= 13 ? 'Thin Deck' : 'Shred Weak';
       } else {
@@ -1599,10 +1654,12 @@ export function scoreShopService(serviceInput, profile, S) {
     }
   }
 
+  const rawScore = Math.round(score);
   return {
     id,
     kind: 'service',
-    score: clamp(Math.round(score), 1, 99),
+    score: clamp(Math.round(compressHigh(score)), 1, 99),
+    _raw: rawScore,
     affordable,
     price,
     reasons: [tag],
@@ -1640,7 +1697,7 @@ export function evaluateForgeResult(H, S, cardId, bugs = [], opts = {}) {
   const billTight = Boolean(!billFree && billLeft != null && billLeft <= 15 && gold - redoCost < nextBill);
   const canAffordRedo = canRedo && gold >= redoCost && !billTight;
 
-  const gap = clean.score - actual.score;
+  const gap = (clean._raw ?? clean.score) - (actual._raw ?? actual.score);
   const hasSevereBug = bugs.includes('halt') || bugs.includes('rm');
   const hasHeavyBug =
     hasSevereBug ||

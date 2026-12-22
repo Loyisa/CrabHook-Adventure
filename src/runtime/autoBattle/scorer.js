@@ -558,7 +558,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       const od = CARDS[oc.id];
       if (!od || !b.canPlay(oc)) continue;
       const ost = getCardStats(b, oc, od);
-      const ob = (ost.block || 0) + (od.id === 'matching' && b.anyAttack?.() ? (ost.b2 || 0) : 0);
+      const ob = (ost.block || 0) + ((od.pic || od.id) === 'matching' && b.anyAttack?.() ? (ost.b2 || 0) : 0);
       if (ob <= 0) continue;
       const ocst = b.cost(oc);
       const ocNum = ocst === 'X' ? 0 : (Number(ocst) || 0);

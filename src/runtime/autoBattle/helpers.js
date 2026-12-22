@@ -126,7 +126,7 @@ export function createAutoHelpers(H, S) {
       b,
       (c, d) =>
         d.kw?.includes('unsafe') ||
-        d.id === 'unwrap' ||
+        (d.pic || d.id) === 'unwrap' ||
         d.id === 'nightly' ||
         c.bugs?.includes('blood') ||
         c.bugs?.includes('token')

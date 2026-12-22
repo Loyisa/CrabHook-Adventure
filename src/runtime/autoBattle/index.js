@@ -270,7 +270,7 @@ export function createAutoBattle(H, S, env = {}) {
       if (d.id === 'x_ship' && ctx.handJunkCount <= 0) return 0;
       if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return 0;
       if (d.id === 'fork_upstream' && ctx.discardUpstreamEligible <= 0) return 0;
-      if (!effH.cfg.godMode && (d.kw?.includes('unsafe') || d.id === 'nightly') && ctx.playerHp <= 20) return 0;
+      if (!effH.cfg.godMode && (d.kw?.includes('unsafe') || d.id === 'nightly' || (d.pic || d.id) === 'unwrap') && ctx.playerHp <= 20) return 0;
 
       if (d.rarity === 'short') {
         if (d.id === 's_plug') return ctx.ultraFoe?.key === 'raise' ? 100 : (ctx.needBlock > 0 ? 22 : 10);
@@ -283,7 +283,8 @@ export function createAutoBattle(H, S, env = {}) {
         !ctx.soloUltra && st.dmg != null
           ? st.dmg * (st.times || 1) * (d.target === 'all' ? Math.max(1, alive.length) : 1) * 2.2
           : 0;
-      const blkVal = (st.block || 0) * (ctx.needBlock > 0 ? 2.8 : 1.1);
+      const effBlk = (st.block || 0) + ((d.pic || d.id) === 'matching' && b.anyAttack?.() ? (st.b2 || 0) : 0);
+      const blkVal = effBlk * (ctx.needBlock > 0 ? 2.8 : 1.1);
       const drawVal = (st.draw || 0) * 22;
       const enVal = (st.en || st.e || 0) * 30;
       const craftVal = (st.craft || 0) * (b.gen || b.player?.st?.artisan ? 18 : 8);
@@ -301,12 +302,18 @@ export function createAutoBattle(H, S, env = {}) {
       return dmgVal + blkVal + drawVal + enVal + craftVal + riirVal + confuseVal + specialVal + rarityVal;
     };
 
+    const isTabbableCard = c => {
+      const d = c && CARDS[c.id];
+      return Boolean(d && (d.type === 'attack' || d.type === 'skill') && d.cost !== 'X' && d.rarity !== 'special' && !d.tabless);
+    };
+
     const decideTabAction = beforeEnd => {
       if (!b.ch2 || typeof b.canTab !== 'function' || !b.canTab()) return null;
       const craft = ctx.craft;
       if (craft > 0 && ctx.hasPlayableCraftPayoff) return null;
       if (!b.player?.st?.artisan && (craft >= 4 || (craft >= 2 && ctx.hasHandDeck))) return null;
       const hasTabsure = !!(b.player?.st?.tabsure && !b.player?.st?.yolo);
+      const hasTabfull = !!(b.player?.st?.tabfull > 0);
       const safeTab = !!(b.player?.st?.tabsure || b.player?.st?.yolo || (b.has?.('duck') && !b.flags?.tabbed));
 
       let bestHandTabVal = 0;
@@ -320,7 +327,7 @@ export function createAutoBattle(H, S, env = {}) {
 
       if (b.gen && typeof b.generate === 'function') {
         if (!b.recent?.length || b.hand.length >= 9) return null;
-        if (!beforeEnd && !safeTab) return null;
+        if (!beforeEnd && ctx.hasPlayableTabBuff) return null;
         let pickIdx = -1;
         let pickVal = 0;
         for (let i = 0; i < b.recent.length; i++) {
@@ -328,6 +335,14 @@ export function createAutoBattle(H, S, env = {}) {
           if (v > pickVal) { pickVal = v; pickIdx = i; }
         }
         if (pickIdx < 0) return null;
+        const bestEvictsPick = Boolean(
+          best &&
+          isTabbableCard(best.card) &&
+          b.recent.length >= 3 &&
+          pickIdx === b.recent.length - 1 &&
+          !b.recent.some(rc => rc.id === best.card.id && !!rc.up === !!best.card.up)
+        );
+        if (!beforeEnd && !safeTab && !bestEvictsPick) return null;
         // Wait if a much stronger tabbable card is still playable in hand so it enters `b.recent` first!
         if (!beforeEnd && (pickVal < 36 || bestHandTabVal > pickVal + 12)) return null;
         // Preserve persistent `tabsure` across turns instead of spending it on weak filler (`< 30`)!
@@ -360,11 +375,17 @@ export function createAutoBattle(H, S, env = {}) {
         if (ctx.hasThornsFoe && ld.type === 'attack' && ctx.playerHp + ctx.curBlock <= 12) return null;
         if (ctx.bsodNearCap && ctx.curBlock < 36) return null;
       }
-      // Mid-turn: fire only when safe, `b.last` is genuinely high-value (>=36, including strong uncommons like `move_heavy`!),
-      // and no significantly stronger tabbable card is still waiting in hand (don't waste `tabsure` on a weak old `b.last`!).
+      // Mid-turn: fire when `b.last` is genuinely high-value (>=36) AND either Tab is safe/full-power OR the next
+      // playable card (`best`) would overwrite `b.last` with a clearly weaker card (never overwrite a bomb with println!).
       if (!beforeEnd) {
-        if (!safeTab || lastVal < 36) return null;
-        if (hasTabsure && bestHandTabVal > lastVal + 12) return null;
+        const bestOverwritesLast = Boolean(
+          best &&
+          isTabbableCard(best.card) &&
+          evalTabCardValue(best.card) < lastVal - 10 &&
+          bestHandTabVal <= lastVal + 8
+        );
+        if (lastVal < 36 || (!safeTab && !hasTabfull && !bestOverwritesLast)) return null;
+        if (bestHandTabVal > lastVal + 12) return null;
       } else if (hasTabsure && lastVal < 30) {
         // End-of-turn: preserve persistent `tabsure` for next turn instead of burning it on weak filler (unless block saves life)!
         const lifeSavingBlock = !effH.cfg.godMode && ctx.needBlock > 0 && (lStats.block || 0) > 0 && ctx.playerHp <= ctx.needBlock + 6;
@@ -373,7 +394,7 @@ export function createAutoBattle(H, S, env = {}) {
       return {
         type: 'tab',
         cardId: b.last.id,
-        reason: safeTab ? 'SAFE REPLAY' : 'TAB REPLAY',
+        reason: safeTab ? 'SAFE REPLAY' : hasTabfull ? 'FULL REPLAY' : 'TAB REPLAY',
       };
     };
 

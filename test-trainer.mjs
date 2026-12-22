@@ -1715,6 +1715,27 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoApi.stepAutoBattle();
   assert.equal(ab.played.at(-1).id, 'tab_vibe', 'DeepSeek waits to play tab_vibe before spending tabsure on weak recent println');
   assert.equal(ab.generated.length, 0, 'did not prematurely generate println');
+  // 5) Standard Copilot (`!safeTab`, no tabsure/duck) STILL fires/hints Tab on strong `move_heavy` BEFORE weaker `println` overwrites `b.last`!
+  ab.gen = false; ab.tabbed = []; ab.generated = []; ab.player.st = {}; ab.relics = new Set();
+  ab.tabs = 1; ab.last = { uid: 229, id: 'move_heavy' }; ab.energy = 1; ab.hand = [{ uid: 230, id: 'println' }];
+  let tabHint = autoApi.getBattleHint();
+  assert.equal(tabHint.type, 'tab', 'hints USE TAB on strong move_heavy before weaker println overwrites b.last even without tabsure');
+  assert.equal(tabHint.reason, 'TAB REPLAY', 'labels standard mid-turn overwrite protection as TAB REPLAY');
+
+  // 6) `tab_accept` (`tabfull: 1`) hints FULL REPLAY immediately on strong `move_heavy` before `println` overwrites `b.last`!
+  ab.player.st = { tabfull: 1 };
+  tabHint = autoApi.getBattleHint();
+  assert.equal(tabHint.type, 'tab', 'hints USE TAB under tabfull before println overwrites b.last');
+  assert.equal(tabHint.reason, 'FULL REPLAY', 'labels tabfull replay as FULL REPLAY');
+
+  // 7) DeepSeek (`b.gen`, `!safeTab`) hints `GEN #3` BEFORE `println` evicts `move_heavy` from slot 2 of a full 3-slot `b.recent`!
+  ab.gen = true; ab.player.st = {}; ab.tabs = 1;
+  ab.recent = [{ uid: 231, id: 'borrowck' }, { uid: 232, id: 'cargo_run' }, { uid: 233, id: 'move_heavy' }];
+  ab.energy = 1; ab.hand = [{ uid: 234, id: 'println' }];
+  tabHint = autoApi.getBattleHint();
+  assert.equal(tabHint.type, 'generate', 'hints DeepSeek generate before println evicts move_heavy from slot 2 of b.recent');
+  assert.equal(tabHint.pickIdx, 2, 'targets slot 2 (move_heavy) before eviction');
+  assert.equal(tabHint.reason, 'GEN #3', 'labels slot-2 eviction save as GEN #3');
   ab.ch2 = false; ab.gen = false; ab.tabs = 0; ab.player.st = {};
 
   // 5w. Chapter 2 enemy mechanics (`deadlock` pair + `x_paste` lock skip + `indie` shell stun + `clonecrab` <6 HP no-split + `loopagent` 15-dmg reset + `cite` lethal uncite + `gradient` skill guard)
@@ -2224,7 +2245,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.cardId, 'macro', 'hints macro before move_heavy');
   assert.equal(hint.reason, '2X NEXT ATK', 'labels macro as 2X NEXT ATK');
 
-  console.log('  [PASS] all 196 smart Auto Battle + Play Advisor assertions passed!');
+  console.log('  [PASS] all 203 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -2237,13 +2258,16 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     riir: { id: 'riir', type: 'skill', target: 'enemy', cost: 1, rarity: 'common', school: 'riir', kw: [], n: { riir: 6 }, up: { riir: 9 } },
     flyer: { id: 'flyer', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'riir', kw: [], n: { riir: 4 }, up: { riir: 6 } },
     martyr: { id: 'martyr', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'riir', kw: [], n: { v: 2 }, up: { v: 3 } },
+    pain: { id: 'pain', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'unsafe', kw: [], n: { v: 1 }, up: { v: 2 } },
     bench: { id: 'bench', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'riir', kw: ['sure'], n: { mul: 2 }, up: { mul: 3 } },
     zero_cost: { id: 'zero_cost', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: ['move'], n: { draw: 3 }, up: { draw: 4 } },
+    k_zero_cost: { id: 'k_zero_cost', pic: 'zero_cost', ch: 2, type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: ['move'], n: { draw: 3 }, up: { draw: 4 } },
     static_life: { id: 'static_life', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'own', kw: [], n: {}, up: { cost: 0 } },
     fork_alt: { id: 'fork_alt', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 8 }, up: { dmg: 12 } },
     dk_baidu: { id: 'dk_baidu', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { dmg: 7 }, up: { dmg: 10 } },
     dk_water: { id: 'dk_water', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { block: 6 }, up: { block: 9 } },
     dk_torch: { id: 'dk_torch', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'sense', kw: [], n: { light: 2, weak: 1, vuln: 3 }, up: { weak: 2 } },
+    dk_strobe: { id: 'dk_strobe', type: 'skill', target: 'all', cost: 1, rarity: 'uncommon', school: 'sense', kw: [], n: { light: 5, vuln: 3 }, up: { light: 3 } },
     dk_highbeam: { id: 'dk_highbeam', type: 'attack', target: 'all', cost: 1, rarity: 'epic', school: 'sense', kw: [], n: { light: 4, dmg: 14 }, up: { dmg: 20 } },
     dk_generator: { id: 'dk_generator', type: 'skill', target: 'self', cost: 0, rarity: 'legendary', school: 'sense', kw: ['exhaust'], n: { charge: 40 }, up: { charge: 60 } },
     dk_medkit: { id: 'dk_medkit', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'sense', kw: ['exhaust'], n: { heal: 15 }, up: { heal: 20 } },
@@ -2270,6 +2294,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   };
   const advRelics = {
     ssd: { rarity: 'rare' },
+    bodhi: { rarity: 'common' },
     cooler: { rarity: 'rare' },
     bucket: { rarity: 'uncommon' },
     star: { rarity: 'secret' },
@@ -2369,6 +2394,18 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.notEqual(r.best.id, 'x_burst', 'attack-heavy low-HP deck prefers zero_cost draw engine or x_wall block over 9th pure attack');
   assert.ok(r.results[0].reasons.includes('Enough Damage'), 'flags pure damage saturation as Enough Damage on attack-heavy deck');
 
+  // Ch2 `k_*` clones inherit base `CARD_POWER_DELTA` (`k_zero_cost` === `zero_cost`), and `dk_strobe` light-only upgrade is penalized under `infLight`!
+  const zBase = advApi.evaluatePicks('card', [{ id: 'zero_cost' }]).results[0].score;
+  const zCh2 = advApi.evaluatePicks('card', [{ id: 'k_zero_cost' }]).results[0].score;
+  assert.equal(zCh2, zBase, 'Ch2 clone k_zero_cost inherits zero_cost intrinsic power delta');
+
+  advH.cfg.infLight = true;
+  advState.run = { hp: 55, maxHp: 75, gold: 0, ch: 2, dark: { light: 100 }, relics: [], beaten: [], deck: [{ id: 'dk_strobe' }, { id: 'dk_torch' }] };
+  r = advApi.evaluatePicks('upgrade', [{ id: 'dk_strobe' }, { id: 'dk_torch' }]);
+  assert.equal(r.best.id, 'dk_torch', 'penalizes light-only dk_strobe upgrade when Infinite Flashlight is ON');
+  assert.ok(r.results[0].reasons.includes('No Light Need'), 'labels light-only upgrade under infLight as No Light Need');
+  advH.cfg.infLight = false;
+
   // 6f. Map-aware Relic Picks & Shop Affordability
   advState.run = {
     hp: 65, maxHp: 75, gold: 80, ch: 1, relics: [], beaten: [],
@@ -2419,10 +2456,12 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.equal(r.results[1].rank, 1, 'mixed shop crowns top card (zero_cost) as BUY #1');
   assert.equal(r.results[3].rank, 1, 'mixed shop independently crowns top relic (ssd) as BUY #1');
 
-  // 6i. NG+ Slay full-heal mode penalizes pure heal cards (`dk_medkit`)
+  // 6i. NG+ Slay full-heal mode penalizes pure heal cards (`dk_medkit`) AND defensive relics (`bodhi`) vs `ssd`!
   advState.run = { hp: 100, maxHp: 150, gold: 0, ch: 2, dark: { ng: true, slay: true, light: 100 }, relics: ['ds_harness'], beaten: [], deck: [{ id: 'ds_punch' }] };
   r = advApi.evaluatePicks('card', [{ id: 'dk_medkit' }, { id: 'ds_charge' }]);
   assert.equal(r.best.id, 'ds_charge', 'penalizes pure heal dk_medkit in NG+ full-heal slay mode');
+  r = advApi.evaluatePicks('relic', ['bodhi', 'ssd']);
+  assert.equal(r.best.id, 'ssd', 'ranks ssd draw relic ahead of passive block bodhi in NG+ full-heal slay mode');
 
   // 6j. Card Upgrade (`upgrade`) recommendations: prioritizes -1 Cost (`dk_ups`), 2x->3x `bench` in RIIR deck, and avoids `wear: 1`!
   advState.run = {
@@ -2449,6 +2488,12 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.equal(r.best.id, 'debt', 'recommends deleting permanent debt curse as DEL #1');
   assert.ok(r.results[0].score < r.results[1].score, 'keeps core zero_cost over basic starter println');
   assert.ok(r.results[3].score > r.results[0].score, 'recommends removing dead martyr (0 RIIR) over core zero_cost');
+  assert.ok(r.results[3].score >= 65 && r.results[3].reasons.includes('Dead Card'), 'flags dead martyr (0 RIIR) as Dead Card instead of self-counting into profile.riir');
+
+  advState.run.deck = [{ id: 'zero_cost' }, { id: 'pain' }];
+  r = advApi.evaluatePicks('remove', advState.run.deck);
+  assert.equal(r.best.id, 'pain', 'flags dead pain (0 self-dmg) for removal instead of self-counting into profile.unsafe');
+  assert.ok(r.results[1].reasons.includes('Dead Card'), 'labels dead pain as Dead Card');
 
   advState.run = {
     hp: 55, maxHp: 75, gold: 80, ch: 1, hard: { left: 10 }, relics: [], beaten: [],
@@ -2752,7 +2797,48 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.equal(scanActiveChoices(mkDoc([shopModal, peekModal]), new Map()), null, 'Peek over Shop hides all pills cleanly');
   assert.equal(scanActiveChoices(mkDoc([shopModal, settingsModal]), new Map()), null, 'Settings/Deck over Shop hides all pills cleanly');
 
-  console.log('  [PASS] all 92 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // Full 10-card starting deck Remove tie-break: Tank removes `println` over `borrowck` (NOT 98-tie!), NG+/Excess-Block removes `borrowck` over `println`!
+  advState.run = {
+    hp: 80, maxHp: 92, gold: 50, ch: 1, cls: 'tank', relics: [], beaten: [],
+    deck: [
+      { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' },
+      { id: 'println' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+    ],
+  };
+  r = advApi.evaluatePicks('remove', [{ id: 'borrowck' }, { id: 'println' }]);
+  assert.equal(r.best.id, 'println', 'Tank removes println strictly ahead of borrowck even with 4x copies of each (no 98 ceiling tie)');
+  assert.ok(r.results[1].score > r.results[0].score, 'Tank println removal score visibly exceeds borrowck');
+
+  advState.run = {
+    hp: 150, maxHp: 150, gold: 120, ch: 1, dark: { ng: true, slay: true, light: 100 }, relics: [], beaten: [],
+    deck: [
+      { id: 'println' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+      { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' },
+    ],
+  };
+  r = advApi.evaluatePicks('remove', [{ id: 'println' }, { id: 'borrowck' }]);
+  assert.equal(r.best.id, 'borrowck', 'NG+ full-heal deck removes borrowck strictly ahead of println even when println appears first');
+
+  // Shop `git rm` with ZERO junk cards does NOT falsely say `Shred Junk` and lets S-tier `ssd` win counter #1!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 180, ch: 1, relics: [], beaten: [],
+    deck: [
+      { id: 'println' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+      { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' },
+    ],
+  };
+  const shopCleanCounter = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'ssd', kind: 'relic', price: 150 },
+      { id: 'shop_remove', kind: 'service', price: 50 },
+    ],
+    { shop: true }
+  );
+  assert.equal(shopCleanCounter.best.id, 'ssd', 'Shop counter ranks S-tier ssd ahead of basic starter trim when deck has 0 junk');
+  assert.notEqual(shopCleanCounter.results[1].tag, 'Shred Junk', 'Shop git rm does not falsely label basic starter trim as Shred Junk');
+
+  console.log('  [PASS] all 104 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

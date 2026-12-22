@@ -608,7 +608,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       const genBtns = [...document.querySelectorAll('#genpick .row > button')];
       const genRect = genBtns[hint.pickIdx] ? readRect(genBtns[hint.pickIdx]) : null;
       if (genRect) {
-        pushRectPill(genRect, { cls: 'best', title: 'GEN #1', sub: 'PICK THIS' });
+        pushRectPill(genRect, { cls: 'best', title: 'BEST GEN', sub: 'PICK THIS' });
       } else {
         const tabRect = readRect(document.querySelector('#tabkey'));
         if (tabRect) {

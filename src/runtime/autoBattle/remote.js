@@ -164,11 +164,17 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   const enemyList = enemies.filter(Boolean);
   const aliveList = enemyList.filter(e => e.alive);
 
-  // Reverse-lookup Copilot last card ID from localized card name in `snap.tab.last`
+  // Reverse-lookup Copilot last card ID from localized card name (or Hard Mode custom card title) in `snap.tab.last`
   let lastCard = null;
   if (snap.tab?.last && CARDS) {
     const foundId = Object.keys(CARDS).find(id => CARDS[id]?.name === snap.tab.last);
-    if (foundId) lastCard = { id: foundId };
+    if (foundId) {
+      lastCard = { id: foundId };
+    } else {
+      const titled = (Array.isArray(run.deck) ? run.deck : []).find(c => c?.title === snap.tab.last)
+        || hand.find(c => c?.title === snap.tab.last);
+      if (titled?.id) lastCard = { id: titled.id, up: !!titled.up };
+    }
   }
 
   const has = relicId => relicSet.has(relicId);
@@ -309,7 +315,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     tabs: snap.tab?.n || 0,
     gen: Boolean(snap.tab?.gen || rawB.gen),
     last: lastCard,
-    recent: Array.isArray(rawB.recent) ? rawB.recent : [],
+    recent: Array.isArray(rawB.recent) ? rawB.recent : (Array.isArray(snap.recent) ? snap.recent : []),
     alive: () => aliveList,
     canPlay: canPlayCard,
     cost: c => (c?.cost !== undefined ? c.cost : 0),

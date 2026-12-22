@@ -80,6 +80,7 @@ export function analyzeRunProfile(H, S) {
     if (!d) continue;
     const n = c.up && d.up ? { ...(d.n || {}), ...d.up } : (d.n || {});
     const kw = d.kw || [];
+    const baseId = d.pic || d.id;
     const baseCost = c.up && d.up?.cost != null ? d.up.cost : d.cost;
 
     if (isJunkCard(CARDS, c.id)) {
@@ -93,19 +94,19 @@ export function analyzeRunProfile(H, S) {
       if (d.ds && typeof baseCost === 'number' && baseCost >= 2) ds2CostAttacks++;
     }
     if (d.type === 'power') powers++;
-    if ((n.block || 0) > 0 || (n.tb || 0) > 0) {
+    if ((n.block || 0) > 0 || (n.tb || 0) > 0 || (n.mb || 0) > 0 || d.id === 't_double' || d.id === 't_anchor' || d.id === 't_freeze') {
       blocks++;
       if (n.wear == null) nonWearBlocks++;
     }
-    if ((n.draw || 0) > 0 || (n.td || 0) > 0) draws++;
-    if ((n.en || 0) > 0 || (n.e || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly') energies++;
-    if ((d.target === 'all' && (n.dmg != null || d.id === 'gc')) || d.id === 'ds_throw') aoes++;
+    if ((n.draw || 0) > 0 || (n.td || 0) > 0 || d.id === 'p_deploy' || d.id === 'ds_open' || d.id === 'ds_distill') draws++;
+    if ((n.en || 0) > 0 || (n.e || 0) > 0 || (n.me || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly' || d.id === 'p_merge' || d.id === 'ds_price') energies++;
+    if ((d.target === 'all' && (n.dmg != null || baseId === 'gc')) || d.id === 'ds_throw') aoes++;
     if ((n.vuln || 0) > 0 || d.id === 'x_mock') vulns++;
     if (Array.isArray(c.bugs) && c.bugs.includes('blood')) bloodBugs++;
     if ((n.weak || 0) > 0) weaks++;
     if ((n.heal || 0) > 0 || (n.th || 0) > 0) heals++;
     if (d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge') strips++;
-    if (kw.includes('sure') || d.target === 'all' || d.id === 'bench' || d.id === 'turbofish') sures++;
+    if (kw.includes('sure') || d.target === 'all' || d.id === 'bench' || baseId === 'turbofish') sures++;
     if (n.wear != null) wearCards++;
 
     if (baseCost === 0) zeroCost++;
@@ -113,9 +114,9 @@ export function analyzeRunProfile(H, S) {
     if ((n.times || 1) >= 2 && n.dmg != null) multiHits++;
     if (d.type === 'attack' && (n.dmg || 0) >= 14 && (n.times || 1) === 1) bigSingleHits++;
 
-    if (n.riir != null || d.id === 'consensus' || d.id === 'martyr') riir++;
+    if (n.riir != null || d.id === 'consensus') riir++;
     if (d.id === 'bench') benchCount++;
-    if (kw.includes('unsafe') || d.id === 'nightly' || d.id === 'unwrap' || d.id === 'pain') unsafe++;
+    if (kw.includes('unsafe') || d.id === 'nightly' || baseId === 'unwrap') unsafe++;
     if (kw.includes('move')) move++;
     if (kw.includes('borrow')) borrow++;
     if (kw.includes('move') || kw.includes('exhaust')) exhaust++;

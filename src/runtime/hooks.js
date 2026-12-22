@@ -6,11 +6,120 @@ export function isJunkCard(CARDS, id) {
 }
 
 export function installHooks(H, S) {
-  const { BattleEngine, BattleView, World, CARDS, SPEEDS, ENGINE } = S;
+  const {
+    BattleEngine,
+    BattleView,
+    World,
+    WorldView,
+    CARDS,
+    SPEEDS,
+    ENGINE,
+    STATE,
+    DARK,
+    hud,
+    getWorldRig,
+    WORLD_SKY,
+    WORLD_ENV,
+    citySky,
+    setSceneDark,
+  } = S;
+
+  const ensureFullLight = (run, world) => {
+    if (!H.cfg.infLight || !run?.dark) return false;
+    const changed = run.dark.light !== 100;
+    if (changed) run.dark.light = 100;
+    if (world) {
+      world.lit = true;
+      if (!run.dark.slay && (world.reach || 0) < 5) world.reach = 5;
+    }
+    return changed;
+  };
+
+  const applyWorldDarkVisuals = wv => {
+    if (!wv?.dark) return;
+    const rig = getWorldRig?.();
+    if (!rig) return;
+    const bright = !!H.cfg.noDarkness;
+    const zone = wv.zone ?? 0;
+    if (bright) {
+      if (rig.sun && rig.sun0 != null) rig.sun.intensity = rig.sun0;
+      if (rig.hemi && rig.hemi0 != null) rig.hemi.intensity = rig.hemi0;
+      if (rig.lamp) {
+        rig.lamp.distance = 9;
+        rig.lamp.intensity = [14, 26, 20, 26, 18, 22, 26][zone] || 22;
+      }
+      if (rig.torch) rig.torch.intensity = 0;
+      for (const p of rig.pools || []) {
+        const m = p?.material;
+        if (m?.emissive && m.userData?.e0 != null) m.emissiveIntensity = m.userData.e0;
+      }
+      for (const c of rig.caps || []) {
+        if (c?.userData?.c0 && c.color?.copy) c.color.copy(c.userData.c0);
+      }
+      const scene = wv.stage?.scene;
+      if (scene) {
+        scene.environmentIntensity = WORLD_ENV?.[zone] ?? 0.9;
+        if (wv.loop?.ch && citySky) {
+          scene.background = citySky(wv.stage);
+        } else if (rig.sky?.setHex) {
+          rig.sky.setHex(WORLD_SKY?.[zone] ?? 0x3a4350);
+          scene.background = rig.sky;
+        }
+      }
+      wv._chaBright = true;
+      wv.touch?.();
+    } else if (wv._chaBright) {
+      if (rig.sun) rig.sun.intensity = 0;
+      if (rig.hemi) rig.hemi.intensity = wv.slay ? 0.22 : 0.06;
+      if (rig.lamp) rig.lamp.distance = wv.slay ? 7 : 3;
+      for (const p of rig.pools || []) {
+        const m = p?.material;
+        if (m?.emissive) m.emissiveIntensity = 0;
+      }
+      for (const c of rig.caps || []) {
+        if (c?.userData?.c0 && c.color?.copy) c.color.copy(c.userData.c0).multiplyScalar?.(0.3);
+      }
+      const scene = wv.stage?.scene;
+      if (scene) {
+        scene.environmentIntensity = wv.slay ? 0.2 : 0.05;
+        if (rig.sky?.setHex) rig.sky.setHex(0x030405);
+        if (rig.sky) scene.background = rig.sky;
+      }
+      wv._chaBright = false;
+      wv.touch?.();
+    }
+  };
+
+  const syncBattleDarkVisuals = bv => {
+    if (!setSceneDark || !bv?.stg?.scene) return;
+    const ud = bv.stg.scene.userData;
+    if (H.cfg.noDarkness && ud?.dark) {
+      setSceneDark(bv.stg, false);
+    } else if (!H.cfg.noDarkness && bv.run?.dark && !ud?.dark) {
+      const foes = (bv.b?.alive?.() || []).map(e => bv.foes?.[e.i]).filter(Boolean);
+      setSceneDark(bv.stg, true, bv.hero, foes);
+    }
+  };
 
   // --- BattleEngine Prototype Hooks ---
   if (BattleEngine?.prototype) {
     const bp = BattleEngine.prototype;
+
+    if (bp.canPlay) {
+      const origCanPlay = bp.canPlay;
+      bp.canPlay = function (...args) {
+        ensureFullLight(this.run);
+        return origCanPlay.apply(this, args);
+      };
+    }
+
+    if (bp.intentView) {
+      const origIntentView = bp.intentView;
+      bp.intentView = function (...args) {
+        ensureFullLight(this.run);
+        return origIntentView.apply(this, args);
+      };
+    }
 
     if (bp.cost) {
       const origCost = bp.cost;
@@ -26,12 +135,16 @@ export function installHooks(H, S) {
     if (bp.play) {
       const origPlay = bp.play;
       bp.play = function (...args) {
+        ensureFullLight(this.run);
         if (H.cfg.infEnergy) {
           this.energy = Math.max(this.energy, this.maxEnergy || 3);
         }
         const ok = origPlay.apply(this, args);
-        if (ok && H.cfg.infEnergy) {
-          this.energy = Math.max(this.energy, this.maxEnergy || 3);
+        if (ok) {
+          ensureFullLight(this.run);
+          if (H.cfg.infEnergy) {
+            this.energy = Math.max(this.energy, this.maxEnergy || 3);
+          }
         }
         return ok;
       };
@@ -139,6 +252,96 @@ export function installHooks(H, S) {
       return origRed.call(this, v);
     };
   }
+  if (BattleView?.prototype?.render) {
+    const origRender = BattleView.prototype.render;
+    BattleView.prototype.render = function (...args) {
+      const res = origRender.apply(this, args);
+      syncBattleDarkVisuals(this);
+      return res;
+    };
+  }
+
+  // --- Dark Mode Infinite Flashlight & Fullbright Hooks ---
+  if (DARK && typeof DARK.hooks === 'function') {
+    const origDarkHooks = DARK.hooks;
+    DARK.hooks = function (...args) {
+      const out = origDarkHooks.apply(this, args);
+      if (out && typeof out.step === 'function') {
+        const origStep = out.step;
+        out.step = function (...sArgs) {
+          if (H.cfg.infLight && STATE?.run?.dark) {
+            ensureFullLight(STATE.run, STATE.world);
+            return false;
+          }
+          return origStep.apply(this, sArgs);
+        };
+      }
+      if (out && typeof out.dig === 'function') {
+        const origDig = out.dig;
+        out.dig = function (...dArgs) {
+          if (H.cfg.infLight && STATE?.run?.dark) {
+            ensureFullLight(STATE.run, STATE.world);
+            return;
+          }
+          return origDig.apply(this, dArgs);
+        };
+      }
+      return out;
+    };
+  }
+
+  if (WorldView?.prototype) {
+    const wvp = WorldView.prototype;
+    if (wvp.lightAt) {
+      const origLightAt = wvp.lightAt;
+      wvp.lightAt = function (...args) {
+        if (H.cfg.noDarkness) return 1;
+        return origLightAt.apply(this, args);
+      };
+    }
+    if (wvp.nightEnv) {
+      const origNightEnv = wvp.nightEnv;
+      wvp.nightEnv = function (...args) {
+        if (H.cfg.noDarkness) return WORLD_ENV?.[this.zone] ?? 0.9;
+        return origNightEnv.apply(this, args);
+      };
+    }
+    if (wvp.mount) {
+      const origMount = wvp.mount;
+      wvp.mount = async function (...args) {
+        const res = await origMount.apply(this, args);
+        this._chaBright = false;
+        if (ensureFullLight(this.run, this.w)) hud?.();
+        if (H.cfg.noDarkness && this.dark) applyWorldDarkVisuals(this);
+        return res;
+      };
+    }
+    if (wvp.torchTick) {
+      const origTorchTick = wvp.torchTick;
+      wvp.torchTick = function (e, t) {
+        if (ensureFullLight(this.run, this.w)) hud?.();
+        const res = origTorchTick.call(this, e, t);
+        if (H.cfg.noDarkness) {
+          if (!this._chaBright) applyWorldDarkVisuals(this);
+          const rig = getWorldRig?.();
+          if (rig) {
+            if (rig.torch) rig.torch.intensity = 0;
+            if (rig.lamp) {
+              rig.lamp.distance = 9;
+              rig.lamp.intensity = [14, 26, 20, 26, 18, 22, 26][this.zone] || 22;
+              if (rig.lamp.position) rig.lamp.position.y = 3.2;
+            }
+            if (!this.loop?.ch && rig.sky?.setHex) {
+              rig.sky.setHex(WORLD_SKY?.[this.zone] ?? 0x3a4350);
+            }
+          }
+        } else if (this._chaBright) {
+          applyWorldDarkVisuals(this);
+        }
+        return res;
+      };
+    }
+  }
 
   // --- Overworld Freeze Foes / No Aggro ---
   if (World?.prototype?.foesMove) {
@@ -149,6 +352,22 @@ export function installHooks(H, S) {
     };
   }
 
+  const syncDarkMode = () => {
+    if (ensureFullLight(STATE?.run, STATE?.world)) {
+      STATE?.world?.look?.();
+      hud?.(STATE?.bv?.b);
+    }
+    if (STATE?.wv) {
+      applyWorldDarkVisuals(STATE.wv);
+    }
+    if (STATE?.bv) {
+      syncBattleDarkVisuals(STATE.bv);
+      if (STATE.bv.b && !STATE.bv.b.over) {
+        try { STATE.bv.render(STATE.bv.b.snap()); } catch {}
+      }
+    }
+  };
+
   const applySpeed = mult => {
     if (!SPEEDS) return;
     const sp = Math.max(0.5, Math.min(5, Number(mult) || 1));
@@ -157,5 +376,5 @@ export function installHooks(H, S) {
   };
   applySpeed(H.cfg.speedMult);
 
-  return { applySpeed };
+  return { applySpeed, syncDarkMode };
 }

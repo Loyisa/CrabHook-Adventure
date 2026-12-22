@@ -119,6 +119,14 @@ export function extractGameSymbols(code) {
     BattleEngine: pick(/([A-Za-z0-9_$]+)=class\{constructor\(\{run:\w+,ids:\w+/),
     BattleView: pick(/\.bv=new ([A-Za-z0-9_$]+)\(/),
     World: pick(/\.world=new ([A-Za-z0-9_$]+)\(/),
+    WorldView: pick(/\.wv=new ([A-Za-z0-9_$]+)\(/),
+    WORLD_RIG: pick(/([A-Za-z0-9_$]+)=\{S:\w+,sun:\w+,cells:\w+,setCell:/),
+    WORLD_SKY: pick(/([A-Za-z0-9_$]+)=\[3818848,1845821/),
+    WORLD_ENV: pick(/([A-Za-z0-9_$]+)=\[\.62,1\.15,\.85/),
+    citySky: pick(/function ([A-Za-z0-9_$]+)\(\w+\)\{if\([A-Za-z0-9_$]+\.city\)return/),
+    setSceneDark: pick(
+      /function ([A-Za-z0-9_$]+)\(\w+,\w+,\w+,\w+=\[\]\)\{let \w+=\w+\.scene,\w+=\w+\.userData;if\(!\w+&&!\w+\.dark\)return/
+    ),
     CARDS: pick(/\.filter\(\(\{c:\w+\}\)=>!\w+\.up&&([A-Za-z0-9_$]+)\[\w+\.id\]\.up\)/),
     RELICS: pick(/([A-Za-z0-9_$]+)=\{bodhi:\{/),
     RELIC_TEXT: pick(/([A-Za-z0-9_$]+)=\{bodhi:\[/),
@@ -180,7 +188,9 @@ export function patchGameCode(rawCode, baseUrl) {
   code = code.replace(/new\s+(?:window\.)?Audio\s*\(/g, 'new window.__CHA__._Audio(');
 
   // Inject compact symbol attachment call before launch export (split build) or boot IIFE (monolithic build)
-  const entries = Object.entries(symbols).map(([k, v]) => `${k}:${v || 'void 0'}`);
+  const entries = Object.entries(symbols).map(([k, v]) =>
+    k === 'WORLD_RIG' ? `getWorldRig:${v ? `()=>${v}` : 'void 0'}` : `${k}:${v || 'void 0'}`
+  );
   const attachStmt = `window.__CHA__?._attach({${entries.join(',')}})`;
 
   const launchExportRe = /export\s*\{[A-Za-z0-9_$]+\s+as\s+launch\}/;

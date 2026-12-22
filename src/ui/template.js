@@ -89,6 +89,8 @@ export function renderOverlayHtml(styleCss) {
 
         <div class="sep">Exploration</div>
         <label class="chk"><input type="checkbox" data-c="freezeFoes"><span>Freeze Foes (No Aggro)</span></label>
+        <label class="chk"><input type="checkbox" data-c="infLight"><span>Infinite Flashlight</span></label>
+        <label class="chk"><input type="checkbox" data-c="noDarkness"><span>No Darkness (Fullbright)</span></label>
         <div class="grid2">
           <button class="btn" id="b-map">Reveal Map</button>
           <button class="btn" id="b-gates">Unlock Gates</button>

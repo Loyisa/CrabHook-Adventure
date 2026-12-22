@@ -2,7 +2,7 @@
 
 import { isJunkCard } from './hooks.js';
 
-export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
+export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle }, env = {}) {
   const {
     CARDS,
     RELICS,
@@ -56,6 +56,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
 
   return {
     applySpeed,
+    syncDarkMode,
     stepAutoBattle,
 
     async resumeRun(mode) {

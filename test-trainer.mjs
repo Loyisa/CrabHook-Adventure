@@ -76,8 +76,8 @@ const v4IndexPath = bundleDir ? path.join(bundleDir, 'index-v4.js') : '';
 const v4GamePath = bundleDir ? path.join(bundleDir, 'game-v4.js') : '';
 const v5IndexPath = bundleDir ? path.join(bundleDir, 'index-v5.js') : '';
 const v5GamePath = bundleDir ? path.join(bundleDir, 'game-v5.js') : '';
-const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2', 'RELIC_TEXT2']);
-const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'DARK']);
+const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2', 'RELIC_TEXT2', 'citySky']);
+const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'DARK', 'setSceneDark']);
 
 if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-CzIyPY-Q.js';
@@ -94,18 +94,25 @@ if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
   const rawV5 = fs.readFileSync(v5GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV5, 'https://cubk.cn/rust-adventure/js/');
   const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
-  assert.deepEqual(missing, [], `all 39 symbols extracted cleanly from v5 game-CBVAkQ8b.js (missing: ${missing})`);
+  assert.deepEqual(missing, [], `all 45 symbols extracted cleanly from v5 game-CBVAkQ8b.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'Rl');
+  assert.equal(symbols.WorldView, 'nH');
+  assert.equal(symbols.WORLD_RIG, 'wV');
+  assert.equal(symbols.WORLD_SKY, 'mV');
+  assert.equal(symbols.WORLD_ENV, '_V');
+  assert.equal(symbols.citySky, 'eH');
+  assert.equal(symbols.setSceneDark, 'sH');
   assert.equal(symbols.saveMeta, 'Tt');
   assert.equal(symbols.fightFinalBoss, 'Ow');
   assert.equal(symbols.KEY_DARK, 'yR');
   assert.equal(symbols.KEY_DARK_NG, 'bR');
   assert.equal(symbols.DARK, 'Vw');
   assert.equal(symbols.RELIC_TEXT2, 'at');
+  assert.ok(patched.includes('getWorldRig:()=>wV'), 'v5 attaches live getWorldRig getter');
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v5');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v5.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v5 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V5 game-CBVAkQ8b.js (Dark Mode & NG+): 39/39 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V5 game-CBVAkQ8b.js (Dark Mode & NG+): 45/45 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
@@ -123,7 +130,7 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
   const rawV4 = fs.readFileSync(v4GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV4, 'https://cubk.cn/rust-adventure/js/');
   const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
-  assert.deepEqual(missing, [], `all 36 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
+  assert.deepEqual(missing, [], `all 41 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, '_W');
   assert.equal(symbols.BattleView, 'V_');
   assert.equal(symbols.World, 'ez');
@@ -135,7 +142,7 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v4');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v4.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v4 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V4 game-BR3gGfAo.js (Chapter 2): 36/36 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V4 game-BR3gGfAo.js (Chapter 2): 41/41 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
@@ -153,7 +160,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
   const rawV3 = fs.readFileSync(v3GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV3, 'https://cubk.cn/rust-adventure/js/');
   const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
-  assert.deepEqual(missing, [], `all 31 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
+  assert.deepEqual(missing, [], `all 35 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'EI');
   assert.equal(symbols.BattleView, 'Ql');
   assert.equal(symbols.World, '_P');
@@ -167,7 +174,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v3');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v3.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v3 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V3 game-BWoYfcxx.js (Hard Mode): 31/31 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V3 game-BWoYfcxx.js (Hard Mode): 35/35 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
@@ -187,7 +194,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const { code: patched, symbols } = patchGameCode(rawGame, 'https://cubk.cn/rust-adventure/js/');
 
   const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
-  assert.deepEqual(missing, [], `all 30 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
+  assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'dI');
   assert.equal(symbols.BattleView, 'Jc');
   assert.equal(symbols.World, 'dP');
@@ -218,7 +225,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-new.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `all static deps absolute: ${mod.dependencySpecifiers}`);
   console.log(
-    '  [PASS] NEW game-ButFJBCY.js: 30/30 symbols extracted, static+dynamic imports absolute, 0 syntax errors'
+    '  [PASS] NEW game-ButFJBCY.js: 34/34 symbols extracted, static+dynamic imports absolute, 0 syntax errors'
   );
 } else {
   console.log('  [SKIP] set CRABHOOK_BUNDLE_DIR to verify live split bundles');
@@ -231,7 +238,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
 
   const { code: patched, symbols } = patchGameCode(rawOld, 'https://cubk.cn/rust-adventure/js/');
   const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
-  assert.deepEqual(missing, [], `all 30 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
+  assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'tI');
   assert.equal(symbols.BattleView, 'zc');
   assert.equal(symbols.World, 'tP');
@@ -247,7 +254,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
 
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-index-old.js' });
   assert.ok(mod, 'old patched ES module parses cleanly');
-  console.log('  [PASS] OLD index-C6bPeMgK.js: 30/30 symbols extracted, 0 syntax errors');
+  console.log('  [PASS] OLD index-C6bPeMgK.js: 34/34 symbols extracted, 0 syntax errors');
 }
 
 // 3. Functional unit test of modular attachCrabHookBridge
@@ -296,7 +303,9 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     }
     alive() { return this.enemies.filter(e => e.alive); }
     cost(c) { return CARDS[c.id].cost; }
-    play() { this.energy -= 1; return true; }
+    canPlay() { return !this.run?.dark || this.run.dark.light >= 2; }
+    intentView() { return this.run?.dark && this.run.dark.light <= 0 ? { kind: 'unknown' } : { kind: 'atk', dmg: 10 }; }
+    play() { this.energy -= 1; if (this.run?.dark) this.run.dark.light = Math.max(0, this.run.dark.light - 5); return true; }
     outgoing(n) { return n; }
     wound(n) { this.player.hp -= n; }
     loseHp(n) { this.player.hp -= n; }
@@ -315,28 +324,83 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     snap() { return { turn: this.turn }; }
   }
   class BattleView {
-    constructor(b) { this.b = b; this.redCount = 0; this.renders = 0; this.pumps = 0; }
+    constructor(b) {
+      this.b = b; this.redCount = 0; this.renders = 0; this.pumps = 0;
+      this.run = null; this.hero = { id: 'hero' }; this.foes = [{ id: 'f0' }];
+      this.stg = { scene: { userData: { dark: true } } };
+    }
     red() { this.redCount++; }
     render() { this.renders++; }
     pump() { this.pumps++; }
   }
   class World {
-    constructor() { this.seen = new Uint8Array(1600); this.s = { x: 1, z: 1, gates: {}, used: { a: 1 }, talked: { b: 1 }, foes: [] }; }
+    constructor() { this.seen = new Uint8Array(1600); this.lit = false; this.reach = 2; this.s = { x: 1, z: 1, gates: {}, used: { a: 1 }, talked: { b: 1 }, foes: [] }; }
     foesMove() { return { moved: true }; }
+    look() {}
   }
+  class WorldView {
+    constructor(run, w) {
+      this.run = run; this.w = w; this.dark = true; this.slay = false; this.zone = 4;
+      this.loop = { ch: 2, dark: true }; this.touches = 0;
+      this.stage = { scene: { environmentIntensity: 0.05, background: null } };
+    }
+    sync() {}
+    minimap() {}
+    stop() {}
+    touch() { this.touches++; }
+    lightAt() { return 0; }
+    nightEnv() { return 0.05; }
+    async mount() {}
+    torchTick() {
+      mockRig.torch.intensity = 150;
+      mockRig.lamp.intensity = 4;
+    }
+  }
+  const makeColor = hex => ({
+    hex,
+    scale: 1,
+    setHex(v) { this.hex = v; return this; },
+    copy(other) { this.hex = other.hex; this.scale = other.scale; return this; },
+    multiplyScalar(s) { this.scale *= s; return this; },
+  });
+  const mockRig = {
+    sun: { intensity: 0 }, sun0: 2.7,
+    hemi: { intensity: 0.06 }, hemi0: 0.9,
+    lamp: { distance: 3, intensity: 4, position: { y: 1.3 } },
+    torch: { intensity: 150 },
+    sky: makeColor(0x030405),
+    pools: [{ material: { emissive: true, emissiveIntensity: 0, userData: { e0: 1.2 } } }],
+    caps: [{ color: makeColor(0xffffff), userData: { c0: makeColor(0xffffff) } }],
+  };
+  const sceneDarkCalls = [];
+  const mockSetSceneDark = (stg, dark) => {
+    stg.scene.userData.dark = !!dark;
+    sceneDarkCalls.push(!!dark);
+  };
+  const mockCityTex = { cityTex: true };
 
   const runObj = { hp: 50, maxHp: 75, gold: 60, relics: [], deck: [{ id: 'println', up: false }, { id: 'leakmem', up: false }] };
   const battle = new BattleEngine();
+  battle.run = runObj;
   const bv = new BattleView(battle);
+  bv.run = runObj;
   const world = new World();
-  const STATE = { run: runObj, bv, world, wv: { sync() {}, minimap() {}, stop() {} } };
+  const wv = new WorldView(runObj, world);
+  const STATE = { run: runObj, bv, world, wv };
   const ENGINE = { fps: 120, shakes: 0, shake() { this.shakes++; }, kick() {}, punch() {} };
 
   let resumedSteps = [];
+  let darkStepDrains = 0;
   const mockSymbols = {
     BattleEngine,
     BattleView,
     World,
+    WorldView,
+    getWorldRig: () => mockRig,
+    WORLD_SKY: [0x3a4350, 0x1c293d, 0x23223a, 0x2e1535, 0x3b2a46],
+    WORLD_ENV: [0.62, 1.15, 0.85, 1.3, 0.95],
+    citySky: () => mockCityTex,
+    setSceneDark: mockSetSceneDark,
     CARDS,
     RELICS,
     RELIC_TEXT,
@@ -377,14 +441,18 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     },
     DARK: {
       resume: async s => resumedSteps.push(['dark.resume', s.run.hp, s.world.x]),
-      hooks: () => ({ battle: ({ foe }) => resumedSteps.push(['dark.battle', foe.id]) }),
+      hooks: () => ({
+        battle: ({ foe }) => resumedSteps.push(['dark.battle', foe.id]),
+        step: () => { darkStepDrains++; if (runObj.dark) runObj.dark.light = Math.max(0, runObj.dark.light - 1); return false; },
+        dig: () => { darkStepDrains++; if (runObj.dark) runObj.dark.light = Math.max(0, runObj.dark.light - 2); },
+      }),
     },
   };
 
   let boundApi = null;
   const mockH = {
     _noAutoLoop: true,
-    cfg: { godMode: true, oneShot: false, infEnergy: true, dmgMult: 5, noPopups: true, noJunk: true, freezeFoes: true, speedMult: 2.5, noVisualFx: true, autoBattle: false },
+    cfg: { godMode: true, oneShot: false, infEnergy: true, dmgMult: 5, noPopups: true, noJunk: true, freezeFoes: true, infLight: false, noDarkness: false, speedMult: 2.5, noVisualFx: true, autoBattle: false },
     _bind(api) { boundApi = api; },
   };
 
@@ -463,6 +531,50 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(battle.over, 'win', 'battle marked win');
   assert.equal(bv.pumps, 2, 'bv.pump() triggered');
 
+  // Check Dark Mode Infinite Flashlight (`infLight`) & Fullbright (`noDarkness`) live toggle + hooks
+  runObj.dark = { light: 0 };
+  mockH.cfg.infLight = true;
+  assert.equal(battle.canPlay({ id: 'println' }), true, 'infLight tops up light before canPlay check');
+  assert.equal(runObj.dark.light, 100, 'infLight restored battery to 100%');
+  battle.play();
+  assert.equal(runObj.dark.light, 100, 'infLight prevents battle card light drain');
+  const dHooks = mockSymbols.DARK.hooks({});
+  dHooks.step();
+  dHooks.dig();
+  assert.equal(darkStepDrains, 0, 'infLight prevents overworld step & dig flashlight drain');
+  runObj.dark.light = 15;
+  wv.torchTick(1, 0.016);
+  assert.equal(runObj.dark.light, 100, 'infLight torchTick keeps battery at 100%');
+  assert.equal(world.lit, true, 'infLight keeps world.lit true');
+  assert.equal(world.reach, 5, 'infLight keeps world.reach >= 5');
+
+  // Toggle Fullbright (`noDarkness`) ON -> brightens overworld rig, enemies, and battle stage immediately!
+  assert.equal(wv.lightAt(5, 5), 0, 'normal Dark Mode hides enemies outside flashlight cone');
+  mockH.cfg.noDarkness = true;
+  boundApi.syncDarkMode();
+  assert.equal(wv.lightAt(5, 5), 1, 'noDarkness illuminates all enemies on overworld (lightAt === 1)');
+  assert.equal(wv.nightEnv(), 0.95, 'noDarkness uses daylight WORLD_ENV');
+  assert.equal(mockRig.sun.intensity, 2.7, 'noDarkness restores full daylight sun intensity');
+  assert.equal(mockRig.hemi.intensity, 0.9, 'noDarkness restores full daylight hemi intensity');
+  assert.equal(mockRig.lamp.distance, 9, 'noDarkness restores full player lamp distance');
+  assert.equal(mockRig.torch.intensity, 0, 'noDarkness disables narrow yellow torch spotlight glare');
+  assert.equal(mockRig.pools[0].material.emissiveIntensity, 1.2, 'noDarkness restores pool emissives');
+  assert.equal(wv.stage.scene.background, mockCityTex, 'noDarkness restores Chapter 2 bright city skyline backdrop');
+  assert.equal(bv.stg.scene.userData.dark, false, 'noDarkness disables Dark Mode battle scene dimming via setSceneDark');
+  wv.torchTick(1, 0.016);
+  assert.equal(mockRig.torch.intensity, 0, 'noDarkness keeps torch glare off every frame in torchTick');
+
+  // Toggle Fullbright (`noDarkness`) OFF -> cleanly restores authentic Dark Mode lighting on overworld & battle!
+  mockH.cfg.noDarkness = false;
+  boundApi.syncDarkMode();
+  assert.equal(mockRig.sun.intensity, 0, 'turning noDarkness OFF restores dark sun = 0');
+  assert.equal(mockRig.hemi.intensity, 0.06, 'turning noDarkness OFF restores dark hemi = 0.06');
+  assert.equal(mockRig.lamp.distance, 3, 'turning noDarkness OFF restores dark lamp distance = 3');
+  assert.equal(mockRig.sky.hex, 0x030405, 'turning noDarkness OFF restores dark sky');
+  assert.equal(bv.stg.scene.userData.dark, true, 'turning noDarkness OFF restores battle scene darkness via setSceneDark');
+  mockH.cfg.infLight = false;
+  delete runObj.dark;
+
   // Check Dark Mode boss trigger routing
   STATE.bv = null;
   runObj.dark = { light: 80 };
@@ -513,7 +625,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     'resumeRun supports Dark Mode NG+ crab-dark-ng seamlessly via DARK.resume'
   );
 
-  console.log('  [PASS] all 44 functional bridge & auto-resume assertions passed!');
+  console.log('  [PASS] all 65 functional bridge, Dark Mode lighting & auto-resume assertions passed!');
 }
 
 // 4. Direct unit test of installIsolation (rAF, localStorage, Web Audio, HTMLAudio -> zero double BGM!)

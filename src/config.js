@@ -25,6 +25,8 @@ export const DEFAULT_CFG = {
   cardUpgraded: false,
   // World
   freezeFoes: false,
+  infLight: false,
+  noDarkness: false,
   // Misc
   speedMult: 1,
   noVisualFx: false,

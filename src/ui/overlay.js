@@ -141,8 +141,9 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
       cfg[k] = cb.checked;
       saveCfg();
       if (k === 'infEnergy' || k === 'oneShot') getApi()?.syncCombat();
+      if (k === 'infLight' || k === 'noDarkness') getApi()?.syncDarkMode?.();
       if (k === 'autoBattle' && cfg.autoBattle) getApi()?.stepAutoBattle?.();
-      if (k === 'watermark' || k === 'autoBattle') updateWatermark();
+      if (k === 'watermark' || k === 'autoBattle' || k === 'infLight') updateWatermark();
     });
   });
 

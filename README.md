@@ -23,7 +23,7 @@ Dear ImGui Default Dark trainer for **Fishing Crab Adventure** ([https://cubk.cn
   - All **38 relics** selector (`Add Relic` / `Unlock All Relics`, with full localized names across Ch1/Ch2/Dark)
 - **World**
   - Live `HP` / `MaxHP` / `Gold` editor, `+500G` / `+10KG` / `99.9K` / `Heal` (also refills Dark Mode flashlight to 100%)
-  - `Freeze Foes (No Aggro)`, `Reveal Map` (also illuminates Dark Mode flashlight), `Unlock Gates`, `Reset Shops & Events`
+  - `Freeze Foes (No Aggro)`, `Infinite Flashlight` (0 drain on walk, dig, and light cards), `No Darkness (Fullbright)` (restores full overworld & battle lighting and enemy visibility), `Reveal Map`, `Unlock Gates`, `Reset Shops & Events`
   - Direct Boss triggers — Chapter 1 (`React`, `K8s`, `Arch`, `C++`, `Omega`) & Chapter 2 / Dark (`Indie`, `Vibe`, `Agent`, `Ultra`, `Painter`, `MadIndie`)
 - **Misc**
   - `Game Speed` (`1.00x` – `5.00x`), `No Visual FX`, top-right `Watermark` (shows `Light: XX%` in Dark Mode)

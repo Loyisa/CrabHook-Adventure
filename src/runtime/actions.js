@@ -7,6 +7,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     CARDS,
     RELICS,
     RELIC_TEXT,
+    RELIC_TEXT2,
     CODEX_LIST,
     CODEX_LIST2,
     ACH_MAP,
@@ -19,6 +20,8 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     KEY_SAVE2,
     KEY_LOOP,
     KEY_HARD,
+    KEY_DARK,
+    KEY_DARK_NG,
     KEY_META,
     makeCard,
     addRelic,
@@ -35,6 +38,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     fightFoe,
     fightFinalBoss,
     CH2,
+    DARK,
   } = S;
 
   const doc = env.doc !== undefined ? env.doc : (typeof document !== 'undefined' ? document : null);
@@ -60,15 +64,22 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
           ? (KEY_LOOP || 'crab-loop')
           : mode === 'hard'
             ? (KEY_HARD || 'crab-hard')
-            : mode === 'ch2'
-              ? (KEY_SAVE2 || 'crab-save-2')
-              : (KEY_SAVE || 'crab-save');
+            : mode === 'dark-ng'
+              ? (KEY_DARK_NG || 'crab-dark-ng')
+              : mode === 'dark'
+                ? (KEY_DARK || 'crab-dark')
+                : mode === 'ch2'
+                  ? (KEY_SAVE2 || 'crab-save-2')
+                  : (KEY_SAVE || 'crab-save');
       let saved = null;
       try { saved = JSON.parse(store?.getItem(key) || 'null'); } catch {}
       if (!saved?.run || !saved?.world || !adopt || !openMap) {
         return title ? title(true) : undefined;
       }
       try { audioUnlock?.(); } catch {}
+      if ((mode === 'dark' || mode === 'dark-ng') && DARK?.resume) {
+        return DARK.resume(saved);
+      }
       if (mode === 'ch2' && CH2?.resume) {
         return CH2.resume(saved);
       }
@@ -108,6 +119,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
         maxEnergy: inBattle ? b.maxEnergy : 0,
         block: inBattle ? b.player.block : 0,
         depth: r?.loop?.depth ?? 0,
+        darkLight: r?.dark && !r.dark.slay ? Math.round(r.dark.light ?? 0) : null,
         codexCount: META?.seen?.length ?? 0,
         codexTotal: (CODEX_LIST?.length ?? 0) + (CODEX_LIST2?.length ?? 0),
         achCount: META?.achieved?.length ?? 0,
@@ -131,7 +143,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
       RELICS
         ? Object.keys(RELICS).map(id => ({
             id,
-            name: (RELIC_TEXT?.[id] && RELIC_TEXT[id][0]) || id,
+            name: (RELIC_TEXT?.[id] && RELIC_TEXT[id][0]) || (RELIC_TEXT2?.[id] && RELIC_TEXT2[id][0]) || id,
             rarity: RELICS[id].rarity || 'common',
           }))
         : [],
@@ -160,6 +172,13 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
         bv.pump();
         return true;
       }
+      if (Array.isArray(b.waves)) b.waves.length = 0;
+      if (b.rule?.rescue && typeof b.rescue === 'function') {
+        b.rescue();
+        bv.pump();
+        return true;
+      }
+      if (b.rule?.horde) b.flags.rescued = true;
       for (const e of b.enemies) {
         e.hp = 0;
         e.alive = false;
@@ -205,6 +224,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
       for (const e of b.enemies || []) {
         if (e?.st?.holding) delete e.st.holding;
       }
+      b.unmask?.();
       doc?.querySelectorAll('.popup').forEach(el => el.remove());
       refreshBattleUI();
       return true;
@@ -338,6 +358,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     fullHeal() {
       if (!STATE?.run) return;
       STATE.run.hp = STATE.run.maxHp;
+      if (STATE.run.dark) STATE.run.dark.light = 100;
       if (STATE.bv?.b) {
         STATE.bv.b.player.hp = STATE.bv.b.player.maxHp;
         refreshBattleUI();
@@ -364,8 +385,14 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
     revealMap() {
       if (!STATE?.world) return false;
       STATE.world.seen.fill(1);
+      if (STATE.run?.dark) {
+        STATE.run.dark.light = 100;
+        STATE.world.lit = true;
+        STATE.world.look?.();
+      }
       STATE.wv?.sync(true);
       STATE.wv?.minimap?.();
+      hud?.();
       saveRun?.();
       return true;
     },
@@ -403,6 +430,25 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
         STATE.run.flags = STATE.run.flags || {};
         STATE.run.flags.ultra = 1;
         CH2.resume({ run: STATE.run, world: STATE.world.save() });
+        return true;
+      }
+      if (['painter', 'madindie'].includes(bossId)) {
+        const useDark = !!(STATE.run?.dark && DARK?.hooks);
+        const controller = useDark ? DARK : CH2;
+        if (!controller?.hooks) return false;
+        const defaultIds =
+          !useDark && bossId === 'painter'
+            ? ['painter', 'fan_sign', 'fan_torch', 'fan_sign', 'fan_torch']
+            : [bossId];
+        let foe = STATE.world?.s?.foes?.find(f => f.id === bossId);
+        if (foe) {
+          foe.dead = false;
+          if (!foe.ids) foe.ids = defaultIds;
+          foe.ai = 'boss';
+        } else {
+          foe = { id: bossId, ids: defaultIds, ai: 'boss', x: STATE.world?.s?.x ?? 20, z: STATE.world?.s?.z ?? 20, dead: false };
+        }
+        controller.hooks({}).battle({ foe, opening: 'normal' });
         return true;
       }
       if (['indie', 'viberust', 'agent'].includes(bossId)) {
@@ -453,6 +499,8 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
       if (!META) return;
       META.wins = Math.max(1, META.wins || 0);
       if (!META.loop) META.loop = { best: 0, runs: 0 };
+      META.ch2 = { ...(META.ch2 || {}), wins: Math.max(1, META.ch2?.wins || 0) };
+      META.dark = { ...(META.dark || {}), wins: Math.max(1, META.dark?.wins || 0), harness: true };
       saveMeta?.();
     },
 
@@ -462,6 +510,8 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
         store?.removeItem(KEY_SAVE2 || 'crab-save-2');
         store?.removeItem(KEY_LOOP || 'crab-loop');
         store?.removeItem(KEY_HARD || 'crab-hard');
+        store?.removeItem(KEY_DARK || 'crab-dark');
+        store?.removeItem(KEY_DARK_NG || 'crab-dark-ng');
       } catch {}
       loc?.reload();
     },
@@ -474,6 +524,7 @@ export function createActions(H, S, { applySpeed, stepAutoBattle }, env = {}) {
         delete META.loop;
         delete META.hard;
         delete META.ch2;
+        delete META.dark;
       }
       try { store?.removeItem(KEY_META || 'crab-meta'); } catch {}
       saveMeta?.();

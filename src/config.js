@@ -5,6 +5,8 @@ export const PROTECT_KEYS = new Set([
   'crab-save-2',
   'crab-loop',
   'crab-hard',
+  'crab-dark',
+  'crab-dark-ng',
   'crab-meta',
   'crab-settings',
   'crab-tape',

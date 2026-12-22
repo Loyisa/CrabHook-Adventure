@@ -5,6 +5,19 @@ import { isJunkCard } from '../hooks.js';
 export function createAutoHelpers(H, S) {
   const { CARDS } = S;
 
+  const ZOMBIE_BASE = {
+    zb_wrapper: 'wrapper',
+    zb_gradient: 'gradient',
+    zb_clone: 'clonecrab',
+    zb_deadlock: 'deadlock',
+    zb_cite: 'cite',
+    zb_loop: 'loopagent',
+  };
+  const enemyKind = e => ZOMBIE_BASE[e?.id] || e?.id;
+  // `strip(e)` removes ONLY `e.block`; ONLY `fork_alt` also calls `crackShell(e)` to remove `e.st.shell`!
+  const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge';
+  const cracksShellInstant = id => id === 'fork_alt';
+
   const getCardStats = (b, card, def) => {
     if (typeof b.nums === 'function') {
       try { return b.nums(card); } catch {}
@@ -37,7 +50,13 @@ export function createAutoHelpers(H, S) {
     return 0;
   };
 
-  const willEnemyRevive = e => !!(e?.def?.revive && !e.revived && !e.again);
+  const willEnemyRevive = (b, e) => {
+    if (!e) return false;
+    if (e.def?.zombie) {
+      return !!(b?.run?.dark && !b.run.dark.slay && !e.rose && !e.st?.vuln);
+    }
+    return !!(e.def?.revive && !e.revived && !e.again);
+  };
 
   const countAllJunk = b => {
     let total = 0;
@@ -100,18 +119,22 @@ export function createAutoHelpers(H, S) {
   const estimateCardDamage = (b, card, def, stats, target, junkCount = 0, rawCost = null, handJunk = 0) => {
     if (card?.bugs?.includes('json')) return 0; // Delayed to next turn; deals 0 damage right now
     if (target?.def?.ultra) return 0; // Sam Altman (`ultraman`) is immune to normal HP attacks
+    if (def.id === 'dk_highbeam' && !target?.st?.vuln) return 0; // `dk_highbeam` hits ONLY vulnerable enemies
     const id = def.pic || def.id;
     const k8sHalf =
       target?.id === 'kubernetes' && b.alive().some(e => e.id === 'pod') ? 0.5 : 1;
     const agentHalf = target?.id === 'agent' && !target?.st?.inject ? 0.5 : 1;
+    const painterFanRed = target?.id === 'painter' ? b.alive().filter(e => e.def?.fan).length : 0;
     const nakedMul = target?.naked ? 1.5 : 1;
     const dodgeFactor = canMissTarget(def, target) ? 0.5 : 1;
     const applyTargetMods = (perHit, totalHits) => {
       if (totalHits <= 0 || perHit <= 0) return 0;
       let hit = perHit;
       if (nakedMul !== 1) hit = Math.floor(hit * nakedMul);
+      if (painterFanRed > 0) hit = Math.max(0, hit - painterFanRed);
       if (k8sHalf < 1) hit = Math.ceil(hit * k8sHalf);
       if (agentHalf < 1) hit = Math.ceil(hit * agentHalf);
+      if (hit <= 0) return 0;
       let sum = target?.slim ? 1 + hit * (totalHits - 1) : hit * totalHits;
       if (dodgeFactor < 1) sum = Math.floor(sum * dodgeFactor);
       return sum;
@@ -142,6 +165,7 @@ export function createAutoHelpers(H, S) {
         let hit = r * mul;
         if (target?.st?.vuln) hit = Math.floor(hit * 1.5);
         if (nakedMul !== 1) hit = Math.floor(hit * nakedMul);
+        if (painterFanRed > 0) hit = Math.max(0, hit - painterFanRed);
         if (k8sHalf < 1) hit = Math.ceil(hit * k8sHalf);
         if (agentHalf < 1) hit = Math.ceil(hit * agentHalf);
         if (slimLeft) { hit = Math.min(hit, 1); slimLeft = false; }
@@ -158,7 +182,12 @@ export function createAutoHelpers(H, S) {
     const baseDmg = id === 'x_idle' && target?.move?.dmg == null ? stats.dmg * 3 : stats.dmg;
     let perHit = b.outgoing(baseDmg);
     if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
-    const baseTimes = id === 'inj_jail' && target?.st?.confuse ? 2 : (stats.times || 1);
+    const baseTimes =
+      id === 'inj_jail' && target?.st?.confuse
+        ? 2
+        : def.id === 'p_suite' && (target?.st?.weak || target?.st?.vuln)
+          ? 2
+          : (stats.times || 1);
     const times = def.cost === 'X' ? (rawCost === 'X' ? Math.max(0, b.energy) : 0) : baseTimes;
     if (times <= 0) return 0;
     const totalHits = times * (def.type === 'attack' && b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
@@ -194,6 +223,19 @@ export function createAutoHelpers(H, S) {
     if (id === 'x_same') {
       return alive.reduce((best, e) => ((e.block || 0) > (best.block || 0) ? e : best), alive[0]).i;
     }
+    if (def.id === 'dk_torch') {
+      // Prioritize applying `vuln` onto un-risen non-vuln zombies (prevents 50% revive!), else highest-threat non-vuln foe
+      const zombies = alive.filter(e => e.def?.zombie && willEnemyRevive(b, e));
+      if (zombies.length) {
+        return zombies.reduce(
+          (best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) || (getEnemyThreat(b, e) === getEnemyThreat(b, best) && e.hp < best.hp) ? e : best),
+          zombies[0]
+        ).i;
+      }
+      const nonVuln = alive.filter(e => !(e.st?.vuln >= 2));
+      const pool = nonVuln.length ? nonVuln : alive;
+      return pool.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), pool[0]).i;
+    }
     if (id === 'rfc') {
       // Lowering enemy pride saves `down * times` damage — prefer multi-hit attackers!
       const rfcVal = e => {
@@ -211,30 +253,52 @@ export function createAutoHelpers(H, S) {
       const nonUltra = alive.filter(e => !e.def?.ultra);
       const basePool = taunters.length ? taunters : (nonUltra.length ? nonUltra : alive);
 
+      const hasNonMinionBoss = basePool.some(e => !e.def?.minion && !e.def?.ultra);
       let bestKill = null;
       let bestKillThreat = -1;
       for (const e of basePool) {
         if (canMissTarget(def, e)) continue; // 50% miss is NOT a guaranteed kill
-        if (willEnemyRevive(e)) continue; // Unrevived `php` / `old` affix resurrects instead of dying
+        if (willEnemyRevive(b, e)) continue; // Unrevived `php` / `old` affix / non-vuln zombie resurrects instead of dying
         if (e.def?.ultra) continue;
-        const effHp = id === 'd_important' ? e.hp : (e.hp + (e.block || 0) + (e.st?.shell || 0));
+        const effHp =
+          id === 'd_important' || cracksShellInstant(def.id)
+            ? e.hp
+            : stripsBlock(def.id)
+              ? e.hp + (e.st?.shell || 0)
+              : e.hp + (e.block || 0) + (e.st?.shell || 0);
         const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
         if (dmg >= effHp) {
+          const rawTh = getEnemyThreat(b, e);
+          // Avoid wasting a massive boss nuke (e.g. 70-dmg `ds_charge`, 30-dmg `dk_kr` wear:2, 45-dmg `ds_throw`)
+          // overkilling a tiny low-threat minion (`fan_torch`/`fan_sign`) while a boss is alive!
+          if (
+            e.def?.minion &&
+            !e.def?.taunt &&
+            e.id !== 'zhufan' &&
+            hasNonMinionBoss &&
+            rawTh <= 6 &&
+            effHp <= 14 &&
+            dmg >= Math.max(20, effHp * 2.5)
+          ) {
+            continue;
+          }
           const lockedCard = (b.hand || []).find(c => c.lock === e.i);
           const lockUnlockVal = lockedCard
             ? 35 + (Number(b.cost?.(lockedCard)) || 1) * 20
             : (e.st?.holding ? 30 : 0);
           const citeBonus =
-            e.id === 'cite' &&
+            enemyKind(e) === 'cite' &&
             (b.player?.st?.rule_atk || b.player?.st?.rule_skill || b.player?.st?.rule_many || b.player?.st?.rule_save)
               ? 60
               : 0;
+          const fanCoverBonus = e.id === 'fan_sign' && e.key === 'cover' ? 6 : 0;
           const th =
-            getEnemyThreat(b, e) +
+            rawTh +
             (e.id === 'bash' ? 25 : 0) +
             (e.id === 'zhufan' ? 35 : 0) +
             lockUnlockVal +
-            citeBonus;
+            citeBonus +
+            fanCoverBonus;
           if (!bestKill || th > bestKillThreat || (th === bestKillThreat && e.hp > bestKill.hp)) {
             bestKill = e;
             bestKillThreat = th;
@@ -243,8 +307,35 @@ export function createAutoHelpers(H, S) {
       }
       if (bestKill) return bestKill.i;
 
-      // `fork_alt` strips all shell & block before dealing damage -> target highest shell/block enemy!
-      if (id === 'fork_alt' && !taunters.length) {
+      // Interrupt a zombie charging 26-dmg `maul` (`e.st.lunge`) -> flinches attack AND applies `vuln 1`!
+      // Check both immediate single-card break AND focusing the lunger for a multi-card interrupt!
+      if (!taunters.length) {
+        const lunger = basePool.find(e => {
+          if (!(e.st?.lunge > 0) || canMissTarget(def, e)) return false;
+          const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
+          return dmg >= e.st.lunge;
+        });
+        if (lunger) return lunger.i;
+      }
+
+      // Single-target vuln attacks (`dk_smack`, `ds_kick`, `deprecated`, `p_light`): apply `vuln` onto a lunging zombie or un-risen zombie!
+      if (stats.vuln > 0 && !taunters.length) {
+        const lungingNonVuln = basePool.find(e => (e.st?.lunge || 0) > 0 && !(e.st?.vuln > 0));
+        if (lungingNonVuln) return lungingNonVuln.i;
+        const nonVulnZombies = basePool.filter(e => e.def?.zombie && willEnemyRevive(b, e));
+        if (nonVulnZombies.length) {
+          // Prefer one that survives this hit so `status('vuln')` sticks BEFORE lethal!
+          const surviving = nonVulnZombies.filter(e => {
+            const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
+            return dmg < e.hp + (e.block || 0) + (e.st?.shell || 0);
+          });
+          const zPool = surviving.length ? surviving : nonVulnZombies;
+          return zPool.reduce((best, e) => (e.hp < best.hp ? e : best), zPool[0]).i;
+        }
+      }
+
+      // `fork_alt` strips BOTH shell & block; `dk_crowbar` / `ds_charge` strip `block` only!
+      if (cracksShellInstant(def.id) && !taunters.length) {
         const shelled = basePool.filter(e => (e.st?.shell || 0) > 0 || (e.block || 0) > 0);
         if (shelled.length) {
           return shelled.reduce(
@@ -252,28 +343,39 @@ export function createAutoHelpers(H, S) {
             shelled[0]
           ).i;
         }
+      } else if (stripsBlock(def.id) && !taunters.length) {
+        const blocked = basePool.filter(e => (e.block || 0) >= 8);
+        if (blocked.length) {
+          return blocked.reduce((best, e) => ((e.block || 0) > (best.block || 0) ? e : best), blocked[0]).i;
+        }
       }
 
-      // Next: prefer cracking `indie` (stuns & cancels attack!) or `wrapper` (1.5x vuln & -3 pride!) shell right now!
+      // Next: prefer cracking `indie` (stuns & cancels attack!) or `wrapper`/`zb_wrapper` (1.5x vuln & -3 pride!) shell right now!
       if (!taunters.length && !canMissTarget(def, basePool[0])) {
         const crackable = basePool.find(e => {
-          if (!(e.st?.shell > 0) || (e.id !== 'indie' && e.id !== 'wrapper')) return false;
+          const kind = enemyKind(e);
+          if (!(e.st?.shell > 0) || (kind !== 'indie' && kind !== 'wrapper')) return false;
           const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
-          return dmg >= (e.block || 0) + e.st.shell;
+          const preShellBlock = stripsBlock(def.id) ? 0 : (e.block || 0);
+          return dmg >= preShellBlock + e.st.shell;
         });
         if (crackable) return crackable.i;
       }
 
-      // Next: prevent `clonecrab` split if a single hit drops it below 6 HP (`hp - dmg < 6`)!
-      if (!taunters.length && alive.filter(e => e.id === 'clonecrab').length < 3) {
+      // Next: prevent `clonecrab`/`zb_clone` split if a single hit drops it below 6 HP (`hp - dmg < 6`)!
+      if (!taunters.length && alive.filter(e => enemyKind(e) === 'clonecrab').length < 3) {
         const noSplitClone = basePool.find(e => {
-          if (e.id !== 'clonecrab' || e.hp < 6) return false;
+          if (enemyKind(e) !== 'clonecrab' || e.hp < 6) return false;
           const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
           const hpAfter = e.hp - Math.max(0, dmg - (e.block || 0));
           return hpAfter < 6;
         });
         if (noSplitClone) return noSplitClone.i;
       }
+
+      // Focus a lunging zombie (`e.st.lunge`) ahead of ordinary non-lethal targets so multi-card combos interrupt its 26-dmg `maul`!
+      const partialLunger = !taunters.length ? basePool.find(e => (e.st?.lunge || 0) > 0 && !canMissTarget(def, e)) : null;
+      if (partialLunger) return partialLunger.i;
 
       // Focus Pods first so Kubernetes loses its 50% damage reduction
       const pod = basePool.find(e => e.id === 'pod');
@@ -289,7 +391,7 @@ export function createAutoHelpers(H, S) {
       const zhu = basePool.find(e => e.id === 'zhufan');
       if (zhu) return zhu.i;
 
-      // Against `deadlock` holding cards: focus the holder with the best locked card & lowest HP so we unlock it fastest!
+      // Against `deadlock`/`zb_deadlock` holding cards: focus the holder with the best locked card & lowest HP so we unlock it fastest!
       const holders = basePool.filter(e => e.st?.holding || (b.hand || []).some(c => c.lock === e.i));
       if (holders.length) {
         const holderScore = e => {
@@ -302,9 +404,15 @@ export function createAutoHelpers(H, S) {
         return holders.reduce((best, e) => (holderScore(e) > holderScore(best) ? e : best), holders[0]).i;
       }
 
-      // Focus `loopagent` when `loopn >= 2` and `took` is close to the 15-dmg `^C` reset threshold!
-      const rampingLoop = basePool.find(e => e.id === 'loopagent' && (e.st?.loopn || 1) >= 2);
+      // Focus `loopagent`/`zb_loop` when `loopn >= 2` and `took` is close to the 15-dmg `^C` reset threshold!
+      const rampingLoop = basePool.find(e => enemyKind(e) === 'loopagent' && (e.st?.loopn || 1) >= 2);
       if (rampingLoop) return rampingLoop.i;
+
+      // In `painter` fight: aim heavy single-target nukes (>=20 dmg) directly at `painter` rather than overkilling tiny fans
+      if (hasNonMinionBoss && !taunters.length && (stats.dmg || 0) >= 20) {
+        const boss = basePool.find(e => !e.def?.minion && !e.def?.ultra && !e.st?.dodge);
+        if (boss) return boss.i;
+      }
 
       // Against mixed groups with `e404` (dodge): send `sure` cards onto `e404`, send normal attacks onto non-dodge foes!
       const sureHit = isSureOrAoe(def);
@@ -390,6 +498,9 @@ export function createAutoHelpers(H, S) {
         if (d.id === 'gc' && countAllJunk(b) <= 0) return false;
         if (d.id === 'x_ship' && countHandShipJunk(b) <= 0) return false;
         if (d.id === 'x_heal' && (b.player?.hp || 0) >= (b.player?.maxHp || 75)) return false;
+        if (d.id === 'dk_candle' && (b.player?.hp || 0) >= (b.player?.maxHp || 75)) return false;
+        if (d.id === 'dk_highbeam' && !b.alive().some(e => e.st?.vuln)) return false;
+        if (d.id === 'dk_generator' && (!b.run?.dark || b.run.dark.slay || (b.run.dark.light ?? 100) >= 85)) return false;
         if (!H.cfg.godMode && (c.id === 'leak' || c.id === 'nightly' || c.bugs?.includes('halt'))) return false;
         return true;
       });
@@ -420,6 +531,9 @@ export function createAutoHelpers(H, S) {
   };
 
   return {
+    enemyKind,
+    stripsBlock,
+    cracksShellInstant,
     getCardStats,
     getEnemyThreat,
     willEnemyRevive,

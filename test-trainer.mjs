@@ -74,7 +74,39 @@ const v3IndexPath = bundleDir ? path.join(bundleDir, 'index-v3.js') : '';
 const v3GamePath = bundleDir ? path.join(bundleDir, 'game-v3.js') : '';
 const v4IndexPath = bundleDir ? path.join(bundleDir, 'index-v4.js') : '';
 const v4GamePath = bundleDir ? path.join(bundleDir, 'game-v4.js') : '';
-const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2']);
+const v5IndexPath = bundleDir ? path.join(bundleDir, 'index-v5.js') : '';
+const v5GamePath = bundleDir ? path.join(bundleDir, 'game-v5.js') : '';
+const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2', 'RELIC_TEXT2']);
+const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'DARK']);
+
+if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-CzIyPY-Q.js';
+  const entryCode = fs.readFileSync(v5IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v5 index-CzIyPY-Q.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-CBVAkQ8b.js', 'resolved v5 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-DI3qj653.css'],
+    'resolved v5 split CSS URL'
+  );
+
+  const rawV5 = fs.readFileSync(v5GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV5, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 39 symbols extracted cleanly from v5 game-CBVAkQ8b.js (missing: ${missing})`);
+  assert.equal(symbols.BattleEngine, 'Rl');
+  assert.equal(symbols.saveMeta, 'Tt');
+  assert.equal(symbols.fightFinalBoss, 'Ow');
+  assert.equal(symbols.KEY_DARK, 'yR');
+  assert.equal(symbols.KEY_DARK_NG, 'bR');
+  assert.equal(symbols.DARK, 'Vw');
+  assert.equal(symbols.RELIC_TEXT2, 'at');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v5');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v5.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v5 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V5 game-CBVAkQ8b.js (Dark Mode & NG+): 39/39 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-Bre47v-e.js';
@@ -90,8 +122,8 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
 
   const rawV4 = fs.readFileSync(v4GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV4, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
-  assert.deepEqual(missing, [], `all 35 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 36 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, '_W');
   assert.equal(symbols.BattleView, 'V_');
   assert.equal(symbols.World, 'ez');
@@ -103,7 +135,7 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v4');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v4.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v4 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V4 game-BR3gGfAo.js (Chapter 2): 35/35 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V4 game-BR3gGfAo.js (Chapter 2): 36/36 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
@@ -120,7 +152,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
 
   const rawV3 = fs.readFileSync(v3GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV3, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 31 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'EI');
   assert.equal(symbols.BattleView, 'Ql');
@@ -154,7 +186,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const rawGame = fs.readFileSync(newGamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawGame, 'https://cubk.cn/rust-adventure/js/');
 
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 30 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'dI');
   assert.equal(symbols.BattleView, 'Jc');
@@ -198,7 +230,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
   assert.equal(resolveSplitEntry(entryUrl, rawOld), null, 'monolithic bundle returns null from resolveSplitEntry');
 
   const { code: patched, symbols } = patchGameCode(rawOld, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 30 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'tI');
   assert.equal(symbols.BattleView, 'zc');
@@ -239,8 +271,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   const RELICS = {
     bodhi: { rarity: 'gift' },
     plush: { rarity: 'common', gain: r => { r.maxHp += 10; r.hp += 10; } },
+    ds_harness: { rarity: 'secret' },
   };
   const RELIC_TEXT = { bodhi: ['Bodhi'], plush: ['Plush'] };
+  const RELIC_TEXT2 = { ds_harness: ['DeepSeek Harness'] };
   const CODEX_LIST = ['ferris', 'react', 'cplusplus', 'unsafe'];
   const CODEX_LIST2 = ['wrapper', 'indie', 'agent', 'ultraman'];
   const ACH_MAP = { react: ['a', 'b'], end: ['c', 'd'] };
@@ -253,6 +287,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     constructor() {
       this.energy = 3; this.maxEnergy = 3; this.turn = 1; this.over = null; this.paused = null;
       this.flags = {}; this.popupCount = 2; this.relics = new Set(); this.debtsAdded = 0; this.sankPct = 0;
+      this.babbled = 0; this.unmasked = 0; this.waves = []; this.rule = {}; this.rescuedCalls = 0;
       this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2, rule_atk: 1, notab: 1 } };
       this.enemies = [{ id: 'react', hp: 100, maxHp: 100, alive: true, def: {} }];
       this.hand = [{ uid: 1, id: 'println', up: false, lock: 0 }];
@@ -268,6 +303,9 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     popups(n) { this.popupCount += n; }
     add(id, _where, _n, extra) { this.hand.push({ uid: 9, id, up: false, ...(extra || {}) }); }
     debt(n = 1) { this.debtsAdded += n; }
+    babble(n = 2) { this.babbled += n; }
+    unmask() { this.unmasked++; }
+    rescue() { this.rescuedCalls++; this.flags.rescued = true; this.over = 'win'; }
     sink(pct) { this.sankPct += pct; }
     valCheck() { if (this.flags.val && this.flags.val.v <= 0) { this.over = 'win'; } }
     gainBlock(n) { this.player.block += n; }
@@ -302,6 +340,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     CARDS,
     RELICS,
     RELIC_TEXT,
+    RELIC_TEXT2,
     CODEX_LIST,
     CODEX_LIST2,
     ACH_MAP,
@@ -315,6 +354,8 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     KEY_SAVE2: 'crab-save-2',
     KEY_LOOP: 'crab-loop',
     KEY_HARD: 'crab-hard',
+    KEY_DARK: 'crab-dark',
+    KEY_DARK_NG: 'crab-dark-ng',
     KEY_META: 'crab-meta',
     makeCard: (id, up) => ({ uid: Math.random(), id, up: !!up }),
     addRelic: (run, id) => { if (!run.relics.includes(id)) { run.relics.push(id); RELICS[id].gain?.(run); } },
@@ -333,6 +374,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     CH2: {
       resume: async s => resumedSteps.push(['ch2.resume', s.run.hp, s.world.x]),
       hooks: () => ({ battle: ({ foe }) => resumedSteps.push(['ch2.battle', foe.id]) }),
+    },
+    DARK: {
+      resume: async s => resumedSteps.push(['dark.resume', s.run.hp, s.world.x]),
+      hooks: () => ({ battle: ({ foe }) => resumedSteps.push(['dark.battle', foe.id]) }),
     },
   };
 
@@ -363,6 +408,8 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   battle.hand.pop();
   battle.debt(2);
   assert.equal(battle.debtsAdded, 0, 'noJunk blocks permanent Chapter 2 debt');
+  battle.babble(3);
+  assert.equal(battle.babbled, 0, 'noJunk blocks MadIndie babble dk_slop injection');
   battle.sink(10);
   assert.equal(battle.sankPct, 1000, 'oneShot amplifies Chapter 2 ultraman sink to instant bankruptcy');
   ENGINE.shake(1);
@@ -378,12 +425,20 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(battle.player.st.weak, undefined, 'clearDebuffs');
   assert.equal(battle.player.st.rule_atk, undefined, 'clearDebuffs clears Chapter 2 cite rules');
   assert.equal(battle.hand[0].lock, undefined, 'clearDebuffs unlocks deadlock-locked cards');
+  assert.equal(battle.unmasked, 1, 'clearDebuffs calls b.unmask() for MadIndie masks & dk_slop');
   assert.equal(boundApi.upgradeAllDeck(), 1, 'upgradeAllDeck');
   assert.equal(boundApi.purgeJunk(), 2, 'purgeJunk removes deck + draw pile junk');
-  assert.equal(boundApi.unlockAllRelics(), 2, 'unlockAllRelics');
+  assert.equal(boundApi.getRelics().find(r => r.id === 'ds_harness')?.name, 'DeepSeek Harness', 'getRelics resolves RELIC_TEXT2 names');
+  assert.equal(boundApi.unlockAllRelics(), 3, 'unlockAllRelics');
   assert.equal(runObj.maxHp, 85, 'plush relic gain applied');
+  runObj.dark = { light: 12 };
+  boundApi.fullHeal();
+  assert.equal(runObj.dark.light, 100, 'fullHeal refills Dark Mode flashlight to 100%');
+  runObj.dark.light = 20;
   boundApi.revealMap();
   assert.equal(world.seen[1599], 1, 'revealMap');
+  assert.equal(runObj.dark.light, 100, 'revealMap illuminates Dark Mode flashlight to 100%');
+  delete runObj.dark;
   boundApi.unlockGates();
   assert.equal(world.s.gates.g2, 1, 'unlockGates');
   boundApi.unlockCodex();
@@ -391,13 +446,31 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   boundApi.unlockAchievements();
   assert.equal(META.achieved.length, 4, 'unlockAchievements unlocks both Chapter 1 and Chapter 2 achievements');
   boundApi.unlockEndless();
-  assert.ok(META.wins >= 1 && META.loop, 'unlockEndless unlocks Chapter 2, Endless & Hard');
+  assert.ok(META.wins >= 1 && META.loop && META.ch2?.wins >= 1 && META.dark?.harness, 'unlockEndless unlocks Ch2, Endless, Hard, Dark & NG+');
+  // Test Dark Mode multi-wave evacuation rescue instantWin
+  battle.waves = [['zb_wrapper'], ['zb_cite']];
+  battle.rule = { rescue: 0.25, horde: true };
+  assert.equal(boundApi.instantWin(), true, 'instantWin handles Dark Mode multi-wave evacuation');
+  assert.equal(battle.waves.length, 0, 'evacuation waves cleared');
+  assert.equal(battle.rescuedCalls, 1, 'evacuation rescue() triggered cleanly');
+  assert.equal(battle.over, 'win', 'evacuation marked win');
   // Test Chapter 2 ultraman bankruptcy instantWin
-  battle.flags.val = { v: 500, start: 500, top: 500 };
+  battle.over = null;
+  battle.rule = {};
+  battle.flags = { val: { v: 500, start: 500, top: 500 } };
   assert.equal(boundApi.instantWin(), true, 'instantWin handles Chapter 2 ultraman valuation bankruptcy');
   assert.equal(battle.flags.val.v, 0, 'ultraman valuation crashed to 0');
   assert.equal(battle.over, 'win', 'battle marked win');
-  assert.equal(bv.pumps, 1, 'bv.pump() triggered');
+  assert.equal(bv.pumps, 2, 'bv.pump() triggered');
+
+  // Check Dark Mode boss trigger routing
+  STATE.bv = null;
+  runObj.dark = { light: 80 };
+  assert.equal(boundApi.fightBoss('madindie'), true, 'fightBoss launches Dark Mode boss via DARK.hooks');
+  assert.deepEqual(resumedSteps.at(-1), ['dark.battle', 'madindie'], 'DARK.hooks.battle invoked for madindie');
+  delete runObj.dark;
+  STATE.bv = bv;
+  resumedSteps = [];
 
   // Check seamless auto-resume for Console/Bookmarklet mode (normal + hard + Chapter 2)
   env.storage.setItem('crab-save', JSON.stringify({ run: { hp: 66, flags: {} }, world: { x: 12 } }));
@@ -423,8 +496,24 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     [['audioUnlock'], ['ch2.resume', 70, 9]],
     'resumeRun supports Chapter 2 crab-save-2 seamlessly via CH2.resume'
   );
+  resumedSteps = [];
+  env.storage.setItem('crab-dark', JSON.stringify({ run: { dark: { light: 65 }, hp: 58, flags: {} }, world: { x: 4 } }));
+  await boundApi.resumeRun('dark');
+  assert.deepEqual(
+    resumedSteps,
+    [['audioUnlock'], ['dark.resume', 58, 4]],
+    'resumeRun supports Dark Mode crab-dark seamlessly via DARK.resume'
+  );
+  resumedSteps = [];
+  env.storage.setItem('crab-dark-ng', JSON.stringify({ run: { dark: { ng: true, slay: true }, hp: 180, flags: {} }, world: { x: 3 } }));
+  await boundApi.resumeRun('dark-ng');
+  assert.deepEqual(
+    resumedSteps,
+    [['audioUnlock'], ['dark.resume', 180, 3]],
+    'resumeRun supports Dark Mode NG+ crab-dark-ng seamlessly via DARK.resume'
+  );
 
-  console.log('  [PASS] all 34 functional bridge & auto-resume assertions passed!');
+  console.log('  [PASS] all 44 functional bridge & auto-resume assertions passed!');
 }
 
 // 4. Direct unit test of installIsolation (rAF, localStorage, Web Audio, HTMLAudio -> zero double BGM!)
@@ -539,6 +628,10 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   assert.equal(written.has('crab-hard'), false, 'old module blocked from overwriting protected save key');
   fakeLocalStore.setItem('crab-save-2', 'corrupt');
   assert.equal(written.has('crab-save-2'), false, 'old module blocked from overwriting Chapter 2 save key');
+  fakeLocalStore.setItem('crab-dark', 'corrupt');
+  assert.equal(written.has('crab-dark'), false, 'old module blocked from overwriting Dark Mode save key');
+  fakeLocalStore.setItem('crab-dark-ng', 'corrupt');
+  assert.equal(written.has('crab-dark-ng'), false, 'old module blocked from overwriting Dark Mode NG+ save key');
   iso.safeSetItem('crab-hard', 'clean');
   assert.equal(written.get('crab-hard'), 'clean', 'safeSetItem writes protected save key');
   iso.restore();
@@ -619,6 +712,41 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     s_exodus: { id: 's_exodus', type: 'skill', target: 'self', cost: 1, rarity: 'short', school: 'short', kw: [], n: { pct: 7, draw: 1 } },
     s_plug: { id: 's_plug', type: 'skill', target: 'self', cost: 0, rarity: 'short', school: 'short', kw: [], n: { block: 6 } },
     s_audit: { id: 's_audit', type: 'skill', target: 'self', cost: 1, rarity: 'short', school: 'short', kw: [], n: { draw: 1 } },
+    dk_slop: { id: 'dk_slop', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: [], n: {} },
+    dk_bite: { id: 'dk_bite', type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'junk', kw: ['exhaust'], n: {} },
+    dk_baidu: { id: 'dk_baidu', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { dmg: 7 } },
+    dk_water: { id: 'dk_water', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { block: 6 } },
+    dk_tape: { id: 'dk_tape', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'sense', kw: [], n: { block: 11, wear: 4 } },
+    dk_extinguisher: { id: 'dk_extinguisher', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'sense', kw: [], n: { block: 8, weak: 1, wear: 3 } },
+    dk_crowbar: { id: 'dk_crowbar', type: 'attack', target: 'enemy', cost: 2, rarity: 'rare', school: 'sense', kw: [], n: { dmg: 20, wear: 3 } },
+    dk_smack: { id: 'dk_smack', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { dmg: 5, vuln: 2 } },
+    dk_brick: { id: 'dk_brick', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { dmg: 14, wear: 3 } },
+    dk_bandage: { id: 'dk_bandage', type: 'skill', target: 'self', cost: 0, rarity: 'common', school: 'sense', kw: [], n: { block: 3 } },
+    dk_manual: { id: 'dk_manual', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'sense', kw: [], n: { draw: 2 } },
+    dk_reboot: { id: 'dk_reboot', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { draw: 2 } },
+    dk_frisk: { id: 'dk_frisk', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'sense', kw: [], n: { dmg: 8, heal: 6 } },
+    dk_paper: { id: 'dk_paper', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'sense', kw: [], n: { craft: 2, draw: 1 } },
+    dk_ups: { id: 'dk_ups', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'sense', kw: [], n: { v: 3 } },
+    dk_torch: { id: 'dk_torch', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'sense', kw: [], n: { light: 2, weak: 1, vuln: 3 } },
+    dk_candle: { id: 'dk_candle', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'sense', kw: ['exhaust'], n: { heal: 6 } },
+    dk_medkit: { id: 'dk_medkit', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'sense', kw: ['exhaust'], n: { heal: 15 } },
+    dk_strobe: { id: 'dk_strobe', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'sense', kw: [], n: { light: 5, vuln: 3 } },
+    dk_kr: { id: 'dk_kr', type: 'attack', target: 'enemy', cost: 2, rarity: 'epic', school: 'sense', kw: [], n: { dmg: 30, wear: 2 } },
+    dk_highbeam: { id: 'dk_highbeam', type: 'attack', target: 'all', cost: 1, rarity: 'epic', school: 'sense', kw: [], n: { light: 4, dmg: 14 } },
+    dk_bios: { id: 'dk_bios', type: 'skill', target: 'self', cost: 0, rarity: 'legendary', school: 'sense', kw: ['exhaust'], n: { e: 2, draw: 3 } },
+    dk_generator: { id: 'dk_generator', type: 'skill', target: 'self', cost: 0, rarity: 'legendary', school: 'sense', kw: ['exhaust'], n: { charge: 40 } },
+    ds_punch: { id: 'ds_punch', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'deepseek', ds: true, kw: [], n: { dmg: 26 } },
+    ds_busy: { id: 'ds_busy', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'deepseek', ds: true, kw: [], n: { block: 24 } },
+    ds_kick: { id: 'ds_kick', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'deepseek', ds: true, kw: [], n: { dmg: 18, vuln: 2 } },
+    ds_upper: { id: 'ds_upper', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'deepseek', ds: true, kw: [], n: { dmg: 30, e: 1 } },
+    ds_think: { id: 'ds_think', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'deepseek', ds: true, kw: [], n: { draw: 3, e: 1 } },
+    ds_price: { id: 'ds_price', type: 'skill', target: 'self', cost: 0, rarity: 'epic', school: 'deepseek', ds: true, kw: ['exhaust'], n: {} },
+    ds_r1: { id: 'ds_r1', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { draw: 1 } },
+    ds_distill: { id: 'ds_distill', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'deepseek', ds: true, kw: ['exhaust'], n: { n: 2 } },
+    ds_chan: { id: 'ds_chan', type: 'attack', target: 'all', cost: 1, rarity: 'uncommon', school: 'deepseek', ds: true, kw: [], n: { dmg: 13, times: 4 } },
+    ds_charge: { id: 'ds_charge', type: 'attack', target: 'enemy', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 70 } },
+    ds_slam: { id: 'ds_slam', type: 'attack', target: 'all', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 32 } },
+    t_check: { id: 't_check', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'tank', kw: [], n: { draw: 2, block: 4 } },
   };
 
   class AutoBattleEngine {
@@ -626,6 +754,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       this.turn = 1; this.energy = 2; this.maxEnergy = 3; this.over = null; this.paused = null;
       this.flags = {}; this.popupCount = 0; this.inspector = null; this.relics = new Set();
       this.ch2 = false; this.tabs = 0; this.last = null; this.gen = false; this.recent = []; this.playedThisTurn = 0;
+      this.run = { dark: null };
       this.player = { hp: 40, maxHp: 75, block: 0, st: {} };
       this.enemies = [
         { i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 5, times: 1 }, def: {} },
@@ -663,6 +792,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       if (!d || this.flags.halt || d.kw.includes('unplayable')) return false;
       if (c.lock != null && this.enemies[c.lock]?.alive) return false;
       if (d.pick && !this.hand.some(x => x !== c && (!d.pickOf || d.pickOf(x)))) return false;
+      if (d.n?.light && (this.run?.dark?.light ?? 100) < d.n.light) return false;
       const cst = this.cost(c);
       return cst === 'X' ? this.energy > 0 : this.energy >= cst;
     }
@@ -1512,15 +1642,321 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(ab.played.at(-1).id, 'println', 'peels 1-HP trial taunt with println so fork_alt+ is saved to crack indie 40 shell');
   ab.enemies[1].alive = false;
 
-  // 5x. Ends turn cleanly when out of energy
+  // 5x. V5 Dark Mode & NG+ Auto Battle AI (`dk_slop`, zombie anti-revive `vuln`, `lunge` interrupt, `dk_highbeam`, `dk_generator`, `dk_bandage`, `ds_think`/`ds_price`/`ds_r1`, `painter` fans, `zb_*` zombies)
+  ab.turn++;
+  ab.draw_ = []; ab.discard = []; ab.player.st = {}; ab.flags = {}; ab.ch2 = false; ab.tabs = 0; ab.gen = false;
+  ab.run = { dark: { light: 60 } };
+
+  // 1) Always skips `dk_slop` (halts entire turn!) and 1-cost `dk_bite`
+  ab.enemies[0] = { i: 0, id: 'madindie', hp: 210, maxHp: 210, block: 0, alive: true, st: {}, key: 'rant', move: { dmg: 5, times: 2 }, def: {} };
+  ab.enemies[1].alive = false;
+  ab.player.hp = 50; ab.player.maxHp = 75; ab.player.block = 0; ab.energy = 2;
+  ab.hand = [{ uid: 250, id: 'dk_slop' }, { uid: 251, id: 'dk_bite' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 34, 'always skips MadIndie dk_slop (halt trap) and 1-cost dk_bite');
+
+  // 2) `dk_bandage` gets prioritized when `dk_bite` is in hand (purges bite + free block)
+  ab.hand = [{ uid: 252, id: 'dk_bite' }, { uid: 253, id: 'dk_baidu' }, { uid: 254, id: 'dk_bandage' }];
+  ab.energy = 1;
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_bandage', 'plays 0-cost dk_bandage to purge dk_bite and gain block');
+
+  // 3) Zombie anti-revive: applies `dk_torch` (`vuln`) BEFORE killing un-risen `zb_wrapper` with `dk_kr` so it NEVER revives at 50% HP!
+  ab.enemies[0] = { i: 0, id: 'zb_wrapper', hp: 24, maxHp: 60, block: 0, alive: true, rose: false, st: {}, key: 'call', move: { dmg: 8, times: 1 }, def: { zombie: true } };
+  ab.energy = 2;
+  ab.hand = [{ uid: 255, id: 'dk_kr' }, { uid: 256, id: 'dk_torch' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_torch', 'applies vuln via dk_torch BEFORE lethal dk_kr on un-risen zombie to prevent 50% revive');
+
+  // 4) Interrupts zombie charging 26-dmg `maul` (`e.st.lunge = 14`) with `dk_brick` (14 dmg -> flinches attack + vuln 1!) instead of blocking
+  ab.enemies[0] = { i: 0, id: 'zb_wrapper', hp: 60, maxHp: 60, block: 0, alive: true, rose: false, st: { lunge: 14 }, key: 'maul', move: { dmg: 26, times: 1, maul: true }, def: { zombie: true } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 257, id: 'borrowck' }, { uid: 258, id: 'dk_brick' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_brick', 'interrupts zombie 26-dmg maul lunge with dk_brick instead of just blocking');
+
+  // 5) `dk_highbeam` skips with 0 vuln foes, waits for `dk_strobe` before firing, and `dk_strobe` skips when all foes already have vuln >= 2
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 50, maxHp: 50, block: 0, alive: true, rose: true, st: {}, key: 'hero', move: { dmg: 8, times: 1 }, def: { zombie: true } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 259, id: 'dk_highbeam' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 35, 'skips dk_highbeam when 0 enemies have vuln');
+
+  ab.energy = 1;
+  ab.hand = [{ uid: 260, id: 'dk_highbeam' }, { uid: 261, id: 'dk_strobe' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_strobe', 'plays dk_strobe BEFORE dk_highbeam so enemies become vulnerable');
+
+  ab.enemies[0].st = { vuln: 3 };
+  ab.energy = 1;
+  ab.hand = [{ uid: 262, id: 'dk_strobe' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 36, 'skips dk_strobe when all enemies already have vuln >= 2 to conserve battery');
+  ab.enemies[0].st = {};
+
+  // 6) `dk_generator` skips when flashlight >= 85%, plays when low (< 35%)
+  ab.run.dark.light = 92;
+  ab.energy = 0;
+  ab.hand = [{ uid: 263, id: 'dk_generator' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 37, 'skips dk_generator when flashlight battery >= 85%');
+
+  ab.run.dark.light = 20;
+  ab.hand = [{ uid: 264, id: 'dk_generator' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_generator', 'uses dk_generator to recharge low flashlight battery');
+
+  // 7) `dk_candle` skips at full HP; `dk_medkit` skips at full HP with 0 bites, plays at full HP when `dk_bite` is in hand
+  ab.player.hp = 75; ab.player.maxHp = 75; ab.energy = 2;
+  ab.hand = [{ uid: 265, id: 'dk_candle' }, { uid: 266, id: 'dk_medkit' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 38, 'skips dk_candle & dk_medkit at full HP with 0 dk_bite');
+
+  ab.hand = [{ uid: 267, id: 'dk_medkit' }, { uid: 268, id: 'dk_bite' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_medkit', 'plays dk_medkit at full HP when dk_bite is clogging hand');
+
+  // 8) DeepSeek NG+ sequencing: `ds_think` -> `ds_price` -> `ds_r1` (focus 2x) -> `ds_charge` on high-HP boss; skips `ds_price` when all cards cost 0
+  ab.run.dark = { ng: true, slay: true, light: 100 };
+  ab.enemies[0] = { i: 0, id: 'madindie', hp: 210, maxHp: 210, block: 0, alive: true, st: {}, key: 'rant', move: { dmg: 10, times: 1 }, def: {} };
+  ab.player.hp = 120; ab.player.maxHp = 180; ab.energy = 3;
+  ab.hand = [
+    { uid: 269, id: 'ds_charge' },
+    { uid: 270, id: 'ds_r1' },
+    { uid: 271, id: 'ds_price' },
+    { uid: 272, id: 'ds_think' },
+  ];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_think', 'plays ds_think (+1E + draw) FIRST so drawn cards also get discounted by ds_price');
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_price', 'plays ds_price SECOND to make entire hand 0-cost');
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_r1', 'plays ds_r1 (focus 2x) THIRD before firing attacks');
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_charge', 'fires ds_charge attack AFTER focus is active');
+
+  ab.energy = 0;
+  ab.hand = [{ uid: 273, id: 'ds_price' }, { uid: 274, id: 'ds_punch', free: true }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_punch', 'plays free ds_punch instead of wasting ds_price when all cards already cost 0');
+
+  // 9) `painter` boss with fans (`-fanCount` per hit): prefers killing 10-HP `fan_torch` over chipping 150-HP `painter`
+  ab.enemies[0] = { i: 0, id: 'painter', hp: 150, maxHp: 150, block: 0, alive: true, st: {}, key: 'brush', move: { dmg: 10, times: 1 }, def: { boss: true } };
+  ab.enemies[1] = { i: 1, id: 'fan_torch', hp: 10, maxHp: 10, block: 0, alive: true, st: {}, key: 'burn', move: { dmg: 4, times: 1 }, def: { minion: true, fan: true } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 275, id: 'dk_brick' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).target, 1, 'snipes killable fan_torch minion in painter fight to strip painter fan armor & incoming dmg');
+  ab.enemies[1].alive = false;
+
+  // 10) `zb_clone` inherits Chapter 2 `clonecrab` `<6 HP` anti-split logic via `enemyKind`
+  ab.run.dark = { light: 60 };
+  ab.enemies[0] = { i: 0, id: 'zb_clone', hp: 20, maxHp: 48, block: 0, alive: true, rose: true, st: {}, key: 'clone', move: { dmg: 7, times: 1 }, def: { zombie: true, splits: 3 } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 276, id: 'hand_kata' }, { uid: 277, id: 'move_heavy' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'move_heavy', 'zb_clone inherits clonecrab <6 HP single-hit anti-split targeting');
+
+  // 11) V5 Deep Optimization Suite:
+  // 11a) `ds_distill` waits for 2-cost `ds_charge` / `ds_slam` to enter discard FIRST so it copies 2-cost bombs instead of `ds_punch`!
+  ab.run.dark = { ng: true, slay: true, light: 100 };
+  ab.discard = [];
+  ab.enemies[0] = { i: 0, id: 'madindie', hp: 210, maxHp: 210, block: 0, alive: true, st: {}, key: 'rant', move: { dmg: 10, times: 1 }, def: {} };
+  ab.energy = 3;
+  ab.hand = [{ uid: 278, id: 'ds_distill' }, { uid: 279, id: 'ds_slam' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_slam', 'plays 2-cost ds_slam BEFORE ds_distill when discard lacks a 2-cost ds attack');
+
+  // 11b) 0-cost draw (`dk_manual`) plays BEFORE `ds_price`, which plays BEFORE `ds_r1` so drawn cards + `ds_r1` all become 0-cost!
+  ab.energy = 2;
+  ab.hand = [{ uid: 280, id: 'ds_r1' }, { uid: 281, id: 'ds_price' }, { uid: 282, id: 'dk_manual' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_manual', 'plays 0-cost draw dk_manual BEFORE ds_price so newly drawn cards also become 0-cost');
+
+  // 11c) `ds_charge` (70 dmg) does NOT overkill 10-HP 4-dmg `fan_torch` when `painter` boss is alive -> hits `painter` directly!
+  ab.enemies[0] = { i: 0, id: 'painter', hp: 150, maxHp: 150, block: 0, alive: true, st: {}, key: 'brush', move: { dmg: 10, times: 1 }, def: { boss: true } };
+  ab.enemies[1] = { i: 1, id: 'fan_torch', hp: 10, maxHp: 10, block: 0, alive: true, st: {}, key: 'burn', move: { dmg: 4, times: 1 }, def: { minion: true, fan: true } };
+  ab.energy = 2;
+  ab.hand = [{ uid: 283, id: 'ds_charge' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).target, 0, 'aims 70-dmg ds_charge at painter boss instead of overkilling 10-HP fan_torch');
+  ab.enemies[1].alive = false;
+
+  // 11d) `dk_paper` (permanent +2 craft + draw) plays BEFORE attacks; `ds_kick` doesn't strand `ds_charge` at 2E, plays FIRST at 3E!
+  ab.run.dark = { light: 60 };
+  ab.enemies[0] = { i: 0, id: 'madindie', hp: 210, maxHp: 210, block: 0, alive: true, st: {}, key: 'rant', move: { dmg: 10, times: 1 }, def: {} };
+  ab.energy = 2;
+  ab.hand = [{ uid: 284, id: 'dk_baidu' }, { uid: 285, id: 'dk_paper' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_paper', 'plays dk_paper (+2 permanent craft + draw) BEFORE attacks');
+
+  ab.energy = 2;
+  ab.hand = [{ uid: 286, id: 'ds_kick' }, { uid: 287, id: 'ds_charge' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_charge', 'plays 70-dmg ds_charge at 2E instead of stranding it behind 1E ds_kick');
+
+  ab.energy = 3;
+  ab.hand = [{ uid: 288, id: 'ds_kick' }, { uid: 289, id: 'ds_charge' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_kick', 'plays 1E ds_kick (vuln) FIRST at 3E so 2E ds_charge hits for 1.5x');
+
+  // 11e) `dk_frisk` & `ds_upper` let another attack soften target into kill range to snag free heal / +1E refund!
+  ab.player.hp = 40; ab.player.maxHp = 75;
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 14, maxHp: 50, block: 0, alive: true, rose: true, st: {}, key: 'hero', move: { dmg: 6, times: 1 }, def: { zombie: true } };
+  ab.energy = 2;
+  ab.hand = [{ uid: 290, id: 'dk_frisk' }, { uid: 291, id: 'dk_baidu' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_baidu', 'softens 14-HP enemy with dk_baidu FIRST so dk_frisk gets killing blow & +6 heal');
+
+  ab.enemies[0].hp = 50;
+  ab.energy = 2;
+  ab.hand = [{ uid: 292, id: 'ds_upper' }, { uid: 293, id: 'ds_punch' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_punch', 'softens 50-HP enemy with ds_punch FIRST so ds_upper gets killing blow & +1E refund');
+
+  // 11f) Flashlight conservation: skips `dk_strobe` with 0 follow-up attacks, and fires `dk_highbeam` first when `dk_strobe` would starve its light!
+  ab.run.dark = { light: 5 };
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 40, maxHp: 50, block: 0, alive: true, rose: true, st: { vuln: 2 }, key: 'hero', move: { dmg: 6, times: 1 }, def: { zombie: true } };
+  ab.enemies[1] = { i: 1, id: 'zb_wrapper', hp: 40, maxHp: 50, block: 0, alive: true, rose: true, st: {}, key: 'call', move: { dmg: 6, times: 1 }, def: { zombie: true } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 294, id: 'dk_strobe' }, { uid: 295, id: 'dk_highbeam' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_highbeam', 'does not wait for dk_strobe when light=5 would starve dk_highbeam (needs 4)');
+
+  ab.enemies[1].alive = false;
+  ab.enemies[0].st = {};
+  ab.run.dark.light = 50;
+  ab.energy = 0;
+  ab.hand = [{ uid: 296, id: 'dk_strobe' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 39, 'skips dk_strobe when 0 attacks/draws are playable (saves 5 flashlight battery)');
+
+  // 11g) `dk_reboot` skips spending last 1E when deck has 0 free cards; multi-wave evacuation does NOT mistake Wave 1 clear for `killsAll`!
+  ab.draw_ = [{ uid: 297, id: 'dk_baidu' }]; ab.discard = [];
+  ab.energy = 1;
+  ab.hand = [{ uid: 298, id: 'dk_reboot' }, { uid: 299, id: 'dk_bite' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 40, 'skips 1-cost dk_reboot at 1E when deck has no 0-cost cards to play afterward');
+
+  ab.waves = [['zb_cite', 'zb_deadlock']];
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 8, maxHp: 50, block: 0, alive: true, rose: true, st: {}, key: 'hero', move: { dmg: 6, times: 1 }, def: { zombie: true } };
+  ab.player.hp = 2; ab.player.block = 0; ab.energy = 1;
+  ab.hand = [{ uid: 300, id: 'asm' }, { uid: 301, id: 'leakmem' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 41, 'does not treat Wave 1 clear as killsAll in multi-wave evacuation (blocks suicidal unsafe/leakmem play)');
+  ab.waves = [];
+
+  // 12) V5 Deep Enemy Mechanics Suite:
+  ab.turn++;
+  // 12a) Multi-card zombie `lunge` interrupt: commits 2x `dk_baidu` (7+7=14 >= lunge 14) instead of weak `dk_water` (6 block)!
+  ab.run.dark = { light: 60 };
+  ab.player.hp = 50; ab.player.maxHp = 75; ab.player.block = 0;
+  ab.enemies[0] = { i: 0, id: 'zb_wrapper', hp: 50, maxHp: 60, block: 0, alive: true, rose: true, st: { lunge: 14 }, key: 'maul', move: { dmg: 26, times: 1, maul: true }, def: { zombie: true } };
+  ab.enemies[1].alive = false;
+  ab.energy = 2;
+  ab.hand = [{ uid: 302, id: 'dk_water' }, { uid: 303, id: 'dk_baidu' }, { uid: 304, id: 'dk_baidu' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_baidu', 'commits multi-card dk_baidu combo to break zombie lunge=14 instead of blocking 6 of 26');
+
+  // When hand CANNOT break `lunge: 15` (only 1 `dk_baidu` 7 dmg), blocks with `dk_water` instead of futile poke!
+  ab.enemies[0].st = { lunge: 15 };
+  ab.energy = 2;
+  ab.hand = [{ uid: 305, id: 'dk_water' }, { uid: 306, id: 'dk_baidu' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_water', 'blocks with dk_water when hand cannot reach zombie lunge=15 threshold');
+
+  // `dk_smack` (5 + vuln) + `dk_baidu` (10) = 15 >= lunge 14 -> plays `dk_smack` FIRST to enable 1.5x lunge break!
+  ab.enemies[0].st = { lunge: 14 };
+  ab.energy = 2;
+  ab.hand = [{ uid: 307, id: 'dk_water' }, { uid: 308, id: 'dk_smack' }, { uid: 309, id: 'dk_baidu' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_smack', 'starts with dk_smack (vuln) to break lunge=14 with dk_baidu follow-up');
+
+  // 12b) Non-lethal `dk_smack` plays BEFORE `dk_crowbar` (despite +380 strip bonus!) against un-risen `zb_wrapper` so it does NOT revive!
+  ab.enemies[0] = { i: 0, id: 'zb_wrapper', hp: 10, maxHp: 50, block: 0, alive: true, rose: false, st: { shell: 2 }, key: 'call', move: { dmg: 8, times: 1 }, def: { zombie: true } };
+  ab.energy = 3;
+  ab.hand = [{ uid: 310, id: 'dk_crowbar' }, { uid: 311, id: 'dk_smack' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_smack', 'plays non-lethal dk_smack BEFORE dk_crowbar on un-risen zb_wrapper so vuln blocks 50% revive');
+
+  // 12c) Zombie full-block anti-`dk_bite`: blocks 6-dmg zombie with `dk_water` (0 unblocked dmg -> 0 `dk_bite`!) over `dk_baidu`
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 50, maxHp: 50, block: 0, alive: true, rose: true, st: {}, key: 'hero', move: { dmg: 6, times: 1 }, def: { zombie: true } };
+  ab.energy = 1; ab.player.block = 0;
+  ab.hand = [{ uid: 312, id: 'dk_baidu' }, { uid: 313, id: 'dk_water' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_water', 'full-blocks 6-dmg zombie attack to prevent dk_bite junk pollution');
+
+  // 12d) `madindie` + `dk_reboot`: skips `dk_reboot` when hand only holds `dk_reboot` + 2 `dk_slop` so `temp` `dk_slop` auto-exhausts!
+  ab.enemies[0] = { i: 0, id: 'madindie', hp: 210, maxHp: 210, block: 0, alive: true, st: {}, key: 'rant', move: { dmg: 5, times: 2 }, def: {} };
+  ab.draw_ = [{ uid: 314, id: 'dk_bandage' }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 315, id: 'dk_reboot' }, { uid: 316, id: 'dk_slop' }, { uid: 317, id: 'dk_slop' }];
+  autoApi.stepAutoBattle();
+  assert.equal(abv.ended, 42, 'skips dk_reboot on slop-only hand so temp dk_slop auto-exhausts instead of polluting discard');
+
+  // 12e) `painter` fight: prefers killing `fan_sign` casting `cover` (+6 block) over non-covering 0-threat `fan_sign`
+  ab.enemies[0] = { i: 0, id: 'fan_sign', hp: 12, maxHp: 12, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: { minion: true, fan: true } };
+  ab.enemies[1] = { i: 1, id: 'fan_sign', hp: 12, maxHp: 12, block: 0, alive: true, st: {}, key: 'cover', move: { block: 0 }, def: { minion: true, fan: true } };
+  ab.energy = 1;
+  ab.hand = [{ uid: 318, id: 'dk_brick' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).target, 1, 'prioritizes killing fan_sign casting cover (+6 block to painter)');
+  ab.enemies[1].alive = false;
+
+  // 13) Exact strip vs crackShell, wear conservation on lethal/block, NG+ chip-block aggression, and overdraw guard:
+  ab.turn++;
+  // 13a) `dk_crowbar` strips ONLY `block` (NOT `shell`!): against `zb_wrapper` with 14 shell + 18 HP, `dk_smack` plays FIRST at 3E!
+  ab.run.dark = { light: 60 };
+  ab.enemies[0] = { i: 0, id: 'zb_wrapper', hp: 18, maxHp: 50, block: 0, alive: true, rose: false, st: { shell: 14 }, key: 'call', move: { dmg: 8, times: 1 }, def: { zombie: true } };
+  ab.energy = 3;
+  ab.hand = [{ uid: 319, id: 'dk_crowbar' }, { uid: 320, id: 'dk_smack' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_smack', 'dk_crowbar does not strip shell -> plays dk_smack first at 3E instead of false lethal/shell-strip');
+
+  // 13b) Wear attack protection: permanent `dk_baidu` finishes 6-HP enemy instead of breaking `dk_kr` (wear: 1)!
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 6, maxHp: 50, block: 0, alive: true, rose: true, st: {}, key: 'hero', move: { dmg: 8, times: 1 }, def: { zombie: true } };
+  ab.energy = 2;
+  ab.hand = [{ uid: 321, id: 'dk_kr', wear: 1 }, { uid: 322, id: 'dk_baidu' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_baidu', 'finishes 6-HP enemy with permanent dk_baidu instead of breaking last-use dk_kr');
+
+  // 13c) Wear block protection: permanent `dk_water` (6 block) blocks 6-dmg zombie instead of breaking `dk_tape` (wear: 1) / `dk_extinguisher`!
+  ab.enemies[0] = { i: 0, id: 'zb_gradient', hp: 50, maxHp: 50, block: 0, alive: true, rose: true, st: {}, key: 'hero', move: { dmg: 6, times: 1 }, def: { zombie: true } };
+  ab.player.block = 0; ab.energy = 1;
+  ab.hand = [{ uid: 323, id: 'dk_tape', wear: 1 }, { uid: 324, id: 'dk_extinguisher' }, { uid: 325, id: 'dk_water' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'dk_water', 'blocks 6-dmg zombie with permanent dk_water instead of burning wear on dk_tape/dk_extinguisher');
+
+  // 13d) NG+ Slay Mode (`isDarkSlay`): attacks with `ds_punch` (26 dmg) instead of wasting 1E on `ds_busy` (24 block) for 2 chip dmg at 140/150 HP!
+  ab.run.dark = { ng: true, slay: true, light: 100 };
+  ab.player.hp = 140; ab.player.maxHp = 150; ab.player.block = 10; ab.energy = 1;
+  ab.enemies[0] = { i: 0, id: 'madindie', hp: 180, maxHp: 210, block: 0, alive: true, st: {}, key: 'course', move: { dmg: 12, times: 1 }, def: {} };
+  ab.hand = [{ uid: 326, id: 'ds_busy' }, { uid: 327, id: 'ds_punch' }];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_punch', 'in NG+ slay mode, attacks with ds_punch instead of wasting 1E blocking 2 chip dmg at 140 HP');
+
+  // 13e) `ds_think` overdraw guard: at 9 cards (`freeHandSlots === 1`) and 2E with no `ds_price`, plays `ds_punch` first to free hand space!
+  ab.energy = 2; ab.player.block = 20;
+  ab.hand = [
+    { uid: 328, id: 'ds_think' }, { uid: 329, id: 'ds_punch' },
+    { uid: 330, id: 'nullptr' }, { uid: 331, id: 'nullptr' }, { uid: 332, id: 'nullptr' },
+    { uid: 333, id: 'nullptr' }, { uid: 334, id: 'nullptr' }, { uid: 335, id: 'nullptr' },
+    { uid: 336, id: 'nullptr' }, { uid: 337, id: 'nullptr' },
+  ];
+  autoApi.stepAutoBattle();
+  assert.equal(ab.played.at(-1).id, 'ds_punch', 'plays ds_punch first at 10-card hand to free space before drawing 3 with ds_think');
+
+  ab.run = { dark: null };
+
+  // 5y. Ends turn cleanly when out of energy
   ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
   ab.energy = 0;
   ab.player.hp = 40;
   ab.hand = [{ uid: 249, id: 'println' }];
   autoApi.stepAutoBattle();
-  assert.equal(abv.ended, 34, 'ends turn when no playable cards remain');
+  assert.equal(abv.ended, 43, 'ends turn when no playable cards remain');
 
-  console.log('  [PASS] all 125 smart Auto Battle AI assertions passed!');
+  console.log('  [PASS] all 167 smart Auto Battle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

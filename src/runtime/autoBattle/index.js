@@ -118,10 +118,12 @@ export function createAutoBattle(H, S, env = {}) {
       const d = CARDS[c.id];
       if (!d || (d.type !== 'attack' && d.type !== 'skill')) return 0;
       if (d.cost === 'X' || d.rarity === 'special' || d.tabless) return 0;
-      if (d.id === 'transmute' || d.id === 'x_reset') return 0;
+      if (d.id === 'transmute' || d.id === 'x_reset' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'dk_reboot') return 0;
       if (d.rarity === 'short' && d.id !== 's_plug' && !ctx.hasUltraFoe) return 0;
       if (d.id === 's_report' && !(ctx.ultraFoe?.st?.hype > 0)) return 0;
-      if (d.id === 'x_heal' && ctx.playerHp >= ctx.playerMaxHp) return 0;
+      if ((d.id === 'x_heal' || d.id === 'dk_candle') && ctx.playerHp >= ctx.playerMaxHp) return 0;
+      if (d.id === 'dk_highbeam' && !ctx.hasVulnEnemy) return 0;
+      if (d.id === 'dk_generator' && (!b.run?.dark || ctx.isDarkSlay || ctx.darkLight >= 85)) return 0;
       if (d.id === 'gc' && ctx.junkCount <= 0) return 0;
       if (d.id === 'x_ship' && ctx.handJunkCount <= 0) return 0;
       if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return 0;
@@ -141,14 +143,14 @@ export function createAutoBattle(H, S, env = {}) {
           : 0;
       const blkVal = (st.block || 0) * (ctx.needBlock > 0 ? 2.8 : 1.1);
       const drawVal = (st.draw || 0) * 22;
-      const enVal = (st.en || 0) * 30;
+      const enVal = (st.en || st.e || 0) * 30;
       const craftVal = (st.craft || 0) * (b.gen || b.player?.st?.artisan ? 18 : 8);
       const riirVal = (st.riir || 0) * (st.times || 1) * 5;
       const confuseVal = (st.confuse || 0) * (ctx.incomingDmg > 0 ? 28 : 12);
       const specialVal =
-        (d.id === 'macro' || d.id === 'fork_fork' || d.id === 'clone' || d.id === 'fork_upstream' || d.id === 'hand_masterpiece' ? 75 : 0) +
+        (d.id === 'macro' || d.id === 'fork_fork' || d.id === 'clone' || d.id === 'fork_upstream' || d.id === 'hand_masterpiece' || d.id === 'ds_r1' || d.id === 'ds_open' || d.id === 'ds_distill' ? 75 : 0) +
         (d.id === 'inj_roleplay' && ctx.incomingDmg > 0 ? 65 : 0) +
-        (d.id === 'fork_alt' && alive.some(e => (e.st?.shell || 0) > 0 || (e.block || 0) >= 10) ? 70 : 0);
+        ((d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge') && alive.some(e => (e.st?.shell || 0) > 0 || (e.block || 0) >= 10) ? 70 : 0);
       const rarityVal =
         d.rarity === 'legendary' ? 25 :
         d.rarity === 'epic' ? 18 :

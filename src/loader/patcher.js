@@ -105,7 +105,7 @@ export function extractGameSymbols(code) {
     keyMeta && meta
       ? pick(
           new RegExp(
-            `([A-Za-z0-9_$]+)=\\(\\)\\s*=>\\s*localStorage\\.setItem\\(${esc(keyMeta)},JSON\\.stringify\\(${esc(meta)}\\)\\)`
+            `([A-Za-z0-9_$]+)=\\(\\)\\s*=>\\s*(?:\\{[^}]*?)?localStorage\\.setItem\\(${esc(keyMeta)},JSON\\.stringify\\(${esc(meta)}\\)\\)`
           )
         )
       : null;
@@ -122,6 +122,7 @@ export function extractGameSymbols(code) {
     CARDS: pick(/\.filter\(\(\{c:\w+\}\)=>!\w+\.up&&([A-Za-z0-9_$]+)\[\w+\.id\]\.up\)/),
     RELICS: pick(/([A-Za-z0-9_$]+)=\{bodhi:\{/),
     RELIC_TEXT: pick(/([A-Za-z0-9_$]+)=\{bodhi:\[/),
+    RELIC_TEXT2: pick(/([A-Za-z0-9_$]+)=\{legacy:\[/),
     CODEX_LIST: codexList,
     CODEX_LIST2: codexList2,
     codexCheck: codexM?.[1] || null,
@@ -138,6 +139,8 @@ export function extractGameSymbols(code) {
     KEY_SAVE2: pick(/([A-Za-z0-9_$]+)=`crab-save-2`/),
     KEY_LOOP: pick(/([A-Za-z0-9_$]+)=`crab-loop`/),
     KEY_HARD: pick(/([A-Za-z0-9_$]+)=`crab-hard`/),
+    KEY_DARK: pick(/([A-Za-z0-9_$]+)=`crab-dark`/),
+    KEY_DARK_NG: pick(/([A-Za-z0-9_$]+)=`crab-dark-ng`/),
     KEY_META: keyMeta,
     makeCard: pick(/this\.hand\.push\(([A-Za-z0-9_$]+)\(`d_todo`\)\)/),
     addRelic: pick(/([A-Za-z0-9_$]+)=\(\w+,\w+\)=>\{\w+\.relics\.includes\(\w+\)\|\|\w+\.relics\.push\(\w+\)/),
@@ -151,8 +154,11 @@ export function extractGameSymbols(code) {
     hud: bagM?.[6] || null,
     audioUnlock: pick(/addEventListener\(`pointerdown`,([A-Za-z0-9_$]+)\),addEventListener\(`keydown`,\1\)/),
     fightFoe: pick(/battle:\w+=>([A-Za-z0-9_$]+)\(\w+\.foe,\w+\.opening\)/),
-    fightFinalBoss: pick(/\.omega_before[\s\S]{0,220}?\}\),([A-Za-z0-9_$]+)\(\w+\)\}async function \1\b/),
+    fightFinalBoss:
+      pick(/\.omega_before[\s\S]{0,220}?\}\),([A-Za-z0-9_$]+)\(\w+\)\}async function \1\b/) ||
+      pick(/async function ([A-Za-z0-9_$]+)\(\w+\)\{let \w+=\w+;for\(;;\)\{let \w+=[A-Za-z0-9_$]+\.run\.flags\.omega===2/),
     CH2: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,2\)/),
+    DARK: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{let \w+=\w+=>[A-Za-z0-9_$]+\([A-Za-z0-9_$]+\.saved,\{where:[A-Za-z0-9_$]+\.region\[/),
   };
 }
 

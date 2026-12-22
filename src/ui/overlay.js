@@ -109,6 +109,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
       parts.push(`Gold: ${st.gold}`);
       parts.push(`Deck: ${st.deckCount}`);
       parts.push(`Relics: ${st.relicCount}`);
+      if (st.darkLight != null) parts.push(`Light: ${st.darkLight}%`);
       if (st.inBattle) {
         parts.push(`Turn: ${st.turn} (${st.energy}/${st.maxEnergy}E)`);
         if (cfg.autoBattle) parts.push('AUTO');

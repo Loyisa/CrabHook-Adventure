@@ -87,6 +87,14 @@ export function installHooks(H, S) {
       };
     }
 
+    if (bp.babble) {
+      const origBabble = bp.babble;
+      bp.babble = function (...args) {
+        if (H.cfg.noJunk) return;
+        return origBabble.apply(this, args);
+      };
+    }
+
     if (bp.sink) {
       const origSink = bp.sink;
       bp.sink = function (pct) {

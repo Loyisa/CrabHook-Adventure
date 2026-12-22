@@ -2,7 +2,7 @@
 
 export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const { CARDS, STATE } = S;
-  const { getCardStats, getEnemyThreat, countAllJunk, countHandShipJunk } = helpers;
+  const { enemyKind, getCardStats, getEnemyThreat, willEnemyRevive, countAllJunk, countHandShipJunk } = helpers;
 
   let incomingDmg = 0;
   for (const e of alive) incomingDmg += getEnemyThreat(b, e);
@@ -29,7 +29,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   let hasOtherDraw = false;
   for (const c of b.hand) {
     const d = CARDS[c.id];
-    if (!d || d.id === 'leak' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.kw?.includes('unplayable') || c.neg) continue;
+    if (!d || d.id === 'leak' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.kw?.includes('unplayable') || c.neg) continue;
     if (c.lock != null && b.enemies?.[c.lock]?.alive) continue; // Locked by `deadlock` -> unplayable this turn
     const cst = b.cost(c);
     if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
@@ -38,15 +38,172 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   }
   const needsMoreEnergy = otherPlayableCost > b.energy || hasOtherDraw;
 
-  const hasPlayableAttack = b.hand.some(c => {
+  const hasVulnEnemy = alive.some(e => (e.st?.vuln || 0) > 0);
+  const allEnemiesVuln = alive.every(e => (e.st?.vuln || 0) >= 2);
+  const hasUnrisenNonVulnZombie = alive.some(e => e.def?.zombie && willEnemyRevive(b, e));
+  const lungeFoe = alive.find(e => (e.st?.lunge || 0) > 0) || null;
+  const hasLungeFoe = !!lungeFoe;
+  const darkBiteCount = b.hand.filter(c => c.id === 'dk_bite').length;
+  const darkSlopCount = b.hand.filter(c => c.id === 'dk_slop').length;
+  const darkLight = b.run?.dark?.light ?? 100;
+  const isDarkSlay = !!b.run?.dark?.slay;
+  const hasAttackingZombie =
+    !!(b.run?.dark && !isDarkSlay) && alive.some(e => e.def?.zombie && getEnemyThreat(b, e) > 0);
+  const latecomerNextTurn = !!(
+    b.rule?.late?.length &&
+    b.turn >= 3 &&
+    (b.turn + 1 - 4) % 2 === 0 &&
+    alive.length + (b.rule.late[0]?.list?.length || 1) <= (b.rule.crowd || 4)
+  );
+  const isLastStand = !!(typeof b.lastStand === 'function' ? b.lastStand() : (b.rule?.rescue && b.wave === b.lastWave));
+  const hasMoreWaves = !!((b.waves?.length || 0) > 0 || (isLastStand && b.rule?.horde && !b.flags?.rescued));
+
+  const isUsefulAttackCard = c => {
     const d = CARDS[c.id];
     if (!d || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
     if (d.id === 'gc' && junkCount <= 0) return false;
     if (d.id === 'x_ship' && handJunkCount <= 0) return false;
     if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
+    if (d.id === 'dk_highbeam' && !hasVulnEnemy) return false;
+    if ((d.id === 't_slam' || d.id === 't_switch') && curBlock <= 0) return false;
     if (d.cost === 'X' && (b.cost(c) !== 'X' || b.energy <= 0)) return false;
     return true;
+  };
+  const hasPlayableAttack = b.hand.some(isUsefulAttackCard);
+  const hasFollowUpAttackAfter = (skipCard, spendEnergy) => {
+    const remE = Math.max(0, b.energy - spendEnergy);
+    return b.hand.some(c => {
+      if (c === skipCard || !isUsefulAttackCard(c)) return false;
+      const cst = b.cost(c);
+      return cst === 'X' ? remE > 0 : remE >= (Number(cst) || 0);
+    });
+  };
+  const hasPlayableFreeDraw = b.hand.some(c => {
+    const d = CARDS[c.id];
+    if (!d || c.neg || d.id === 'ds_price' || d.id === 'ds_r1' || !b.canPlay(c)) return false;
+    const cst = b.cost(c);
+    if ((Number(cst) || 0) > 0 || cst === 'X') return false;
+    const st = getCardStats(b, c, d);
+    return (st.draw || 0) > 0;
   });
+  const hasZeroCostInDeck = ['draw_', 'discard'].some(pile =>
+    (b[pile] || []).some(c => {
+      const d = CARDS[c.id];
+      if (!d || d.type === 'junk' || d.kw?.includes('unplayable')) return false;
+      const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
+      return baseC === 0 || !!c.free;
+    })
+  );
+  const maxDiscardDsAtkCost = (b.discard || []).reduce((mx, c) => {
+    const d = CARDS[c.id];
+    if (!d || !d.ds || d.type !== 'attack') return mx;
+    return Math.max(mx, typeof d.cost === 'number' ? d.cost : 0);
+  }, 0);
+  const distillCard = b.hand.find(c => c.id === 'ds_distill' && !c.neg && b.canPlay(c));
+  const distillCost = distillCard ? (Number(b.cost(distillCard)) || 0) : 1;
+  const hasPlayable2CostDsAttackBeforeDistill =
+    maxDiscardDsAtkCost < 2 &&
+    !!distillCard &&
+    b.hand.some(c => {
+      const d = CARDS[c.id];
+      if (!d || !d.ds || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
+      const baseC = typeof d.cost === 'number' ? d.cost : 0;
+      if (baseC < 2) return false;
+      const curC = Number(b.cost(c)) || 0;
+      return b.energy >= curC + distillCost;
+    });
+
+  const hasPlayableHighbeam = b.hand.some(c => c.id === 'dk_highbeam' && !c.neg && b.canPlay(c));
+  const highbeamLightCost = (() => {
+    const hb = b.hand.find(c => c.id === 'dk_highbeam' && !c.neg && b.canPlay(c));
+    return hb ? (getCardStats(b, hb, CARDS.dk_highbeam).light || 4) : 4;
+  })();
+  const isVulnMakerId = id =>
+    id === 'dk_strobe' || id === 'dk_torch' || id === 'ds_roar' || id === 'dk_smack' || id === 'ds_kick' || id === 'deprecated' || id === 'k_deprecated' || id === 'inj_tokens' || id === 'p_light';
+  const hasPlayablePureVulnMaker = b.hand.some(
+    c => (c.id === 'dk_strobe' || c.id === 'dk_torch' || c.id === 'ds_roar') && !c.neg && b.canPlay(c)
+  );
+  const hasPlayableVulnMaker = b.hand.some(c => isVulnMakerId(c.id) && !c.neg && b.canPlay(c));
+  const hasLightSafeVulnMakerForHighbeam = b.hand.some(c => {
+    if (!isVulnMakerId(c.id) || c.neg || !b.canPlay(c)) return false;
+    const d = CARDS[c.id];
+    const st = getCardStats(b, c, d);
+    const lCost = b.run?.dark && !isDarkSlay ? (st.light || 0) : 0;
+    const eCost = Number(b.cost(c)) || 0;
+    return darkLight - lCost >= highbeamLightCost && b.energy - eCost >= 1;
+  });
+  const hasCostlyCardInHand = b.hand.some(c => {
+    const d = CARDS[c.id];
+    if (!d || d.id === 'ds_price' || d.type === 'junk' || c.neg || d.kw?.includes('unplayable')) return false;
+    if (c.lock != null && b.enemies?.[c.lock]?.alive) return false;
+    const cst = b.cost(c);
+    return typeof cst === 'number' && cst > 0;
+  });
+  const hasPlayableDsPrice = b.hand.some(c => c.id === 'ds_price' && !c.neg && b.canPlay(c));
+  const hasPlayableDsThink = b.hand.some(c => (c.id === 'ds_think' || c.id === 'dk_bios') && !c.neg && b.canPlay(c));
+
+  // Simulate whether our playable hand (within current energy) can sum >= `lungeFoe.st.lunge` to interrupt 26-dmg `maul`!
+  const canBreakLungeThisTurn = (() => {
+    if (!lungeFoe) return false;
+    const needed = lungeFoe.st.lunge;
+    const alreadyVuln = (lungeFoe.st?.vuln || 0) > 0;
+    const atkEntries = [];
+    for (const c of b.hand) {
+      if (!isUsefulAttackCard(c) || c.bugs?.includes('json')) continue;
+      const d = CARDS[c.id];
+      const cst = b.cost(c);
+      const eCost = cst === 'X' ? Math.max(1, b.energy) : (Number(cst) || 0);
+      const st = getCardStats(b, c, d);
+      const dmg = helpers.estimateCardDamage(b, c, d, st, lungeFoe, junkCount, cst, handJunkCount);
+      if (dmg <= 0) continue;
+      atkEntries.push({ c, d, eCost, dmg, givesVuln: (st.vuln || 0) > 0 });
+    }
+    if (!atkEntries.length) return false;
+    const evalBudget = (budget, vulnReady) => {
+      const sorted = atkEntries
+        .map(x => ({
+          ...x,
+          effDmg: vulnReady && !alreadyVuln ? Math.floor(x.dmg * 1.5) : x.dmg,
+        }))
+        .sort((a, c) => c.effDmg / Math.max(0.5, c.eCost) - a.effDmg / Math.max(0.5, a.eCost));
+      let rem = budget;
+      let sum = 0;
+      for (const x of sorted) {
+        if (x.eCost <= rem) {
+          rem -= x.eCost;
+          sum += x.effDmg;
+          if (sum >= needed) return true;
+        }
+      }
+      return false;
+    };
+    // 1) Pure attacks (and if a 0-cost pure vuln maker like dk_torch/dk_strobe is playable, apply 1.5x!)
+    const hasFreePureVuln = b.hand.some(
+      c => (c.id === 'dk_torch' || c.id === 'dk_strobe') && !c.neg && b.canPlay(c)
+    );
+    if (evalBudget(b.energy, alreadyVuln || hasFreePureVuln)) return true;
+    // 2) Vuln attack (`dk_smack`/`ds_kick`/`deprecated`) first -> remaining attacks get 1.5x!
+    if (!alreadyVuln) {
+      for (const va of atkEntries) {
+        if (!va.givesVuln || va.eCost > b.energy) continue;
+        let rem = b.energy - va.eCost;
+        let sum = va.dmg;
+        if (sum >= needed) return true;
+        const rest = atkEntries
+          .filter(x => x.c !== va.c)
+          .map(x => ({ ...x, effDmg: Math.floor(x.dmg * 1.5) }))
+          .sort((a, c) => c.effDmg / Math.max(0.5, c.eCost) - a.effDmg / Math.max(0.5, a.eCost));
+        for (const x of rest) {
+          if (x.eCost <= rem) {
+            rem -= x.eCost;
+            sum += x.effDmg;
+            if (sum >= needed) return true;
+          }
+        }
+      }
+    }
+    return false;
+  })();
 
   const hasPlayableUnsafe =
     !H.cfg.noJunk &&
@@ -134,14 +291,14 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   });
   const hasPlayableSReport = hasUltraFoe && (ultraFoe.st?.hype || 0) >= 3 && b.hand.some(c => c.id === 's_report' && b.canPlay(c));
   const hasPlayableTabBuff = b.hand.some(c => (c.id === 'tab_prompt' || c.id === 'tab_accept' || c.id === 'tab_agent') && b.canPlay(c));
-  const unsplitCloneCrab = alive.filter(e => e.id === 'clonecrab').length < 3;
-  const hasGradientFoe = alive.some(e => e.id === 'gradient');
+  const unsplitCloneCrab = alive.filter(e => enemyKind(e) === 'clonecrab').length < 3;
+  const hasGradientFoe = alive.some(e => enemyKind(e) === 'gradient');
   const gradientKillableNow = hasGradientFoe && b.hand.some(c => {
     const d = CARDS[c.id];
     if (!d || d.type !== 'attack' || c.neg || c.bugs?.includes('json') || !b.canPlay(c)) return false;
     const st = getCardStats(b, c, d);
     return alive.some(
-      e => e.id === 'gradient' && helpers.estimateCardDamage(b, c, d, st, e, junkCount, b.cost(c), handJunkCount) >= e.hp + (e.block || 0)
+      e => enemyKind(e) === 'gradient' && helpers.estimateCardDamage(b, c, d, st, e, junkCount, b.cost(c), handJunkCount) >= e.hp + (e.block || 0)
     );
   });
   const hasPlayableTempMaker = b.hand.some(c => (c.id === 'fork_fork' || c.id === 'fork_star' || c.id === 'fork_upstream') && b.canPlay(c));
@@ -244,5 +401,32 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasPlayableConfuse,
     hasPlayableBeforeArmy,
     discardUpstreamEligible,
+    hasVulnEnemy,
+    allEnemiesVuln,
+    hasUnrisenNonVulnZombie,
+    lungeFoe,
+    hasLungeFoe,
+    canBreakLungeThisTurn,
+    darkBiteCount,
+    darkSlopCount,
+    darkLight,
+    isDarkSlay,
+    hasAttackingZombie,
+    latecomerNextTurn,
+    isLastStand,
+    hasMoreWaves,
+    hasFollowUpAttackAfter,
+    hasPlayableFreeDraw,
+    hasZeroCostInDeck,
+    maxDiscardDsAtkCost,
+    hasPlayable2CostDsAttackBeforeDistill,
+    hasPlayableHighbeam,
+    highbeamLightCost,
+    hasPlayablePureVulnMaker,
+    hasPlayableVulnMaker,
+    hasLightSafeVulnMakerForHighbeam,
+    hasCostlyCardInHand,
+    hasPlayableDsPrice,
+    hasPlayableDsThink,
   };
 }

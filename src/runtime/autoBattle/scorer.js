@@ -1,5 +1,7 @@
 // Per-card legality guards, recoil/thorns survival simulation, and priority scoring.
 
+import { isGiftableBlockCard } from './remote.js';
+
 export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const { CARDS } = S;
   const {
@@ -112,6 +114,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     totalTeamMissingHp,
     mateNeedsBlock,
     mateInLethalDanger,
+    maxMateUnblockedDmg,
     mateHasDebuff,
     teamUnblockedDmg,
     hasTankCoverActive,
@@ -597,6 +600,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   }
 
   let score = 0;
+  let giftAllyBlock = false;
 
   // Priority specials
   if (def.id === 'd_todo') {
@@ -871,10 +875,34 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (blockGain > 0) {
       // In Co-op, Tank with active/playable `cover`/`coverall` also soaks teammates' unblocked damage!
       const blockDemand = Math.max(needBlock, tankSoakNeed);
+      // V7 Co-op `O9`: personal block skill cards (`borrowck`, `t_rock`, `x_wall`, etc.) can be sent via `b.to = seat`
+      // to grant their FULL block directly to a teammate in danger when we don't need it (or can safely spare it to save a dying ally)!
+      const ownCardBlock = Math.max(0, blockGain - passiveCardBlock);
+      const canGiftAllyBlock = Boolean(
+        isCoopBattle &&
+        !hasJsonBug &&
+        ownCardBlock > 0 &&
+        incomingDmg > 0 &&
+        mateNeedsBlock &&
+        !hasTankCoverActive &&
+        tankSoakNeed === 0 &&
+        isGiftableBlockCard(CARDS, card)
+      );
+      const preferGiftAlly = Boolean(
+        canGiftAllyBlock &&
+        (
+          (mateInLethalDanger && (needBlock === 0 || playerHp - endTurnSelfDmg > needBlock + 10)) ||
+          (needBlock === 0 && (!(b.player?.st?.zero > 0) || maxMateUnblockedDmg >= 8))
+        )
+      );
       // In Open-Weights NG+ (`isDarkSlay`), victory full-heals to 100% HP and zombies never add `dk_bite` ->
       // don't waste 1E on 24-block `ds_busy` just to stop 1-6 chip damage at high HP!
       const tinyNgSlayChip = isDarkSlay && blockDemand > 0 && blockDemand <= 6 && playerHp > Math.max(40, blockDemand * 4);
-      if (blockDemand > 0 && !tinyNgSlayChip) {
+      if (preferGiftAlly) {
+        const effGift = Math.min(ownCardBlock, maxMateUnblockedDmg);
+        score += mateInLethalDanger ? 320 + effGift * 10 : 95 + effGift * 7;
+        giftAllyBlock = true;
+      } else if (blockDemand > 0 && !tinyNgSlayChip) {
         // If `coroutine` relic gives 4 block per unspent energy, small block cards (<= 5) that cost energy add little extra block
         const corVal = b.has?.('coroutine') && costNum > 0 ? costNum * 4 : 0;
         const netBlock = Math.max(0, blockGain - corVal);
@@ -1230,10 +1258,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 't_check' && curBlock < 10 && hasPlayableBlockForSlam) {
       delayScore(240);
     }
-    if (hasPlayableZeroPower && def.id !== 't_zero' && blockGain > 0 && !killsAll) {
+    if (hasPlayableZeroPower && def.id !== 't_zero' && blockGain > 0 && !giftAllyBlock && !killsAll) {
       delayScore(200);
     }
-    if (hasPlayableSharedBond && def.id !== 'p_shared' && blockGain > 0 && !killsAll) {
+    if (hasPlayableSharedBond && def.id !== 'p_shared' && blockGain > 0 && !giftAllyBlock && !killsAll) {
       delayScore(200);
     }
     if (def.id === 'p_suite' && !(targetObj?.st?.weak || targetObj?.st?.vuln) && hasPlayableSuiteDebuff && !killsAll) {
@@ -1298,8 +1326,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'p_canary' || def.id === 'p_review') reason = 'BUFF ALLY';
   else if (def.id === 'p_pair') reason = 'TEAM DRAW';
   else if (def.id === 'p_undo' && mateHasDebuff) reason = 'CLEANSE ALLY';
-  else if (mateInLethalDanger && (def.id === 'p_ward' || def.id === 'p_undo' || def.id === 't_share' || def.id === 't_cover' || def.id === 't_anchor' || def.id === 't_freeze')) reason = 'SAVE ALLY';
-  else if (def.id === 'p_ward' || def.id === 'p_undo') reason = 'SHIELD ALLY';
+  else if (mateInLethalDanger && (giftAllyBlock || def.id === 'p_ward' || def.id === 'p_undo' || def.id === 't_share' || def.id === 't_cover' || def.id === 't_anchor' || def.id === 't_freeze')) reason = 'SAVE ALLY';
+  else if (giftAllyBlock || def.id === 'p_ward' || def.id === 'p_undo') reason = 'SHIELD ALLY';
   else if (def.id === 'p_patch') reason = 'HEAL ALLY';
   else if (def.id === 'p_rolling' || def.id === 'p_restore') reason = 'TEAM HEAL';
   else if (def.id === 'p_degrade' || def.id === 'p_limit') reason = 'WEAKEN FOE';
@@ -1326,5 +1354,5 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (stats.heal > 0) reason = 'HEAL';
   else if (def.type === 'skill') reason = 'SETUP';
 
-  return score > 0 ? { card, targetIdx, pickUid, score, reason } : null;
+  return score > 0 ? { card, targetIdx, pickUid, score, reason, giftAllyBlock } : null;
 }

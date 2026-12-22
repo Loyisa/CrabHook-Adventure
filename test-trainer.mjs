@@ -2738,6 +2738,8 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
     t_slam: { id: 't_slam', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'tank', kw: [], n: { dmg: 0 }, up: { cost: 0 } },
     t_zero: { id: 't_zero', type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'tank', kw: [], n: { v: 5 }, up: { v: 7 } },
     t_cover: { id: 't_cover', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'tank', kw: [], n: { block: 7 }, up: { block: 10 } },
+    t_keep: { id: 't_keep', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'tank', kw: [], n: { block: 8 }, up: { block: 11 } },
+    t_check: { id: 't_check', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'tank', kw: [], n: { draw: 2, block: 4 }, up: { draw: 3, block: 6 } },
     t_anchor: { id: 't_anchor', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'tank', kw: [], n: {}, up: { cost: 0 } },
     t_freeze: { id: 't_freeze', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'tank', kw: ['exhaust'], n: {}, up: { cost: 0 } },
     p_patch: { id: 'p_patch', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'priest', kw: ['exhaust'], n: { heal: 5 }, up: { heal: 8 } },
@@ -2812,7 +2814,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
       inspector: null,
     },
     send(type, data) { sentNet.push({ type, data }); },
-    play(uid, at, pick) { sentNet.push({ type: 'play', uid, at, pick }); return true; },
+    play(uid, at, pick) { sentNet.push({ type: 'play', uid, at, pick, to: this.to }); return true; },
     tab() { sentNet.push({ type: 'tab' }); },
     generate(i) { sentNet.push({ type: 'gen', i }); return true; },
     untrash(u) { sentNet.push({ type: 'untrash', u }); return true; },
@@ -3217,18 +3219,19 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   remoteB.base = {
     ...remoteB.base,
     energy: 1,
-    player: { hp: 62, maxHp: 62, block: 20, st: { bond: 1 } },
+    player: { hp: 62, maxHp: 62, block: 8, st: { bond: 1 } },
     seats: [
-      { hp: 62, maxHp: 62, block: 20, st: { bond: 1 }, down: false, ended: false, out: false },
-      { hp: 14, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 62, maxHp: 62, block: 8, st: { bond: 1 }, down: false, ended: false, out: false },
+      { hp: 6, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
     ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 8, times: 1 } }],
     hand: [
       { uid: 34, id: 'println', cost: 1, playable: true },
-      { uid: 35, id: 'borrowck', cost: 1, playable: true },
+      { uid: 35, id: 't_check', cost: 0, playable: true },
     ],
   };
   ch = coopApi.getBattleHint();
-  assert.equal(ch.cardId, 'borrowck', 'uses borrowck under active bond to pass half-block to dying teammate even when own block is full');
+  assert.equal(ch.cardId, 't_check', 'uses non-giftable t_check under active bond to pass half-block to dying teammate even when own block is full');
   assert.equal(ch.reason, 'SHARE BLOCK', 'labels bond block sharing as SHARE BLOCK');
 
   // 7l. Co-op mid-turn ally energy / card draw AFTER ending turn (`bv.ended === true`):
@@ -3404,10 +3407,10 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
       { hp: 12, maxHp: 92, block: 0, st: {}, down: false, ended: false, out: false },
     ],
     enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 16, times: 1 } }],
-    hand: [{ uid: 46, id: 'borrowck', cost: 1, playable: true }],
+    hand: [{ uid: 46, id: 't_keep', cost: 1, playable: true }],
   };
   ch = coopApi.getBattleHint();
-  assert.equal(ch.mateSeat, 2, 'aims 3p pal at dying unblocked Seat 2 before borrowck passes half-block via p_shared');
+  assert.equal(ch.mateSeat, 2, 'aims 3p pal at dying unblocked Seat 2 before non-giftable t_keep passes half-block via p_shared');
   remoteBv.end = prevEndFn;
 
   // 7m. Co-op Hard Mode bug `boost` & `customs`, Hidden Intents (`nolog` `rule.hide`), and `old`/`php` revive sync!
@@ -3491,6 +3494,146 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   assert.notEqual(ch.reason, 'KILL ALL', 'does not double-count rgb relic (+2 already in pride:2 -> 6+2=8 < 9 HP)');
   remoteBv.run.relics = [];
 
+  // 7n. V7 Co-op `b.to` shield-gifting (`O9`) & stale `b.to` residue clearing:
+  // 1) Stale `remoteB.to = 2` (from a prior manual drag) MUST be cleared to `undefined` on normal attack play!
+  remoteB.turn = 6;
+  remoteBv.ended = false;
+  remoteBv.locked = false;
+  remoteB.to = 2;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 6,
+    energy: 1,
+    player: { hp: 60, maxHp: 62, block: 20, st: {} },
+    seats: [
+      { hp: 60, maxHp: 62, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 20, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 61, id: 'println', cost: 1, playable: true }],
+  };
+  assert.equal(coopApi.stepAutoBattle(), true, 'plays normal attack while stale remoteB.to was set');
+  assert.equal(sentNet.at(-1).to, undefined, 'clears stale remoteB.to before normal play so manual drag never leaks');
+  assert.equal(remoteB.to, undefined, 'keeps remoteB.to cleared after play');
+
+  // 2) 2p Co-op (`many = false`): gifts `borrowck` directly to dying Seat 1 via `to: 1` (`SAVE ALLY`) + exposes 2p `mateTargetRect`!
+  remoteBv.many = false;
+  remoteBv.units = new Map([[-3, { rect: { x: 240, y: 420, w: 110, h: 130, top: 290 } }]]);
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 60, maxHp: 62, block: 20, st: {} },
+    seats: [
+      { hp: 60, maxHp: 62, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 12, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 16, times: 1 } }],
+    hand: [
+      { uid: 62, id: 'println', cost: 1, playable: true },
+      { uid: 63, id: 'borrowck', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'borrowck', '2p Co-op chooses giftable borrowck to save dying Seat 1');
+  assert.equal(ch.giveAlly, true, 'flags borrowck play as V7 direct shield gift (giveAlly=true)');
+  assert.equal(ch.toSeat, 1, 'targets Seat 1 via toSeat=1 in 2p co-op');
+  assert.equal(ch.reason, 'SAVE ALLY', 'labels lethal shield gift as SAVE ALLY');
+  assert.equal(ch.mateTargetRect.cx, 240, 'exposes 2p ally unit target rect for Play Advisor GIVE SHIELD pill');
+  assert.equal(coopApi.stepAutoBattle(), true, 'Auto Battle executes 2p shield gift');
+  assert.equal(sentNet.at(-1).uid, 63, 'played borrowck uid=63');
+  assert.equal(sentNet.at(-1).to, 1, 'sent to: 1 to gift full block directly to Seat 1');
+  assert.equal(remoteB.to, undefined, 'cleared remoteB.to immediately after shield gift');
+
+  // 3) 3p Co-op emergency save even when player has non-lethal needBlock (50 HP vs 12 dmg), while Seat 2 is dying (10 HP vs 12 dmg)!
+  remoteBv.many = true;
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 2,
+    player: { hp: 50, maxHp: 62, block: 0, st: {} },
+    seats: [
+      { hp: 50, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 78, maxHp: 78, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 10, maxHp: 92, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 12, times: 1 } }],
+    hand: [{ uid: 64, id: 't_rock', cost: 2, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.giveAlly, true, 'spares t_rock to save dying Seat 2 when own HP (50) safely tanks 12 dmg');
+  assert.equal(ch.toSeat, 2, 'gifts t_rock to dying Seat 2 (not already-shielded Seat 1)');
+
+  // 4) Tank with active `cover` keeps `t_rock` on SELF (`giveAlly: false`) because `cover` already shields everyone!
+  remoteB.base = {
+    ...remoteB.base,
+    player: { hp: 50, maxHp: 92, block: 0, st: { cover: 1 } },
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.giveAlly, false, 'Tank with active cover keeps t_rock on SELF instead of gifting');
+  assert.equal(ch.toSeat, -1, 'does not set toSeat when keeping block for Tank cover');
+
+  // 5) V7 `D9` card (`p_ward`) atomically passes `to: mateSeat` in `play` AND keeps mate target highlighted while dragging!
+  remoteBv.units = new Map([
+    [-4, { row: { getBoundingClientRect: () => ({ left: 14, top: 220, right: 150, bottom: 266, width: 136, height: 46 }) } }],
+  ]);
+  remoteBv.names = ['Me', 'Ferris', 'Tank'];
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    mate: 2,
+    player: { hp: 62, maxHp: 62, block: 20, st: {} },
+    hand: [{ uid: 65, id: 'p_ward', cost: 1, playable: true }],
+  };
+  remoteBv.drag = { uid: 65 };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.dragging, true, 'detects active drag on V7 D9 card p_ward');
+  assert.equal(ch.toSeat, 2, 'keeps target Seat 2 while manually dragging p_ward even when base.mate is already 2');
+  assert.equal(ch.mateRect.left, 14, 'exposes Seat 2 party row rect while dragging p_ward');
+  remoteBv.drag = null;
+  remoteB.base = { ...remoteB.base, mate: 1 };
+  assert.equal(coopApi.stepAutoBattle(), true, 'Auto Battle plays p_ward');
+  assert.equal(sentNet.at(-1).uid, 65, 'played p_ward uid=65');
+  assert.equal(sentNet.at(-1).to, 2, 'passes atomic to: 2 on V7 D9 card p_ward');
+
+  // 6) `p_shared` sequencing delay does NOT override gifting `borrowck` (`SAVE ALLY`) to save a dying teammate on 1 energy!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 1,
+    player: { hp: 62, maxHp: 62, block: 20, st: {} },
+    seats: [
+      { hp: 62, maxHp: 62, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 8, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [
+      { uid: 66, id: 'p_shared', cost: 1, playable: true },
+      { uid: 67, id: 'borrowck', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'borrowck', 'gifts borrowck to save dying ally instead of spending last energy on p_shared');
+  assert.equal(ch.giveAlly, true, 'borrowck save beats p_shared as a direct shield gift');
+
+  // 7) End-of-turn self-damage (`nightly` + `debt` in hand) safety: never gift away own needed block if `playerHp - endTurnSelfDmg <= needBlock + 10`!
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 2,
+    player: { hp: 32, maxHp: 62, block: 0, st: { nightly: 1 } },
+    seats: [
+      { hp: 32, maxHp: 62, block: 0, st: { nightly: 1 }, down: false, ended: false, out: false },
+      { hp: 8, maxHp: 78, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 12, times: 1 } }],
+    hand: [
+      { uid: 68, id: 't_rock', cost: 2, playable: true },
+      { uid: 69, id: 'debt', cost: 1, playable: false },
+      { uid: 70, id: 'debt', cost: 1, playable: false },
+      { uid: 71, id: 'debt', cost: 1, playable: false },
+      { uid: 72, id: 'debt', cost: 1, playable: false },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.giveAlly, false, 'keeps t_rock on SELF when nightly+debt self-dmg + incoming dmg would drop own HP into danger');
+
   // 8) Class-aware Co-op Deck Advisor (`ferris` multi-hit +2/hit, `tank` removes `println` & loves `bodhi`, `badge` team vuln)
   const upCoop = coopApi.evaluatePicks('upgrade', [{ id: 'p_ward' }, { id: 'p_power' }, { id: 'p_review' }]);
   assert.ok(upCoop.results[0].tag.includes('Block'), 'recognizes p_ward +mb block upgrade');
@@ -3517,7 +3660,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 89 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 113 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

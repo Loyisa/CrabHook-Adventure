@@ -12,6 +12,49 @@ const HARD_BUG_BOOST = {
   rm: 1.25,
 };
 
+const NO_GIFT_BLOCK_CARDS = new Set(['t_cover', 't_keep', 't_check']);
+export const V7_MATE_TO_CARDS = new Set(['p_ward', 'p_power', 'p_undo', 'p_canary']);
+
+// Matches V7 `CoopBattle` `O9(id) === 'block'`: personal block skill cards that can be dragged/sent via `b.to = seat`
+// to grant their full block directly to any alive teammate (works in both 2p and 3-4p co-op!).
+export function isGiftableBlockCard(CARDS, card) {
+  if (!card || card.mask) return false;
+  const def = CARDS?.[card.id];
+  if (!def) return false;
+  return Boolean(
+    def.type === 'skill' &&
+    def.n?.block &&
+    def.rarity !== 'short' &&
+    !['enemy', 'all', 'random'].includes(def.target) &&
+    !NO_GIFT_BLOCK_CARDS.has(def.id)
+  );
+}
+
+export function chooseBestShieldGiftMate(bv, b, incomingDmg = 0) {
+  const seats = b?.seats;
+  if (!Array.isArray(seats) || seats.length < 2 || incomingDmg <= 0) return -1;
+  const me = bv?.me ?? b.meSeat ?? 0;
+  const candidates = [];
+  for (let i = 0; i < seats.length; i++) {
+    if (i === me) continue;
+    const s = seats[i];
+    if (!s || s.out || s.down) continue;
+    const blk = s.block || 0;
+    const unblocked = Math.max(0, incomingDmg - blk);
+    if (unblocked <= 0) continue;
+    const hp = s.hp || 1;
+    const lethal = unblocked >= hp;
+    const hasCover = Boolean(s.st?.cover || s.st?.coverall);
+    const score = lethal
+      ? 10000 + unblocked * 10 - hp
+      : 5000 + unblocked * 8 + (hasCover ? 500 : 0) - hp * 2;
+    candidates.push({ i, score });
+  }
+  if (!candidates.length) return -1;
+  candidates.sort((a, c) => c.score - a.score);
+  return candidates[0].i;
+}
+
 export function chooseBestCoopMate(bv, b, cardId, incomingDmg = 0) {
   const seats = b?.seats;
   if (!Array.isArray(seats) || seats.length <= 2) return -1;

@@ -553,13 +553,46 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
           pushRectPill(pickRect, { cls: 'pick', title: 'PICK', sub: '2ND CARD' });
         }
       }
-      if (hint.mateRect && !hint.dragging) {
-        pushRectPill(hint.mateRect, {
-          cls: 'pick',
-          title: 'ALLY',
-          sub: hint.mateName ? `PICK ${hint.mateName}` : 'PICK FIRST',
-          maxW: 136,
-        });
+      if (hint.giveAlly && (hint.mateRect || hint.mateTargetRect)) {
+        const title = hint.reason === 'SAVE ALLY' ? 'SAVE ALLY' : 'GIVE SHIELD';
+        const sub = hint.mateName ? `DRAG -> ${hint.mateName}` : 'DRAG TO ALLY';
+        if (hint.mateRect) {
+          pushRectPill(hint.mateRect, { cls: 'pick', title, sub, maxW: 146 });
+        } else {
+          const mr = hint.mateTargetRect;
+          pills.push({
+            cls: 'pick',
+            title,
+            sub,
+            cx: Math.round(Math.max(48, Math.min(window.innerWidth - 48, mr.cx))),
+            top: Math.max(30, Math.round(mr.top)),
+            dockInside: false,
+            maxW: Math.max(118, Math.round(mr.width || 120)),
+          });
+        }
+      } else if ((hint.mateRect || hint.mateTargetRect) && (!hint.dragging || hint.toSeat >= 0)) {
+        const sub = hint.dragging
+          ? (hint.mateName ? `DRAG -> ${hint.mateName}` : 'DRAG TO ALLY')
+          : (hint.mateName ? `PICK ${hint.mateName}` : 'PICK FIRST');
+        if (hint.mateRect) {
+          pushRectPill(hint.mateRect, {
+            cls: 'pick',
+            title: 'ALLY',
+            sub,
+            maxW: 146,
+          });
+        } else {
+          const mr = hint.mateTargetRect;
+          pills.push({
+            cls: 'pick',
+            title: 'ALLY',
+            sub,
+            cx: Math.round(Math.max(48, Math.min(window.innerWidth - 48, mr.cx))),
+            top: Math.max(30, Math.round(mr.top)),
+            dockInside: false,
+            maxW: Math.max(118, Math.round(mr.width || 120)),
+          });
+        }
       }
     } else if (hint.type === 'pick') {
       const pickRect = readRect(document.querySelector(`.modal .row > button.card[data-uid="${hint.pickUid}"]`));

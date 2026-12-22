@@ -6,7 +6,7 @@ import { isOnlineMode } from '../online.js';
 import { createAutoHelpers } from './helpers.js';
 import { analyzeTurnContext } from './context.js';
 import { evaluateCard } from './scorer.js';
-import { adaptBattle, chooseBestCoopMate } from './remote.js';
+import { adaptBattle, chooseBestCoopMate, chooseBestShieldGiftMate, V7_MATE_TO_CARDS } from './remote.js';
 
 const MATE_TARGET_CARDS = new Set(['p_ward', 'p_undo', 'p_power', 'p_review', 'p_canary']);
 
@@ -67,7 +67,7 @@ export function createAutoBattle(H, S, env = {}) {
   };
 
   const readUnitTargetRect = (bv, idx) => {
-    if (idx == null || idx < 0) return null;
+    if (idx == null) return null;
     const unit = bv?.units?.get?.(idx);
     if (!unit) return null;
     const topRect = readElRect(unit.top);
@@ -428,14 +428,29 @@ export function createAutoBattle(H, S, env = {}) {
             dragging: true,
           };
         }
+        const dragEval =
+          best && best.card.uid === dragCard.uid
+            ? best
+            : evaluateCard(effH, S, helpers, b, alive, ctx, dragCard);
+        const dragGiftSeat =
+          rawB.far && dragEval?.giftAllyBlock
+            ? chooseBestShieldGiftMate(bv, b, ctx.incomingDmg)
+            : -1;
+        const dragMateSeat =
+          rawB.far && bv.many && dragGiftSeat < 0 && V7_MATE_TO_CARDS.has(dragCard.id)
+            ? chooseBestCoopMate(bv, b, dragCard.id, ctx.incomingDmg)
+            : -1;
         return {
           type: 'play',
           uid: dragCard.uid,
           cardId: dragCard.id,
           targetIdx: -1,
           pickUid: null,
-          score: 0,
-          reason: '',
+          mateSeat: dragMateSeat,
+          toSeat: dragGiftSeat >= 0 ? dragGiftSeat : dragMateSeat,
+          giveAlly: dragGiftSeat >= 0,
+          score: dragEval?.score || 0,
+          reason: dragGiftSeat >= 0 ? (dragEval?.reason || 'SHIELD ALLY') : (dragMateSeat >= 0 ? (dragEval?.reason || '') : ''),
           dragging: true,
         };
       }
@@ -452,9 +467,18 @@ export function createAutoBattle(H, S, env = {}) {
         lastPickHint = { battle: rawB, turn: b.turn, pickUid: best.pickUid, cardId: best.card.id };
       }
       let mateSeat = -1;
-      if (rawB.far && bv.many) {
+      let toSeat = -1;
+      let giveAlly = false;
+      if (rawB.far && best.giftAllyBlock) {
+        const gSeat = chooseBestShieldGiftMate(bv, b, ctx.incomingDmg);
+        if (gSeat >= 0) {
+          toSeat = gSeat;
+          giveAlly = true;
+        }
+      } else if (rawB.far && bv.many) {
         if (MATE_TARGET_CARDS.has(best.card.id)) {
           mateSeat = chooseBestCoopMate(bv, b, best.card.id, ctx.incomingDmg);
+          if (V7_MATE_TO_CARDS.has(best.card.id) && mateSeat >= 0) toSeat = mateSeat;
         } else if ((b.player?.st?.merge || 0) > 0 && playsThisTurn === 0) {
           mateSeat = chooseBestCoopMate(bv, b, 'p_power', ctx.incomingDmg);
         } else if ((b.player?.st?.bond || 0) > 0) {
@@ -472,6 +496,8 @@ export function createAutoBattle(H, S, env = {}) {
         targetIdx: best.targetIdx,
         pickUid: best.pickUid,
         mateSeat,
+        toSeat,
+        giveAlly,
         score: best.score,
         reason: best.reason || 'PLAY',
         dragging: false,
@@ -496,9 +522,20 @@ export function createAutoBattle(H, S, env = {}) {
     if (out.targetIdx != null && out.targetIdx >= 0) {
       out.targetRect = readUnitTargetRect(bv, out.targetIdx);
     }
-    if (out.mateSeat != null && out.mateSeat >= 0 && bv?.many && out.mateSeat !== bv?.b?.base?.mate) {
+    if (out.giveAlly && out.toSeat != null && out.toSeat >= 0) {
+      const mateUnit = bv?.units?.get?.(-(out.toSeat + 2));
+      out.mateRect = readElRect(mateUnit?.row);
+      if (!out.mateRect) out.mateTargetRect = readUnitTargetRect(bv, -(out.toSeat + 2));
+      out.mateName = bv?.names?.[out.toSeat] || '';
+    } else if (
+      out.mateSeat != null &&
+      out.mateSeat >= 0 &&
+      bv?.many &&
+      (out.dragging || out.mateSeat !== bv?.b?.base?.mate)
+    ) {
       const mateUnit = bv?.units?.get?.(-(out.mateSeat + 2));
       out.mateRect = readElRect(mateUnit?.row || mateUnit?.el);
+      if (!out.mateRect) out.mateTargetRect = readUnitTargetRect(bv, -(out.mateSeat + 2));
       out.mateName = bv?.names?.[out.mateSeat] || '';
     }
     if (out.type === 'end' || out.type === 'unend') {
@@ -619,10 +656,16 @@ export function createAutoBattle(H, S, env = {}) {
     }
 
     if (action.type === 'play') {
-      if (rawB.far && bv.many && action.mateSeat != null && action.mateSeat >= 0 && action.mateSeat !== rawB.base?.mate) {
-        rawB.send?.('pal', { to: action.mateSeat });
+      if (rawB.far) {
+        // Always set or clear `rawB.to` so manual V7 drag-to-ally state never leaks into Auto Battle plays!
+        rawB.to = action.toSeat != null && action.toSeat >= 0 ? action.toSeat : undefined;
+        if (bv.many && action.mateSeat != null && action.mateSeat >= 0 && action.mateSeat !== rawB.base?.mate) {
+          rawB.send?.('pal', { to: action.mateSeat });
+        }
       }
-      if (rawB.play(action.uid, action.targetIdx, action.pickUid)) {
+      const playedOk = rawB.play(action.uid, action.targetIdx, action.pickUid);
+      if (rawB.far) rawB.to = undefined;
+      if (playedOk) {
         autoPlaysThisTurn++;
         if (!rawB.far) {
           if (bv.run?.stats) bv.run.stats.cards++;

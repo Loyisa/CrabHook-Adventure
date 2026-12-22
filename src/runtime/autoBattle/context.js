@@ -355,6 +355,10 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const totalTeamMissingHp = allAliveSeats.reduce((sum, s) => sum + Math.max(0, (s.maxHp || 75) - (s.hp || 0)), 0);
   const mateNeedsBlock = aliveMates.some(m => incomingDmg > (m.block || 0));
   const mateInLethalDanger = aliveMates.some(m => incomingDmg > 0 && (m.hp || 0) + (m.block || 0) <= incomingDmg);
+  const maxMateUnblockedDmg = aliveMates.reduce(
+    (mx, m) => Math.max(mx, Math.max(0, incomingDmg - (m.block || 0))),
+    0
+  );
   const mateHasDebuff = aliveMates.some(m => (m.st?.weak || 0) > 0 || (m.st?.vuln || 0) > 0);
   const teamUnblockedDmg = aliveMates.reduce((sum, m) => sum + Math.max(0, incomingDmg - (m.block || 0)), 0);
   const hasTankCoverActive = Boolean(b.player?.st?.cover || b.player?.st?.coverall);
@@ -485,6 +489,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     totalTeamMissingHp,
     mateNeedsBlock,
     mateInLethalDanger,
+    maxMateUnblockedDmg,
     mateHasDebuff,
     teamUnblockedDmg,
     hasTankCoverActive,

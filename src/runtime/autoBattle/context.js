@@ -445,15 +445,28 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasPlayableSelfDmg = b.hand.some(c => {
     const d = CARDS[c.id];
     if (!d || c.neg || d.id === 'x_blame' || !b.canPlay(c)) return false;
-    return Boolean(d.kw?.includes('unsafe') || (d.pic || d.id) === 'unwrap' || c.bugs?.includes('blood'));
+    return Boolean(
+      d.kw?.includes('unsafe') ||
+      (d.pic || d.id) === 'unwrap' ||
+      c.bugs?.includes('blood') ||
+      (c.bugs?.includes('token') && playerGold < 3)
+    );
   });
 
-  // 0-cost `clone` <-> `clone` (or `fork_fork` -> `clone`) infinite loop detection (auto-disabled if game ever patches `pickOf`!):
-  // Only activates when a real payoff exists (direct kill, finisher scaling, gpl/dongle defense, or thermal energy) AND hazards are safe.
+  // 0-cost `clone` <-> `clone` AND `clone` + `fork_fork+` (2 copies!) infinite loop engines
+  // (both gated on live runtime `pickOf` probes so any future game patch auto-disables cleanly!):
   const clonesInHand = helpers.canCloneSelfLoop()
     ? b.hand.filter(c => c.id === 'clone' && !c.neg && !helpers.isCardLocked(b, c))
     : [];
   const playableZeroClones = clonesInHand.filter(c => b.canPlay(c) && (Number(b.cost(c)) || 0) === 0);
+  const forksUpInHand = helpers.canCloneFork()
+    ? b.hand.filter(c => {
+        if (c.id !== 'fork_fork' || !c.up || c.neg || helpers.isCardLocked(b, c)) return false;
+        const st = getCardStats(b, c, CARDS.fork_fork);
+        return (st.copies || 1) >= 2;
+      })
+    : [];
+  const playableForksUp = forksUpInHand.filter(c => b.canPlay(c) && (Number(b.cost(c)) || 0) === 0);
   const cloneLoopReady = playableZeroClones.length >= 1 && clonesInHand.length >= 2;
   const canForkIgniteLoop =
     !cloneLoopReady &&
@@ -461,6 +474,48 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     helpers.canForkClone() &&
     b.hand.some(c => c.id === 'fork_fork' && !c.neg && b.canPlay(c));
   const cloneLoopAvailable = cloneLoopReady || canForkIgniteLoop;
+
+  // `clone` + `fork_fork+` Super-Infinite Engine (produces +1 net free copy of ANY useful card `X` in hand every cycle!):
+  //   State C (C>=3, F>=1): play 0E `temp clone` -> copy payload `X` -> play free `X` -> State A (C=2, F=1)
+  //   State A (C=2,  F>=1): play 0E `clone`      -> copy `fork_fork+`                 -> State B (C=1, F=2)
+  //   State B (C>=1, F>=2): play 0E `fork_fork+` -> copy `clone` (spawns 2x 0E clone) -> State C (C=3, F=1)
+  const hasSuperLoopPayload = b.hand.some(c => {
+    if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'fork_upstream' || c.id === 'transmute') return false;
+    const d = CARDS[c.id];
+    if (!d || d.type === 'power' || d.type === 'junk' || d.cost === 'X' || c.neg) return false;
+    if (d.rarity === 'short') return Boolean(hasUltraFoe && (d.id !== 's_report' || ultraFoe?.st?.hype > 0));
+    const st = getCardStats(b, c, d);
+    if (!soloUltra && (d.type === 'attack' || st.dmg != null)) {
+      if (d.id === 'dk_highbeam' && !hasVulnEnemy) return false;
+      if ((d.id === 't_slam' || d.id === 't_switch') && curBlock <= 0) return false;
+      if (d.id === 'gc' && junkCount <= 0) return false;
+      if (d.id === 'x_ship' && handJunkCount <= 0) return false;
+      if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
+      return true;
+    }
+    if (d.id === 't_double' && curBlock >= 10) return true;
+    if ((st.block || 0) + (st.tb || 0) + (st.mb || 0) > 0 && (needBlock > 0 || tankSoakNeed > 0 || mateNeedsBlock)) return true;
+    if ((st.heal || 0) + (st.th || 0) > 0 && (playerHp < playerMaxHp || totalTeamMissingHp > 0)) return true;
+    if (st.riir && !soloUltra) return true;
+    return false;
+  });
+  const hasReadyFreeSuperPayload = b.hand.some(c => {
+    if (!c.temp || c.neg || c.id === 'clone' || c.id === 'fork_fork' || !b.canPlay(c)) return false;
+    const d = CARDS[c.id];
+    if (!d || d.type === 'junk' || d.kw?.includes('unplayable')) return false;
+    if ((d.id === 'x_heal' || d.id === 'dk_candle') && playerHp >= playerMaxHp) return false;
+    return (Number(b.cost(c)) || 0) === 0;
+  });
+  const superLoopState =
+    !hasSuperLoopPayload || forksUpInHand.length === 0 || clonesInHand.length === 0
+      ? null
+      : clonesInHand.length >= 3 && playableZeroClones.length >= 1
+        ? 'C'
+        : forksUpInHand.length >= 2 && playableForksUp.length >= 1 && b.hand.length <= 9
+          ? 'B'
+          : clonesInHand.length >= 2 && playableZeroClones.length >= 1
+            ? 'A'
+            : null;
 
   const hasReactActive = alive.some(e => e.id === 'react' && !e.st?.paused);
   const hasBsodAlive = alive.some(e => e.id === 'bsod');
@@ -558,7 +613,16 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     helpers.hasDeckCard(b, (_c, d) => d.id === 'drop' || d.id === 'raii')
   );
 
-  // Hazard safety checks for `clone` infinite loop:
+  // Hazard safety checks for `clone` infinite loop & `clone`+`fork_fork+` super-loop:
+  const superLoopSafe =
+    H.cfg.godMode ||
+    (conflictCount === 0 &&
+      !hasRuleSkill &&
+      !hasRuleMany &&
+      (!hasReactActive || (b.player?.st?.effect || 0) >= 6));
+  const cloneForkSuperActive = Boolean(
+    superLoopState && superLoopSafe && (!hasGradientFoe || !soloUltra)
+  );
   const cloneLoopBaseSafe =
     H.cfg.godMode ||
     (conflictCount === 0 &&
@@ -569,6 +633,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const cloneLoopBeatsGradient =
     !hasGradientFoe || cloneLoopDirectKill || cloneLoopPumpKill || (hasGplRelic && cloneLoopDefense);
   const cloneLoopActive = Boolean(
+    !cloneForkSuperActive &&
     cloneLoopAvailable &&
     cloneLoopBaseSafe &&
     cloneLoopBeatsGradient &&
@@ -699,5 +764,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasPlayableLoopEnablerPower,
     cloneLoopDirectKill,
     cloneLoopActive,
+    superLoopState,
+    cloneForkSuperActive,
+    hasReadyFreeSuperPayload,
   };
 }

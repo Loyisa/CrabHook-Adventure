@@ -247,6 +247,9 @@ export function analyzeRunProfile(H, S) {
     forkDef.pick &&
     (typeof forkDef.pickOf !== 'function' || (() => {
       try { return Boolean(forkDef.pickOf({ id: 'clone', up: false, temp: false })); } catch { return false; }
+    })()) &&
+    (typeof cloneDef.pickOf !== 'function' || (() => {
+      try { return Boolean(cloneDef.pickOf({ id: 'fork_fork', up: true, temp: false })); } catch { return false; }
     })())
   );
   const hasCloneLoopEngine = Boolean(

@@ -135,6 +135,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasPlayableLoopEnablerPower,
     cloneLoopDirectKill,
     cloneLoopActive,
+    superLoopState,
+    cloneForkSuperActive,
+    hasReadyFreeSuperPayload,
   } = ctx;
 
   const def = CARDS[card.id];
@@ -254,9 +257,17 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (!H.cfg.godMode && preDamageSelfHp > 0 && playerHp <= preDamageSelfHp) return null;
   if (!H.cfg.godMode && baseId === 'unwrap' && playerHp <= selfHpCost) return null;
 
+  // Guaranteed `x_blame` (`st.blame`) raw AoE reflection damage on `loseHp(..., 'card')`
+  const blameCardSelfHp = (def.kw?.includes('unsafe') ? (stats.hp || 0) : 0) + bugPostSelfHp;
+  const blameRawAoeDmg = (b.player?.st?.blame || 0) * blameCardSelfHp;
+  const blameKillsAllNow =
+    blameRawAoeDmg > 0 &&
+    alive.length > 0 &&
+    alive.every(e => !e.def?.ultra && !willEnemyRevive(b, e) && blameRawAoeDmg >= e.hp);
+
   // Never play pointless or dangerous self-bleed buffs (`leak`, `nightly`, `transmute`) when !godMode
   if (!H.cfg.godMode) {
-    if (def.id === 'leak' && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
+    if (def.id === 'leak' && !blameKillsAllNow && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
     if (
       def.id === 'nightly' &&
       (H.cfg.infEnergy ||
@@ -269,14 +280,33 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'transmute' && playerHp <= Math.max(15, selfHpCost + hpReserve + 4)) return null;
   }
 
+  const isSuperLoopStep = Boolean(
+    cloneForkSuperActive &&
+    !hasReadyFreeSuperPayload &&
+    ((superLoopState === 'A' && def.id === 'clone' && costNum === 0) ||
+      (superLoopState === 'B' && def.id === 'fork_fork' && card.up && costNum === 0) ||
+      (superLoopState === 'C' && def.id === 'clone' && costNum === 0))
+  );
+  const superLoopPick = !isSuperLoopStep
+    ? null
+    : superLoopState === 'A'
+      ? 'fork_fork'
+      : superLoopState === 'B'
+        ? 'clone'
+        : 'payload';
   const isCloneLoopPlay = Boolean(
-    cloneLoopActive &&
-    ((def.id === 'clone' && cloneLoopReady && costNum === 0) ||
-      (def.id === 'fork_fork' && canForkIgniteLoop))
+    isSuperLoopStep ||
+    (cloneLoopActive &&
+      ((def.id === 'clone' && cloneLoopReady && costNum === 0) ||
+        (def.id === 'fork_fork' && canForkIgniteLoop)))
   );
   let pickUid = null;
   if (def.pick) {
-    pickUid = pickSecondaryCard(b, card, def, { allowCloneLoop: isCloneLoopPlay });
+    pickUid = pickSecondaryCard(b, card, def, {
+      allowCloneLoop: isCloneLoopPlay && !isSuperLoopStep,
+      superLoopPick,
+      ctx,
+    });
     if (pickUid == null) return null;
   }
 
@@ -519,6 +549,15 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           if (th > 0) killsThreat = true;
         }
       }
+    }
+  }
+  if (blameRawAoeDmg > 0 && !hasJsonBug) {
+    const nonUltra = alive.filter(e => !e.def?.ultra);
+    totalDmg += blameRawAoeDmg * nonUltra.length;
+    if (blameKillsAllNow) {
+      killsAny = true;
+      killsNonMinion = true;
+      clearsCurrentWave = true;
     }
   }
   killsAll = clearsCurrentWave && !hasMoreWaves;
@@ -856,7 +895,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += craft * 45 + (craft < 3 && craft * 2 >= 3 ? 160 : 0);
     }
     if (def.id === 'fork_fork') {
-      score += isCloneLoopPlay ? 680 : (H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : 610);
+      if (isCloneLoopPlay) {
+        score += 680 + (card.temp ? 40 : 0);
+      } else {
+        score += H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : 610;
+      }
     }
     if (def.id === 'fork_upstream') score += 320;
     if (def.id === 'fork_star') score += 110;
@@ -1274,6 +1317,17 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       } else {
         score += H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : (costNum === 0 ? 610 : 120);
       }
+    }
+    // During `clone`+`fork_fork+` super-loop, immediately fire freshly minted 0-cost `temp` payload cards so hand never overflows!
+    if (
+      cloneForkSuperActive &&
+      card.temp &&
+      costNum === 0 &&
+      def.id !== 'clone' &&
+      def.id !== 'fork_fork' &&
+      score > 0
+    ) {
+      score += 760;
     }
     // Play infinite-loop enabler powers (`d_effect`, `t_zero`+`gpl`, `p_shared`+`gpl`) BEFORE starting the `clone` loop!
     if (

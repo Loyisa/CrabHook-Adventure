@@ -847,7 +847,9 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     fork_alt: { id: 'fork_alt', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 8 }, up: { dmg: 12 } },
     fork_pr: { id: 'fork_pr', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 7, per: 4 }, dyn: (b, t) => ({ dmg: t.dmg + t.per * b.hand.filter(c => c.temp).length }) },
     contrib: { id: 'contrib', type: 'attack', target: 'random', cost: 0, rarity: 'token', school: 'fork', kw: [], n: { dmg: 3, block: 2 } },
-    fork_fork: { id: 'fork_fork', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'fork', pick: true, kw: [], n: { copies: 1 } },
+    fork_fork: { id: 'fork_fork', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'fork', pick: true, kw: [], n: { copies: 1 }, up: { copies: 2 } },
+    t_double: { id: 't_double', type: 'skill', target: 'self', cost: 2, rarity: 'epic', school: 'tank', kw: ['exhaust'], n: {}, up: { cost: 1 } },
+    t_switch: { id: 't_switch', type: 'attack', target: 'all', cost: 2, rarity: 'legendary', school: 'tank', kw: [], n: { dmg: 0 }, dyn: b => ({ dmg: b.player?.block || 0 }) },
     fork_army: { id: 'fork_army', type: 'attack', target: 'all', cost: 1, rarity: 'epic', school: 'fork', kw: [], n: { dmg: 3, times: 1 }, dyn: b => ({ times: (b.playedThisTurn || 0) + 1 }) },
     fork_upstream: { id: 'fork_upstream', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: [], n: { copies: 3 } },
     inj_ignore: { id: 'inj_ignore', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: ['exhaust'], n: { confuse: 1 } },
@@ -2449,7 +2451,94 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   delete autoCards.clone.pickOf;
   ab.relics = new Set();
 
-  console.log('  [PASS] all 247 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z8) `clone` + `fork_fork+` Super-Infinite Engine (0E infinite copies of ANY card in hand!),
+  //      value-based `clone`/`fork_fork` targeting (`d_important`, `t_double`, `fork_upstream`), and `x_blame` raw AoE lethal!
+  //   1) State A -> State B -> State C -> Fire Free Payload -> back to State A at 0 energy with NO relics/powers!
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.player.hp = 60; ab.player.block = 0; ab.player.st = {}; ab.energy = 0;
+  ab.hand = [
+    { uid: 410, id: 'clone' },
+    { uid: 411, id: 'clone' },
+    { uid: 412, id: 'fork_fork', up: true },
+    { uid: 413, id: 'println' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'clone', 'Super-Loop State A (C=2, F=1): plays 0E clone');
+  assert.equal(hint.pickUid, 412, 'Super-Loop State A copies fork_fork+ to enter State B');
+
+  ab.hand = [
+    { uid: 411, id: 'clone' },
+    { uid: 412, id: 'fork_fork', up: true },
+    { uid: 414, id: 'fork_fork', up: true, temp: true },
+    { uid: 413, id: 'println' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 414, 'Super-Loop State B (C=1, F=2): plays temp fork_fork+ first');
+  assert.equal(hint.pickUid, 411, 'Super-Loop State B copies clone to spawn 2x 0E temp clones (State C)');
+
+  ab.hand = [
+    { uid: 411, id: 'clone' },
+    { uid: 415, id: 'clone', temp: true },
+    { uid: 416, id: 'clone', temp: true },
+    { uid: 412, id: 'fork_fork', up: true },
+    { uid: 413, id: 'println' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'clone', 'Super-Loop State C (C=3, F=1): plays temp clone');
+  assert.equal(hint.pickUid, 413, 'Super-Loop State C copies payload println for free');
+
+  ab.hand = [
+    { uid: 411, id: 'clone' },
+    { uid: 416, id: 'clone', temp: true },
+    { uid: 412, id: 'fork_fork', up: true },
+    { uid: 413, id: 'println' },
+    { uid: 417, id: 'println', temp: true, free: true },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 417, 'Super-Loop immediately fires freshly minted free temp println before starting next cycle');
+
+  //   2) Value-based `clone` / `fork_fork` target selection:
+  //      - `clone` chooses 40-dmg `d_important` (dirty) over 7-block `tab_prompt` (rare)!
+  ab.energy = 1;
+  ab.hand = [
+    { uid: 418, id: 'clone' },
+    { uid: 419, id: 'tab_prompt' },
+    { uid: 420, id: 'd_important' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'clone', 'plays 0E clone');
+  assert.equal(hint.pickUid, 420, 'value-based clone picks 40-dmg dirty d_important over rare 7-block tab_prompt');
+
+  //      - `fork_fork` chooses exponential `t_double` over `t_switch` when Tank has 20 block!
+  ab.player.block = 20;
+  ab.hand = [
+    { uid: 421, id: 'fork_fork' },
+    { uid: 422, id: 't_double' },
+    { uid: 423, id: 't_switch' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fork_fork', 'plays 0E fork_fork');
+  assert.equal(hint.pickUid, 422, 'value-based fork_fork copies exponential t_double (20->40->80) over t_switch (20 dmg)');
+  ab.player.block = 0;
+
+  //      - `clone` can copy `fork_upstream` when discard has >= 2 eligible cards!
+  ab.discard = [{ id: 'x_rewrite' }, { id: 'mut_borrow' }];
+  ab.hand = [{ uid: 424, id: 'clone' }, { uid: 425, id: 'fork_upstream' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'clone', 'plays 0E clone to double fork_upstream');
+  assert.equal(hint.pickUid, 425, 'clone targets fork_upstream when discard has >= 2 eligible cards');
+  ab.discard = [];
+
+  //   3) `x_blame` (`st.blame = 3`): `leak` (3 self-HP -> 9 raw AoE!) kills 9-HP + 50-block enemy even with 0 other cards!
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 9, maxHp: 50, block: 50, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} };
+  ab.player.hp = 40; ab.player.st = { blame: 3 }; ab.energy = 0;
+  ab.hand = [{ uid: 426, id: 'leak' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'leak', 'fires leak even without energy need when blame reflection kills all enemies');
+  assert.equal(hint.reason, 'KILL ALL', 'spots raw AoE blame lethal through 50 enemy block');
+  ab.player.st = {};
+
+  console.log('  [PASS] all 262 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -2497,6 +2586,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     tab_vibe: { id: 'tab_vibe', type: 'attack', target: 'enemy', cost: 1, rarity: 'epic', school: 'tab', kw: ['exhaust'], n: { dmg: 20, bugs: 2 }, up: { dmg: 26 } },
     clone: { id: 'clone', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'own', kw: [], pick: true, n: {}, up: { cost: 0 } },
     fork_fork: { id: 'fork_fork', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'fork', kw: [], pick: true, n: { copies: 1 }, up: { copies: 2 } },
+    fork_upstream: { id: 'fork_upstream', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: [], n: { copies: 3 }, up: { cost: 0 } },
     drop: { id: 'drop', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'own', kw: [], n: { dmg: 5, per: 4 }, up: { per: 6 } },
   };
   const advRelics = {
@@ -3156,7 +3246,14 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.ok(!r.results[1].reasons.includes('Clone Loop Win'), 'AGI auto-disables thermal Clone Loop Win if game patches clone.pickOf');
   delete advCards.clone.pickOf;
 
-  console.log('  [PASS] all 123 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // AGI `clone` + `fork_fork+` Super-Loop & `fork_upstream` synergy
+  advState.run.deck = [{ id: 'clone' }, { id: 'fork_fork' }, { id: 'println' }];
+  r = advApi.evaluatePicks('upgrade', [{ id: 'fork_fork' }, { id: 'println' }]);
+  assert.ok(r.results[0].reasons.includes('Super-Loop!'), 'AGI boosts upgrading fork_fork -> 2 copies as Super-Loop! with clone in deck');
+  r = advApi.evaluatePicks('card', [{ id: 'fork_upstream' }, { id: 'println' }]);
+  assert.ok(r.results[0].reasons.includes('Clone Upstream'), 'AGI credits Clone Upstream synergy when clone is in deck');
+
+  console.log('  [PASS] all 125 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

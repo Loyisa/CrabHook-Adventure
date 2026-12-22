@@ -39,6 +39,14 @@ export function createAutoHelpers(H, S) {
     }
     return true;
   };
+  const canCloneFork = () => {
+    const cd = CARDS?.clone;
+    if (!cd || !cd.pick || !canForkClone()) return false;
+    if (typeof cd.pickOf === 'function') {
+      try { if (!cd.pickOf({ id: 'fork_fork', up: true, temp: false })) return false; } catch { return false; }
+    }
+    return true;
+  };
 
   const getCardStats = (b, card, def) => {
     if (typeof b.nums === 'function') {
@@ -596,7 +604,112 @@ export function createAutoHelpers(H, S) {
     return Infinity;
   };
 
-  const pickSecondaryCard = (b, card, def, { allowCloneLoop = false } = {}) => {
+  const evalCopyTargetValue = (b, c, ctx = null) => {
+    const d = CARDS?.[c?.id];
+    if (!d || c.neg || isJunkCard(CARDS, c.id)) return -1;
+    const alive = b.alive?.() || [];
+    const ultra = b.flags?.val ? alive.find(e => e.def?.ultra) : null;
+    const soloUltra = Boolean(ultra && alive.every(e => e.def?.ultra));
+    const playerHp = b.player?.hp || 0;
+    const playerMaxHp = b.player?.maxHp || 75;
+    const curBlock = b.player?.block || 0;
+    const needBlock = ctx ? ctx.needBlock : 0;
+    const mateNeedsBlock = ctx ? ctx.mateNeedsBlock : false;
+    const fallenMate = ctx ? ctx.fallenMate : false;
+    const freeHandSlots = Math.max(0, 10 - (b.hand.length - 1));
+    const junkCount = ctx ? ctx.junkCount : countAllJunk(b);
+    const handJunkCount = ctx ? ctx.handJunkCount : countHandShipJunk(b);
+
+    // Filter dead conditional / non-stackable cards already active
+    if (d.cost === 'X') return -1;
+    if (d.rarity === 'short' && d.id !== 's_plug' && !ultra) return -1;
+    if (d.id === 's_report' && !(ultra?.st?.hype > 0)) return -1;
+    if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return -1;
+    if (d.id === 'gc' && junkCount <= 0) return -1;
+    if (d.id === 'x_ship' && handJunkCount <= 0) return -1;
+    if ((d.id === 'x_heal' || d.id === 'dk_candle') && playerHp >= playerMaxHp) return -1;
+    if (d.id === 'dk_highbeam' && !alive.some(e => e.st?.vuln)) return -1;
+    if (d.id === 'dk_generator' && (!b.run?.dark || b.run.dark.slay || (b.run.dark.light ?? 100) >= 85)) return -1;
+    if (d.id === 'x_blame' && b.player?.st?.blame) return -1;
+    if (d.id === 'x_runs' && b.player?.st?.runs) return -1;
+    if (d.id === 'static_life' && b.player?.st?.static_life) return -1;
+    if (d.id === 't_anchor' && b.player?.st?.coverall) return -1;
+    if (d.id === 't_freeze' && (b.player?.st?.half || (needBlock === 0 && !mateNeedsBlock))) return -1;
+    if (d.id === 'p_shared' && b.player?.st?.bond) return -1;
+    if (d.id === 'ds_r1' && b.player?.st?.focus) return -1;
+    if (d.id === 'ds_price' && !(ctx?.hasCostlyCardInHand)) return -1;
+    if ((d.id === 't_slam' || d.id === 't_switch' || d.id === 't_double') && curBlock <= 0) return -1;
+    if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
+
+    // `fork_upstream` (only reachable when `clone` copies it, since `fork_fork.pickOf` excludes `fork_upstream`):
+    if (d.id === 'fork_upstream') {
+      const elig = ctx ? ctx.discardUpstreamEligible : (b.discard || []).length;
+      return elig >= 2 && freeHandSlots >= 2 ? 130 + elig * 15 : -1;
+    }
+
+    const st = getCardStats(b, c, d);
+    const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
+    const costSaved = typeof baseC === 'number' ? baseC * 12 : 0;
+
+    if (d.rarity === 'short') {
+      if (d.id === 's_plug') return ultra?.key === 'raise' ? 240 : (needBlock > 0 ? 45 : 15);
+      if (d.id === 's_audit') return !b.player?.st?.audit ? 260 : 40;
+      if (d.id === 's_report') return 140 + (ultra?.st?.hype || 0) * 35;
+      return 185 + costSaved;
+    }
+
+    let val = costSaved + (c.up ? 4 : 0);
+    if (d.id === 't_double' && curBlock >= 10) {
+      const hasBlockFin = b.hand.some(h => h.id === 't_slam' || h.id === 't_switch');
+      val += curBlock * 3.5 + (hasBlockFin ? 140 : 0) + (needBlock > 0 ? 60 : 0);
+    }
+    if (d.id === 'p_restore' && fallenMate) val += 300;
+    if ((d.id === 'p_ward' || d.id === 'p_undo') && ctx?.mateInLethalDanger) val += 220;
+
+    // Real combat damage value (handles `d_important`, `d_select`, `ds_charge`, `x_rewrite`, `drop`, `fork_army`, `t_slam`, `t_switch`!)
+    if (!soloUltra && (d.type === 'attack' || st.dmg != null || d.id === 'bench')) {
+      const nonUltra = alive.filter(e => !e.def?.ultra);
+      const refFoe = nonUltra[0] || alive[0];
+      if (refFoe) {
+        const oneDmg = estimateCardDamage(b, c, d, st, refFoe, junkCount, baseC, handJunkCount);
+        const totalDmg = d.target === 'all' ? oneDmg * Math.max(1, nonUltra.length) : oneDmg;
+        val += totalDmg * 2.2;
+        if (oneDmg >= refFoe.hp + (refFoe.block || 0) + (refFoe.st?.shell || 0)) val += 65;
+      }
+    }
+
+    const blk =
+      (st.block || 0) +
+      (st.tb || 0) +
+      (st.mb || 0) +
+      ((d.pic || d.id) === 'matching' && b.anyAttack?.() ? (st.b2 || 0) : 0);
+    if (blk > 0) {
+      val += blk * (needBlock > 0 || (ctx?.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7);
+    }
+    const en = d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' ? 0 : (st.en || st.e || st.me || 0);
+    const draw = Math.min((st.draw || 0) + (st.td || 0), Math.max(1, freeHandSlots));
+    val += en * 34 + draw * 26;
+    if (st.riir) val += st.riir * (d.target === 'all' ? Math.max(1, alive.length) : (st.times || 1)) * 7;
+    if (st.confuse) val += st.confuse * (needBlock > 0 || (ctx?.incomingDmg || 0) > 0 ? 45 : 18);
+    if (st.vuln || d.id === 'x_mock') val += (ctx?.allEnemiesVuln ? 6 : 32);
+    if (st.weak && (needBlock > 0 || mateNeedsBlock)) val += st.weak * 18;
+    if ((st.heal || 0) + (st.th || 0) > 0 && playerHp < playerMaxHp) val += ((st.heal || 0) + (st.th || 0)) * 5;
+    if (d.id === 'ds_open') val += freeHandSlots >= 2 ? 145 : 40;
+    if (d.id === 'ds_distill') val += freeHandSlots >= 2 ? 135 : 40;
+    if (d.id === 'macro' && ctx?.hasPlayableAttack) val += 110;
+    if (d.id === 'ds_r1' && !b.player?.st?.focus) val += 120;
+    if (d.id === 'tab_accept') val += 85;
+    if (d.id === 'x_paste' && b.hand.some(h => CARDS?.[h.id]?.type === 'attack' && (Number(b.cost(h)) || 0) >= 2)) val += 115;
+
+    const rarityTie =
+      d.rarity === 'legendary' ? 12 :
+      d.rarity === 'epic' ? 9 :
+      d.rarity === 'dirty' ? 10 :
+      d.rarity === 'rare' ? 6 : 2;
+    return val + rarityTie;
+  };
+
+  const pickSecondaryCard = (b, card, def, { allowCloneLoop = false, superLoopPick = null, ctx = null } = {}) => {
     const others = b.hand.filter(c => c.uid !== card.uid && (!def.pickOf || def.pickOf(c)));
     if (!others.length) return null;
     if (def.id === 'x_paste') {
@@ -628,7 +741,16 @@ export function createAutoHelpers(H, S) {
       return candidates[0].uid;
     }
     if (def.id === 'clone' || def.id === 'fork_fork') {
-      if (allowCloneLoop) {
+      if (superLoopPick === 'fork_fork') {
+        const forkTargets = others.filter(
+          c => c.id === 'fork_fork' && c.up && !c.neg && !isCardLocked(b, c)
+        );
+        if (forkTargets.length) {
+          forkTargets.sort((a, c) => Number(!!a.temp) - Number(!!c.temp));
+          return forkTargets[0].uid;
+        }
+      }
+      if (allowCloneLoop || superLoopPick === 'clone') {
         const cloneTargets = others.filter(c => c.id === 'clone' && !c.neg && !isCardLocked(b, c));
         if (cloneTargets.length) {
           // Prefer keeping a permanent (`!c.temp`) upgraded `clone+` as the template target!
@@ -636,37 +758,18 @@ export function createAutoHelpers(H, S) {
           return cloneTargets[0].uid;
         }
       }
-      // Never clone clone/fork_fork/fork_upstream/transmute, junk, X-cost (`fearless`/`s_prompt`), dead conditional cards, or self-bleed buffs when !godMode
-      const ultra = b.flags?.val ? b.alive().find(e => e.def?.ultra) : null;
-      const candidates = others.filter(c => {
-        const d = CARDS?.[c.id];
-        if (!d || c.neg || isJunkCard(CARDS, c.id)) return false;
-        if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'fork_upstream' || c.id === 'transmute') return false;
-        if (d.cost === 'X') return false;
-        if (d.rarity === 'short' && d.id !== 's_plug' && !ultra) return false;
-        if (d.id === 's_report' && !(ultra?.st?.hype > 0)) return false;
-        if (d.id === 'bench' && !b.alive().some(e => (e.st?.riir || 0) > 0)) return false;
-        if (d.id === 'gc' && countAllJunk(b) <= 0) return false;
-        if (d.id === 'x_ship' && countHandShipJunk(b) <= 0) return false;
-        if (d.id === 'x_heal' && (b.player?.hp || 0) >= (b.player?.maxHp || 75)) return false;
-        if (d.id === 'dk_candle' && (b.player?.hp || 0) >= (b.player?.maxHp || 75)) return false;
-        if (d.id === 'dk_highbeam' && !b.alive().some(e => e.st?.vuln)) return false;
-        if (d.id === 'dk_generator' && (!b.run?.dark || b.run.dark.slay || (b.run.dark.light ?? 100) >= 85)) return false;
-        if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'nightly' || c.bugs?.includes('halt'))) return false;
-        return true;
-      });
-      if (!candidates.length) return null;
-      candidates.sort((a, c) => {
-        const da = CARDS?.[a.id], dc = CARDS?.[c.id];
-        const rank = d =>
-          d?.rarity === 'short' ? 5 :
-          d?.rarity === 'special' ? 5 :
-          d?.rarity === 'legendary' ? 4 :
-          d?.rarity === 'epic' ? 3 :
-          d?.rarity === 'rare' ? 2 : 1;
-        return rank(dc) - rank(da) || (Number(c.up) - Number(a.up));
-      });
-      return candidates[0].uid;
+      // Value-based selection across non-loop targets (allows `clone` -> `fork_upstream`, blocks `clone`/`fork_fork`/`transmute`)
+      const scored = [];
+      for (const c of others) {
+        if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'transmute') continue;
+        if (c.id === 'fork_upstream' && def.id !== 'clone') continue;
+        if (superLoopPick === 'payload' && (c.id === 'fork_upstream' || CARDS?.[c.id]?.type === 'power')) continue;
+        const v = evalCopyTargetValue(b, c, ctx);
+        if (v > 0) scored.push({ c, v });
+      }
+      if (!scored.length) return null;
+      scored.sort((a, c) => c.v - a.v || (Number(!!c.c.up) - Number(!!a.c.up)));
+      return scored[0].c.uid;
     }
     if (def.id === 'transmute') {
       const candidates = others.filter(c => getTransmuteTargetRank(b, c) < Infinity);
@@ -688,6 +791,8 @@ export function createAutoHelpers(H, S) {
     isCardLocked,
     canCloneSelfLoop,
     canForkClone,
+    canCloneFork,
+    evalCopyTargetValue,
     getCardStats,
     getEnemyThreat,
     getSeatIncomingDmg,

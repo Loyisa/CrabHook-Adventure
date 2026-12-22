@@ -254,8 +254,8 @@ export function createAutoBattle(H, S, env = {}) {
     // 4. Analyze turn context & score all playable cards in hand
     const ctx = analyzeTurnContext(effH, S, helpers, b, alive, playsThisTurn);
 
-    // Anti-infinite-loop guard (expanded cleanly for finite `clone` loop payoffs so direct kills & pumped finishers always complete!)
-    const maxPlaysLimit = ctx.cloneLoopDirectKill
+    // Anti-infinite-loop guard (expanded cleanly for finite `clone` loop & `clone`+`fork_fork+` super-loop payoffs!)
+    const maxPlaysLimit = ctx.cloneLoopDirectKill || ctx.cloneForkSuperActive
       ? (b.far ? 60 : 140)
       : ctx.cloneLoopAvailable
         ? (b.far ? 26 : 44)

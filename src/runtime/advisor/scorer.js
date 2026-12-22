@@ -475,14 +475,16 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (profile.relics.has('gpl') && (id === 'ds_open' || id === 'ds_distill' || id === 'clone' || id === 'fork_fork' || id === 'fork_upstream' || id === 'fork_star')) {
     add(8, 'GPL Temp');
   }
-  // Future-proof `clone` infinite loop synergies (gated on live `profile.cloneLoopLegal` / `profile.forkCloneLegal` probes)
+  // Future-proof `clone` infinite loop & `clone`+`fork_fork+` super-loop synergies (gated on live `pickOf` probes)
   if (!opts.inDeck) {
     if (id === 'clone' && profile.cloneLoopLegal && profile.cloneCount === 1) {
       add(profile.hasCloneLoopPayoff ? 24 : 14, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
     } else if (id === 'clone' && profile.forkCloneLegal && profile.forkForkCount >= 1 && profile.cloneCount === 0) {
-      add(profile.hasCloneLoopPayoff ? 20 : 12, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
+      add(24, 'Clone Super-Loop');
     } else if (id === 'fork_fork' && profile.forkCloneLegal && profile.cloneCount >= 1) {
-      add(profile.hasCloneLoopPayoff ? 20 : 12, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
+      add(24, 'Clone Super-Loop');
+    } else if (id === 'fork_upstream' && profile.cloneLoopLegal && profile.cloneCount >= 1) {
+      add(14, 'Clone Upstream');
     }
   }
   if (
@@ -998,6 +1000,9 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
     profile.cloneUpCount === 0
   ) {
     add(22, 'Enables Loop');
+  }
+  if (id === 'fork_fork' && profile.forkCloneLegal && profile.cloneCount >= 1) {
+    add(24, 'Super-Loop!');
   }
   const drawGain = ((n1.draw || 0) + (n1.td || 0)) - ((n0.draw || 0) + (n0.td || 0));
   if (drawGain > 0) add(drawGain * 16, `+${drawGain} Draw`);

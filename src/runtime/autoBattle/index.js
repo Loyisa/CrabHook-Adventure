@@ -112,8 +112,9 @@ export function createAutoBattle(H, S, env = {}) {
     //   (e.g. teammate granted energy via `p_power`/`p_merge`, drew cards via `p_pair`, buffed via
     //   `p_review`/`p_canary`, cleansed via `p_undo`, or unlocked a `deadlock` card) so we can
     //   un-end ("反悔") and spend the newly available resources!
-    if (rawB.far && (!bv.live || bv.down || bv.timeup)) return null;
-    if (!rawB.far && bv.live?.walking) return null;
+    const liveObj = bv.live && typeof bv.live === 'object' ? bv.live : null;
+    if (rawB.far && ((liveObj ? !liveObj.on || liveObj.walking : !bv.live) || bv.down || bv.timeup)) return null;
+    if (!rawB.far && liveObj?.walking) return null;
     const isEndedHolding = Boolean(rawB.far && bv.ended);
     if (isEndedHolding && bv.endBtn?.disabled) return null;
 
@@ -246,7 +247,7 @@ export function createAutoBattle(H, S, env = {}) {
     }
 
     const alive = b.alive();
-    const isRealtimeBattle = Boolean(b.live || b.rule?.dash || bv.dash);
+    const isRealtimeBattle = Boolean(b.live || b.rule?.live || b.rule?.dash || bv.dash);
     if (!alive.length && !b.live) return null;
 
     const endReason = () => (bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'END TURN');
@@ -863,8 +864,9 @@ export function createAutoBattle(H, S, env = {}) {
       }
       const playedOk = rawB.play(action.uid, action.targetIdx, action.pickUid);
       if (rawB.far) rawB.to = undefined;
+      const isRealtimePlay = Boolean(rawB.live || rawB.rule?.live || rawB.rule?.dash || bv.dash);
       if (playedOk) {
-        if (!rawB.live && !rawB.rule?.dash && !bv.dash) autoPlaysThisTurn++;
+        if (!isRealtimePlay) autoPlaysThisTurn++;
         if (!rawB.far) {
           if (bv.run?.stats) bv.run.stats.cards++;
           bv.pump();
@@ -873,7 +875,7 @@ export function createAutoBattle(H, S, env = {}) {
         return true;
       }
       // Fallback: if play failed unexpectedly, still try ending turn if no other card works
-      if (!rawB.live && !rawB.rule?.dash && !bv.dash && (!rawB.far || !bv.ended)) {
+      if (!isRealtimePlay && (!rawB.far || !bv.ended)) {
         bv.end?.();
         markRemoteSent();
       }

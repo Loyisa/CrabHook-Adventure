@@ -384,6 +384,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     inspector: snap.inspector || null,
     playedThisTurn: playsThisTurn,
     rule: rawB.rule || {},
+    live: rawB.live || (rawB.rule?.live ? (rawB.mirror || bv?.live?.L || null) : null),
     waves: waveLastFlag ? [] : (rawB.rule?.waves || []),
     lastStand: () => Boolean(waveLastFlag && run.dark && !run.dark.slay),
     flags: {

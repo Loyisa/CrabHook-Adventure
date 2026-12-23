@@ -3182,9 +3182,24 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.hand = [{ uid: 550, id: 'tr_pure' }, { uid: 552, id: 'println' }];
   hint = autoApi.getBattleHint();
   assert.equal(hint.cardId, 'tr_pure', 'fires tr_pure immediately when 5s-ago trail price liquidates Alameda');
+
+  //  11) Alameda `tr_news` exact `forecast(5)` overrides `mode`/`anchor` to pick exact winning bet direction (`tr_down`)!
+  ab.live = {
+    p: 100,
+    anchor: 110,
+    her: null,
+    bets: [],
+    mode: { key: 'trend', dir: 1 },
+    fx: { news: 6 },
+    forecast: () => [99, 97, 94, 91],
+  };
+  ab.enemies = [];
+  ab.hand = [{ uid: 553, id: 'tr_up' }, { uid: 554, id: 'tr_down' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'tr_down', 'Alameda tr_news forecast(5) drops 100->91 -> picks tr_down over trend/anchor tr_up');
   ab.live = null; ab.ch3 = false;
 
-  console.log('  [PASS] all 363 smart Auto Battle + Play Advisor assertions passed!');
+  console.log('  [PASS] all 364 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -3245,6 +3260,10 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     lq_add: { id: 'lq_add', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'pool', kw: [], n: { block: 6, liq: 2 }, up: { liq: 3 } },
     lq_51: { id: 'lq_51', type: 'power', target: 'self', cost: 2, rarity: 'epic', school: 'pool', kw: [], n: { liq: 3 }, up: { cost: 1 } },
     lq_run: { id: 'lq_run', type: 'attack', target: 'all', cost: 1, rarity: 'rare', school: 'pool', kw: [], n: { dmg: 5 }, up: { dmg: 8 } },
+    st_node: { id: 'st_node', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'stake', kw: [], n: { v: 6 }, up: { v: 9 } },
+    st_multisig: { id: 'st_multisig', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'stake', kw: [], n: { v: 8 }, up: { v: 11 } },
+    fc_archive: { id: 'fc_archive', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'check', kw: [], n: { v: 4 }, up: { v: 6 } },
+    bankrupt: { id: 'bankrupt', type: 'skill', target: 'self', cost: 0, rarity: 'token', tonic: true, school: 'neutral', kw: [], n: {} },
   };
   const advRelics = {
     ssd: { rarity: 'rare' },
@@ -3992,7 +4011,70 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   r = advApi.evaluatePicks('choice', [{ id: 'camp_remove' }, { id: 'camp_heal' }]);
   assert.equal(r.best.id, 'camp_remove', 'Ch3 campfire recommends camp_remove to remove junk at high HP');
 
-  console.log('  [PASS] all 142 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // 6w. V8 3D Vending Machine (`U8`, `.modal.vend .hot:not(.key)`), `bankrupt` full-heal tonic, Ch3 profile block powers, & `lv_margin` upgrade dedup!
+  advState.run = {
+    hp: 22, maxHp: 75, gold: 120, ch: 3, relics: [], beaten: [],
+    deck: [{ id: 'println' }, { id: 'borrowck' }, { id: 'st_node' }, { id: 'st_multisig' }, { id: 'fc_archive' }],
+    lab: {
+      rate: 1, upgraded: 0, removed: 0,
+      cards: [{ id: 'bankrupt', up: false, price: 35, sold: false }, { id: 'fc_chain', up: false, price: 45, sold: false }],
+      relics: ['whitepaper'],
+    },
+  };
+  advState.wv = null;
+  const labStock = advApi.getShopStock();
+  assert.equal(labStock.slots.A1.id, 'bankrupt', 'getShopStock reads FTX Lab STATE.run.lab when wv is unmounted');
+  assert.equal(labStock.slots.B1.id, 'whitepaper', 'getShopStock resolves B1 relic from FTX Lab stock');
+  assert.equal(labStock.slots.B3.id, 'shop_upgrade', 'getShopStock resolves B3 upgrade ticket');
+  assert.equal(labStock.slots.B4.id, 'shop_remove', 'getShopStock resolves B4 remove ticket');
+
+  const mkV8VendModal = () => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal vend'),
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel === 'button.hot:not(.key)') {
+        return [
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'A1 ' : '') },
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'A2 ' : '') },
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'B1 比特币白皮书' : '') },
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'B3 Code Review' : '') },
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'B4 git rm' : '') },
+        ];
+      }
+      return [];
+    },
+  });
+  const v8VendScan = scanActiveChoices(mkDoc([mkV8VendModal()]), new Map(), labStock);
+  assert.deepEqual(
+    v8VendScan?.entries.map(x => `${x.kind}:${x.id}`),
+    ['card:bankrupt', 'card:fc_chain', 'relic:whitepaper', 'service:shop_upgrade', 'service:shop_remove'],
+    'scanActiveChoices parses V8 3D Vending Machine .hot:not(.key) buttons + live stock (cards, relics, B3/B4 tickets)'
+  );
+
+  // `bankrupt` full-heal tonic scores 94+ at low HP (22/75), drops to 16 at full HP, and 15 in God Mode!
+  r = advApi.evaluatePicks('mixed', [{ id: 'bankrupt', kind: 'card', price: 35 }, { id: 'println', kind: 'card', price: 45 }], { shop: true });
+  assert.equal(r.best.id, 'bankrupt', 'ranks bankrupt full-heal tonic #1 at 22/75 HP');
+  assert.equal(r.results[0].tag, 'Full Heal!', 'labels low-HP bankrupt tonic as Full Heal!');
+  advState.run.hp = 75;
+  r = advApi.evaluatePicks('card', [{ id: 'bankrupt', price: 35 }], { shop: true });
+  assert.equal(r.results[0].score, 16, 'scores bankrupt tonic at 16 when already at full HP');
+  assert.equal(r.results[0].tag, 'Full HP', 'labels full-HP bankrupt tonic as Full HP');
+  advH.cfg.godMode = true;
+  r = advApi.evaluatePicks('card', [{ id: 'bankrupt', price: 35 }], { shop: true });
+  assert.equal(r.results[0].tag, 'God Mode', 'labels bankrupt tonic as God Mode when godMode is ON');
+  advH.cfg.godMode = false;
+
+  // Ch3 defensive powers (`st_node`, `st_multisig`, `fc_archive`) count toward `profile.blocks` (no bogus `Needs Block`!)
+  r = advApi.evaluatePicks('card', [{ id: 'borrowck' }]);
+  assert.ok(!r.results[0].reasons.includes('Needs Block'), 'counts st_node/st_multisig/fc_archive toward profile.blocks');
+
+  // `lv_margin` `-hp` upgrade no longer double-counts with redundant `Less Self-Dmg` label!
+  r = advApi.evaluatePicks('upgrade', [{ id: 'lv_margin' }]);
+  assert.ok(!r.results[0].reasons.includes('Less Self-Dmg'), 'does not double-count lv_margin -hp upgrade with redundant Less Self-Dmg');
+
+  console.log('  [PASS] all 154 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
@@ -4039,6 +4121,9 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
     zero_cost: { id: 'zero_cost', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: [], n: { draw: 2 }, up: { draw: 3 } },
     gc: { id: 'gc', type: 'attack', target: 'all', cost: 1, rarity: 'uncommon', school: 'neutral', kw: [], n: { dmg: 8 }, up: { dmg: 11 } },
     iter: { id: 'iter', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: [], n: { dmg: 3, times: 3 }, up: { times: 4 } },
+    tr_take: { id: 'tr_take', type: 'skill', target: 'self', cost: 0, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { pct: 50 } },
+    tr_up: { id: 'tr_up', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 5, cash: 250, hurt: 10 } },
+    tr_down: { id: 'tr_down', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 5, cash: 250, hurt: 10 } },
   };
   class CoopBattleProto {
     outgoing(d) { return d; }
@@ -5344,6 +5429,50 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   remoteBv.run.ch = 1;
   remoteB.base.lev = null;
 
+  // 7r. Co-op Alameda real-time mirror (`rawB.mirror` / `bv.live` object), seat-owned bets, `mirror.fore`, & Co-op Dash walking guard!
+  remoteB.turn = 12;
+  remoteBv.run.ch = 3;
+  remoteB.rule = { live: true };
+  remoteB.enemies = [];
+  remoteB.mirror = {
+    p: 105,
+    her: { side: 1, liq: 95 },
+    bets: [
+      { side: 1, entry: 100, s: 1 }, // Teammate seat 1's winning bet (NOT ours!)
+      { side: -1, entry: 100, s: 0 }, // Our seat 0's losing bet
+    ],
+    mode: { key: 'make', dir: 1 },
+    fx: { news: 5 },
+    fore: [[1, 94]],
+    ahead(bt) { return (this.p - bt.entry) * bt.side > 0; },
+  };
+  remoteBv.live = { on: false, walking: false, L: remoteB.mirror };
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 12,
+    energy: 2,
+    enemies: [],
+    hand: [
+      { uid: 102, id: 'tr_take', cost: 0, playable: true },
+      { uid: 103, id: 'tr_up', cost: 1, playable: true },
+      { uid: 104, id: 'tr_down', cost: 1, playable: true },
+    ],
+  };
+  assert.equal(coopApi.getBattleHint(), null, 'Co-op Alameda waits while bv.live.on is false (intro cutscene)');
+  remoteBv.live = { on: true, walking: true, L: remoteB.mirror };
+  assert.equal(coopApi.getBattleHint(), null, 'Co-op Dash/Live waits while bv.live.walking is true');
+  remoteBv.live = { on: true, walking: false, L: remoteB.mirror };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'tr_down', 'Co-op Alameda ignores teammate winning bet for tr_take and follows mirror.fore (105->94) for tr_down');
+  remoteB.mirror.bets = [{ side: 1, entry: 100, s: 0 }];
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'tr_take', 'Co-op Alameda fires tr_take immediately when own seat-0 bet is winning with 0 enemies');
+  assert.equal(ch.reason, 'TAKE PROFIT', 'labels Co-op Alameda cashout as TAKE PROFIT');
+  remoteB.mirror = null;
+  remoteB.rule = {};
+  remoteBv.live = true;
+  remoteBv.run.ch = 1;
+
   // Leaving co-op restores solo mode cleanly
   onlineState.room = null;
   coopState.run = { hp: 62, maxHp: 62, gold: 40, deck: [], relics: [] };
@@ -5352,7 +5481,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 174 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 179 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

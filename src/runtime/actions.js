@@ -185,6 +185,47 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
           }))
         : [],
 
+    getShopStock() {
+      const r = STATE?.run;
+      const stock = !STATE?.wv && r?.lab ? r.lab : (STATE?.world?.s?.stock || r?.lab || null);
+      if (!stock) return null;
+      const rate = stock.rate || 1;
+      const gold = r?.gold ?? 0;
+      const ownedRelics = new Set(r?.relics || []);
+      const slots = {};
+      if (Array.isArray(stock.cards)) {
+        stock.cards.forEach((c, idx) => {
+          if (!c || c.sold) return;
+          const price = Math.round((c.price || 0) * rate);
+          slots[`A${idx + 1}`] = {
+            kind: 'card',
+            id: c.id,
+            up: !!c.up,
+            bugs: Array.isArray(c.bugs) ? c.bugs : [],
+            price,
+            poor: gold < price,
+          };
+        });
+      }
+      if (Array.isArray(stock.relics)) {
+        stock.relics.forEach((rid, idx) => {
+          if (!rid || ownedRelics.has(rid)) return;
+          const price = Math.round((RELICS?.[rid]?.price || 0) * rate);
+          slots[`B${idx + 1}`] = {
+            kind: 'relic',
+            id: rid,
+            price,
+            poor: gold < price,
+          };
+        });
+      }
+      const upPrice = Math.round((55 + (stock.upgraded || 0) * 20) * rate);
+      const rmPrice = Math.round((50 + (stock.removed || 0) * 25) * rate);
+      slots.B3 = { kind: 'service', id: 'shop_upgrade', price: upPrice, poor: gold < upPrice };
+      slots.B4 = { kind: 'service', id: 'shop_remove', price: rmPrice, poor: gold < rmPrice };
+      return { gold, rate, slots };
+    },
+
     // --- Combat Actions ---
     instantWin() {
       if (isOnlineMode(S)) return false;

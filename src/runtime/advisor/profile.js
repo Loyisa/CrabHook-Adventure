@@ -114,13 +114,23 @@ export function analyzeRunProfile(H, S) {
       if (d.ds && typeof baseCost === 'number' && baseCost >= 2) ds2CostAttacks++;
     }
     if (d.type === 'power') powers++;
-    if ((n.block || 0) > 0 || (n.tb || 0) > 0 || (n.mb || 0) > 0 || d.id === 't_double' || d.id === 't_anchor' || d.id === 't_freeze') {
+    if (
+      (n.block || 0) > 0 ||
+      (n.tb || 0) > 0 ||
+      (n.mb || 0) > 0 ||
+      d.id === 't_double' ||
+      d.id === 't_anchor' ||
+      d.id === 't_freeze' ||
+      d.id === 'st_node' ||
+      d.id === 'st_multisig' ||
+      d.id === 'fc_archive'
+    ) {
       blocks++;
       if (n.wear == null) nonWearBlocks++;
     }
     if ((n.draw || 0) > 0 || (n.td || 0) > 0 || d.id === 'p_deploy' || d.id === 'ds_open' || d.id === 'ds_distill' || d.id === 'st_genesis' || d.id === 'st_stake' || d.id === 'st_airdrop') draws++;
     if ((n.en || 0) > 0 || (n.e || 0) > 0 || (n.me || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly' || d.id === 'p_merge' || d.id === 'ds_price' || d.id === 'st_genesis' || d.id === 'lv_perp') energies++;
-    if ((d.target === 'all' && (n.dmg != null || baseId === 'gc')) || d.id === 'ds_throw') aoes++;
+    if ((d.target === 'all' && (n.dmg != null || baseId === 'gc')) || d.id === 'ds_throw' || d.id === 'fc_debunk') aoes++;
     if ((n.vuln || 0) > 0 || d.id === 'x_mock') vulns++;
     if (Array.isArray(c.bugs) && c.bugs.includes('blood')) bloodBugs++;
     if ((n.weak || 0) > 0) weaks++;

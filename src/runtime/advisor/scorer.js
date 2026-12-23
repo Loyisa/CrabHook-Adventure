@@ -300,6 +300,45 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     return { id, kind: 'card', score: 0, reasons: ['Junk'], tag: 'Junk' };
   }
 
+  // Shop full-heal tonic (`bankrupt` / `def.tonic`): heals immediately to 100% HP without entering the deck!
+  if (def.tonic || id === 'bankrupt') {
+    const price = Number(opts.price ?? cardInput?.price ?? 0);
+    const affordable = cardInput?.poor ? false : (price <= 0 || profile.gold >= price);
+    let score = 32;
+    let tag = 'High HP';
+    if (profile.godMode || profile.isDarkSlay) {
+      score = 15;
+      tag = profile.godMode ? 'God Mode' : 'Full Heal Mode';
+    } else if (profile.hpPct >= 0.92) {
+      score = 16;
+      tag = 'Full HP';
+    } else if (profile.hpPct < 0.45) {
+      score = 94;
+      tag = 'Full Heal!';
+    } else if (profile.hpPct < 0.65) {
+      score = 80;
+      tag = 'Full Heal';
+    } else if (profile.hpPct < 0.8) {
+      score = 58;
+      tag = 'Heal Tonic';
+    }
+    if (price > 0 && score >= 50) {
+      if (price <= 40) score += 4;
+      else if (price >= 95) score -= 12;
+    }
+    const rawScore = Math.round(score);
+    return {
+      id,
+      kind: 'card',
+      score: clamp(rawScore, 1, 99),
+      _raw: rawScore,
+      affordable,
+      price,
+      reasons: [tag],
+      tag,
+    };
+  }
+
   const baseId = def.pic || def.id;
   const stats = up && def.up ? { ...(def.n || {}), ...def.up } : (def.n || {});
   const kw = def.kw || [];
@@ -1239,7 +1278,6 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   if (chargeGain > 0) add(profile.isDark && !profile.infLight ? 14 : -14, `+${chargeGain} Light`);
 
   if (def.up.upRare) add(20, 'Upgraded Pool');
-  if (n1.hp != null && n0.hp != null && n1.hp < n0.hp && !profile.godMode) add(10, 'Less Self-Dmg');
 
   if (BASIC_FILLERS.has(id)) add(-14, 'Basic Starter');
   if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-18, '1 Wear Left');

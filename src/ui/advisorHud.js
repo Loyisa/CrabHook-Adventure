@@ -206,7 +206,7 @@ function matchShopServiceId(el) {
   return null;
 }
 
-export function scanActiveChoices(doc, nameToId) {
+export function scanActiveChoices(doc, nameToId, shopStock = null) {
   if (!doc) return null;
   // Scope strictly to the topmost visible `.modal` in the Vue modal stack (`qf`),
   // so stacked modals (e.g. Shop -> Shredder/Press/Peek/Settings/Deck) NEVER bleed background pills through!
@@ -344,41 +344,72 @@ export function scanActiveChoices(doc, nameToId) {
     if (entries.length) return { kind: shopCards.length ? 'mixed' : 'relic', shop: true, entries };
   }
 
-  // 5. Chapter 2 Vending Machine (`.modal.vend .inside .slot` + `.ptag` prices)
-  const vendModal = topModal.classList?.contains('vend') ? topModal.querySelector('.inside') : null;
-  if (vendModal) {
-    const priceByCode = new Map();
-    for (const ptag of vendModal.querySelectorAll('.ptag:not(.sold)')) {
-      const code = (ptag.querySelector('b')?.textContent || '').trim();
-      if (!code) continue;
-      const numText = (ptag.textContent || '').replace(code, '');
-      priceByCode.set(code, parsePriceText(numText));
-    }
-    const entries = [];
-    for (const slot of vendModal.querySelectorAll('.slot')) {
-      const btn = slot.querySelector('button.goods');
-      if (!btn) continue;
-      const codeM = (btn.getAttribute('aria-label') || '').match(/^([A-Z]\d)/);
-      const code = codeM?.[1] || '';
-      const price = code ? (priceByCode.get(code) || 0) : 0;
-      const poor = slot.classList.contains('poor');
-      const cardEl = btn.querySelector('.card[data-id]');
-      if (cardEl) {
-        entries.push({
-          el: slot,
-          kind: 'card',
-          id: cardEl.getAttribute('data-id'),
-          up: cardEl.classList.contains('up'),
-          bugs: extractCardBugs(cardEl),
-          price,
-          poor,
-        });
-        continue;
+  // 5. Chapter 2 & Chapter 3 Vending Machine (`.modal.vend`):
+  //    - V8 3D closeup vending machine renders `<button class="hot" aria-label="A1 ...">` overlays (excluding keypad `.hot.key`),
+  //      backed by live `STATE.world.s.stock` / `STATE.run.lab` (`shopStock.slots`).
+  //    - Legacy V4-V7 2D vending machine renders `.inside .slot` + `.ptag` prices.
+  if (topModal.classList?.contains('vend')) {
+    const hotBtns = [...topModal.querySelectorAll('button.hot:not(.key)')].filter(el => !el.disabled);
+    if (hotBtns.length) {
+      const entries = [];
+      for (const btn of hotBtns) {
+        const label = String(btn.getAttribute('aria-label') || '').trim();
+        const codeM = label.match(/^([AB]\d)\b/);
+        const code = codeM?.[1] || '';
+        if (!code) continue;
+        const slot = shopStock?.slots?.[code];
+        if (slot) {
+          entries.push({ el: btn, ...slot });
+          continue;
+        }
+        // Fallback when live stock wasn't supplied (e.g. unit tests or relic/ticket aria-labels)
+        const rest = label.slice(code.length).trim();
+        if (code === 'B3') {
+          entries.push({ el: btn, kind: 'service', id: 'shop_upgrade', price: 0, poor: false });
+        } else if (code === 'B4') {
+          entries.push({ el: btn, kind: 'service', id: 'shop_remove', price: 0, poor: false });
+        } else if (code.startsWith('B') && rest && nameToId?.has(rest)) {
+          entries.push({ el: btn, kind: 'relic', id: nameToId.get(rest), price: 0, poor: false });
+        }
       }
-      const rid = extractRelicId(btn, nameToId);
-      if (rid) entries.push({ el: slot, kind: 'relic', id: rid, price, poor });
+      if (entries.length) return { kind: 'mixed', shop: true, entries };
     }
-    if (entries.length) return { kind: 'mixed', shop: true, entries };
+
+    const vendModal = topModal.querySelector('.inside');
+    if (vendModal) {
+      const priceByCode = new Map();
+      for (const ptag of vendModal.querySelectorAll('.ptag:not(.sold)')) {
+        const code = (ptag.querySelector('b')?.textContent || '').trim();
+        if (!code) continue;
+        const numText = (ptag.textContent || '').replace(code, '');
+        priceByCode.set(code, parsePriceText(numText));
+      }
+      const entries = [];
+      for (const slot of vendModal.querySelectorAll('.slot')) {
+        const btn = slot.querySelector('button.goods');
+        if (!btn) continue;
+        const codeM = (btn.getAttribute('aria-label') || '').match(/^([A-Z]\d)/);
+        const code = codeM?.[1] || '';
+        const price = code ? (priceByCode.get(code) || 0) : 0;
+        const poor = slot.classList.contains('poor');
+        const cardEl = btn.querySelector('.card[data-id]');
+        if (cardEl) {
+          entries.push({
+            el: slot,
+            kind: 'card',
+            id: cardEl.getAttribute('data-id'),
+            up: cardEl.classList.contains('up'),
+            bugs: extractCardBugs(cardEl),
+            price,
+            poor,
+          });
+          continue;
+        }
+        const rid = extractRelicId(btn, nameToId);
+        if (rid) entries.push({ el: slot, kind: 'relic', id: rid, price, poor });
+      }
+      if (entries.length) return { kind: 'mixed', shop: true, entries };
+    }
   }
 
   // 6. Hard Mode AI Forge (`.modal.gpt`): Stage 1 (Prompt selection) & Stage 2 (Generated card Take / Redo / Drop)
@@ -580,6 +611,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
           'KILL ALL', 'CLEAR WAVE', 'KILL', 'KILL +HEAL', 'KILL +1E',
           'INTERRUPT', 'CRACK SHELL', 'STRIP BLOCK', 'ANTI-REVIVE',
           'APPLY VULN', 'WEAKEN FOE', 'CONFUSE', 'RESET LOOP', 'NO SPLIT', 'UNLOCK', 'REWRITE AI',
+          'CANCEL FOE', 'HALVE HP',
         ]);
         pills.push({
           cls: 'target',
@@ -756,7 +788,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     if (!cfg.agi || !api.evaluatePicks) return clear();
 
     refreshRelicIndex(api);
-    const detected = scanActiveChoices(document, nameToId);
+    const detected = scanActiveChoices(document, nameToId, api.getShopStock?.());
     if (!detected?.bench) {
       benchState.modalEl = null;
       benchState.doneSlots.clear();

@@ -761,12 +761,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     const hurt = (stats.hurt || 4) * (b.flags?.front === 'panic' ? 2 : 1);
     score = 320 + hurt * 15 + (stats.gold || 0) * 6 + (def.id === 'fn_viral' ? 80 : 0) + (hasMelonFoe ? 90 : 0);
   } else if (def.trade && b.live) {
-    // Chapter 3 Alameda Real-Time K-Line Trading Boss (`tr_*` cards):
+    // Chapter 3 Alameda Real-Time K-Line Trading Boss (`tr_*` cards, both Solo `RS` and Co-op `VS` mirror):
     const live = b.live;
     const her = live.her;
     const fx = live.fx || {};
-    const bets = Array.isArray(live.bets) ? live.bets : [];
-    const hasWinningBet = bets.some(bt => typeof live.ahead === 'function' && live.ahead(bt));
+    const allBets = Array.isArray(live.bets) ? live.bets : [];
+    const bets = b.far ? allBets.filter(bt => bt.s == null || bt.s === b.meSeat) : allBets;
+    const isAhead = bt => (typeof live.ahead === 'function' ? live.ahead(bt) : (live.p - bt.entry) * bt.side > 0);
+    const hasWinningBet = bets.some(isAhead);
     const hasActiveBet = bets.length > 0;
     const hpLow = playerHp < playerMaxHp * 0.7;
     if (def.id === 'tr_take') {
@@ -788,18 +790,41 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score = liquidatesHer ? 880 : helpsBet ? 700 : -10;
     } else if (def.id === 'tr_up' || def.id === 'tr_down') {
       const betDir = def.id === 'tr_up' ? 1 : -1;
+      let forecastDir = 0;
+      if (fx.news > 0 && live.p != null) {
+        let pts = null;
+        if (typeof live.forecast === 'function') {
+          try { pts = live.forecast(5); } catch {}
+        } else if (Array.isArray(live.fore) && live.fore.length) {
+          pts = live.fore;
+        }
+        if (Array.isArray(pts) && pts.length) {
+          const lastPt = pts[pts.length - 1];
+          const endP = typeof lastPt === 'number' ? lastPt : (lastPt?.p ?? lastPt?.[1]);
+          if (typeof endP === 'number' && Math.abs(endP - live.p) > 0.2) {
+            forecastDir = endP > live.p ? 1 : -1;
+          }
+        }
+      }
       const trendDir = live.mode?.key === 'trend' ? live.mode.dir : (live.mode?.key === 'ramp' ? 1 : 0);
-      const meanRevDir = live.anchor && live.p ? (live.p < live.anchor ? 1 : -1) : 0;
+      const refAnchor =
+        live.anchor ??
+        (Array.isArray(live.candles) && live.candles.length
+          ? live.candles.reduce((s, cd) => s + (cd.c ?? live.p), 0) / live.candles.length
+          : null);
+      const meanRevDir = refAnchor && live.p ? (live.p < refAnchor ? 1 : -1) : 0;
       const snapDir = live.mode?.key === 'snap' ? meanRevDir : 0;
       const hasSqueeze = b.hand.some(h => h.id === 'tr_squeeze' || (her && ((her.side === 1 && h.id === 'tr_dump') || (her.side === -1 && h.id === 'tr_pump'))));
-      const goodDir = Boolean(
-        (trendDir && betDir === trendDir) ||
-        (snapDir && betDir === snapDir) ||
-        (her && hasSqueeze && betDir === -her.side) ||
-        (!trendDir && !snapDir && betDir === meanRevDir)
-      );
+      const goodDir = forecastDir
+        ? betDir === forecastDir
+        : Boolean(
+            (trendDir && betDir === trendDir) ||
+            (snapDir && betDir === snapDir) ||
+            (her && hasSqueeze && betDir === -her.side) ||
+            (!trendDir && !snapDir && betDir === meanRevDir)
+          );
       const riskyLethal = !goodDir && !H.cfg.godMode && !(fx.stop > 0) && !(fx.lazy > 0) && playerHp <= (stats.hurt || 10) + 4;
-      score = goodDir ? 540 : (riskyLethal ? -10 : 120);
+      score = goodDir ? (forecastDir ? 680 : 540) : (riskyLethal ? -10 : 120);
     } else if (def.id === 'tr_flash') {
       const hasEnergyTarget = b.hand.some(
         h => h !== card && !h.neg && (Number(b.cost(h)) || 0) >= 1 && h.id !== 'tr_take' && h.id !== 'tr_pure' && h.id !== 'tr_halt'
@@ -818,7 +843,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         const backSteps = Math.round((stats.s || 5) / 0.05);
         const prevP = trail[Math.max(0, trail.length - backSteps)];
         const prevLiquidatesHer = Boolean(her && prevP != null && (prevP - her.liq) * her.side <= 0);
-        const curWins = bets.filter(bt => typeof live.ahead === 'function' && live.ahead(bt)).length;
+        const curWins = bets.filter(isAhead).length;
         const prevWins = prevP != null ? bets.filter(bt => (prevP - bt.entry) * bt.side > 0).length : 0;
         const curDist = her ? (live.p - her.liq) * her.side : 999;
         const prevDist = her && prevP != null ? (prevP - her.liq) * her.side : 999;
@@ -828,7 +853,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             ? 760
             : (her && prevDist < curDist - 1.5 && prevWins >= curWins ? 560 : -10);
       } else {
-        const losingBet = bets.some(bt => typeof live.ahead === 'function' && !live.ahead(bt));
+        const losingBet = bets.some(bt => !isAhead(bt));
         score = losingBet ? 640 : -10;
       }
     } else if (def.id === 'tr_gc') {

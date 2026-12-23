@@ -478,11 +478,15 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   // Future-proof `clone` infinite loop & `clone`+`fork_fork+` super-loop synergies (gated on live `pickOf` probes)
   if (!opts.inDeck) {
     if (id === 'clone' && profile.cloneLoopLegal && profile.cloneCount === 1) {
-      add(profile.hasCloneLoopPayoff ? 24 : 14, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
+      add(profile.hasCloneLoopPayoff ? 34 : 22, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
+    } else if (id === 'clone' && profile.cloneLoopLegal && profile.cloneCount === 2) {
+      add(profile.hasCloneLoopPayoff ? 16 : 10, 'Loop Reliability');
     } else if (id === 'clone' && profile.forkCloneLegal && profile.forkForkCount >= 1 && profile.cloneCount === 0) {
-      add(24, 'Clone Super-Loop');
+      add(28, 'Clone Super-Loop');
+    } else if (id === 'clone' && profile.cloneLoopLegal && profile.cloneCount === 0 && profile.hasCloneLoopPayoff) {
+      add(10, 'Clone Payoff');
     } else if (id === 'fork_fork' && profile.forkCloneLegal && profile.cloneCount >= 1) {
-      add(24, 'Clone Super-Loop');
+      add(28, 'Clone Super-Loop');
     } else if (id === 'fork_upstream' && profile.cloneLoopLegal && profile.cloneCount >= 1) {
       add(14, 'Clone Upstream');
     }
@@ -883,6 +887,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
     case 'thermal':
       if (profile.hasCloneLoopEngine) add(24, 'Clone Loop Win');
       else if (profile.zeroCost >= 3 || profile.draws >= 3) add(14, 'Spam -> Energy');
+      else if (profile.cloneCount >= 1) add(8, 'Clone Setup');
       else add(4, 'Long-Fight E');
       break;
     case 'standing':

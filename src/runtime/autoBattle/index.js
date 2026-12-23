@@ -127,20 +127,44 @@ export function createAutoBattle(H, S, env = {}) {
           const modalUids = new Set(modalBtns.map(el => Number(el.getAttribute('data-uid'))));
           const bCheck = rawB.far ? adaptBattle(S, bv, rawB, autoPlaysThisTurn) : rawB;
           if (!bCheck) return null;
-          if (lastPickHint && lastPickHint.battle === rawB && lastPickHint.turn === bCheck.turn && modalUids.has(lastPickHint.pickUid)) {
+          if (
+            lastPickHint &&
+            lastPickHint.battle === rawB &&
+            lastPickHint.turn === bCheck.turn &&
+            modalUids.has(lastPickHint.pickUid) &&
+            (lastPickHint.sourceUid == null || !modalUids.has(lastPickHint.sourceUid))
+          ) {
             return {
               type: 'pick',
               pickUid: lastPickHint.pickUid,
               cardId: lastPickHint.cardId,
-              reason: 'BEST PICK',
+              reason: lastPickHint.reason === 'CLONE LOOP' ? 'CLONE LOOP' : 'BEST PICK',
             };
           }
           // Fallback if the user manually played a different `pick` card than our top hint:
           const sourceCard = (bCheck.hand || []).find(c => !modalUids.has(c.uid) && CARDS[c.id]?.pick);
           if (sourceCard) {
-            const uid = helpers.pickSecondaryCard(bCheck, sourceCard, CARDS[sourceCard.id]);
+            const aliveCheck = bCheck.alive();
+            const ctxCheck = aliveCheck.length ? analyzeTurnContext(effH, S, helpers, bCheck, aliveCheck, autoPlaysThisTurn) : null;
+            const sDef = CARDS[sourceCard.id];
+            const sCost = Number(bCheck.cost(sourceCard)) || 0;
+            const isSuper = Boolean(
+              ctxCheck?.cloneForkSuperActive &&
+              !ctxCheck.hasReadyFreeSuperPayload &&
+              ((ctxCheck.superLoopState === 'A' && sDef.id === 'clone' && (sCost === 0 || ctxCheck.canPay1IgniteCloneLoop)) ||
+                (ctxCheck.superLoopState === 'B' && sDef.id === 'fork_fork' && sourceCard.up && sCost === 0) ||
+                (ctxCheck.superLoopState === 'C' && sDef.id === 'clone' && sCost === 0))
+            );
+            const superPick = !isSuper ? null : ctxCheck.superLoopState === 'A' ? 'fork_fork' : ctxCheck.superLoopState === 'B' ? 'clone' : 'payload';
+            const allowLoop = Boolean(
+              !isSuper &&
+              ctxCheck?.cloneLoopActive &&
+              ((sDef.id === 'clone' && (ctxCheck.cloneLoopReady ? sCost === 0 : ctxCheck.canPay1IgniteCloneLoop)) ||
+                (sDef.id === 'fork_fork' && ctxCheck.canForkIgniteLoop))
+            );
+            const uid = helpers.pickSecondaryCard(bCheck, sourceCard, sDef, { allowCloneLoop: allowLoop, superLoopPick: superPick, ctx: ctxCheck });
             if (uid != null && modalUids.has(uid)) {
-              return { type: 'pick', pickUid: uid, cardId: sourceCard.id, reason: 'BEST PICK' };
+              return { type: 'pick', pickUid: uid, cardId: sourceCard.id, reason: isSuper || allowLoop ? 'CLONE LOOP' : 'BEST PICK' };
             }
           }
         }
@@ -431,6 +455,14 @@ export function createAutoBattle(H, S, env = {}) {
 
     // If the player already opened the DeepSeek `#genpick` panel manually, always highlight the best card inside it!
     if (ignoreAutoFlag && b.gen && b.recent?.length && doc?.querySelector('#genpick .row > button')) {
+      if (ctx.genIgniteCloneIdx >= 0 && b.recent[ctx.genIgniteCloneIdx]) {
+        return finalizeAction({
+          type: 'generate',
+          pickIdx: ctx.genIgniteCloneIdx,
+          cardId: b.recent[ctx.genIgniteCloneIdx]?.id || '',
+          reason: 'GEN LOOP',
+        });
+      }
       let pickIdx = 0;
       let pickVal = -1;
       for (let i = 0; i < b.recent.length; i++) {
@@ -509,14 +541,24 @@ export function createAutoBattle(H, S, env = {}) {
     }
 
     const locksOutTab = ctx.craft === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
-    if (!best || locksOutTab || best.score < 800) {
+    const canGenIgniteLoopNow = Boolean(
+      ctx.genIgniteCloneIdx >= 0 && best?.reason !== 'KILL ALL' && best?.reason !== 'CLEAR WAVE'
+    );
+    if (!best || locksOutTab || canGenIgniteLoopNow || best.score < 800) {
       const tabAct = decideTabAction(!best || locksOutTab);
       if (tabAct) return finalizeAction(tabAct);
     }
 
     if (best) {
       if (!isEndedHolding && best.pickUid != null) {
-        lastPickHint = { battle: rawB, turn: b.turn, pickUid: best.pickUid, cardId: best.card.id };
+        lastPickHint = {
+          battle: rawB,
+          turn: b.turn,
+          sourceUid: best.card.uid,
+          pickUid: best.pickUid,
+          cardId: best.card.id,
+          reason: best.reason || 'BEST PICK',
+        };
       }
       let mateSeat = -1;
       let toSeat = -1;

@@ -135,6 +135,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasPlayableSelfDmg,
     cloneLoopAvailable,
     cloneLoopReady,
+    canPay1IgniteCloneLoop,
     canForkIgniteLoop,
     hasPlayableLoopEnablerPower,
     cloneLoopDirectKill,
@@ -287,7 +288,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const isSuperLoopStep = Boolean(
     cloneForkSuperActive &&
     !hasReadyFreeSuperPayload &&
-    ((superLoopState === 'A' && def.id === 'clone' && costNum === 0) ||
+    ((superLoopState === 'A' && def.id === 'clone' && (costNum === 0 || canPay1IgniteCloneLoop)) ||
       (superLoopState === 'B' && def.id === 'fork_fork' && card.up && costNum === 0) ||
       (superLoopState === 'C' && def.id === 'clone' && costNum === 0))
   );
@@ -301,7 +302,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const isCloneLoopPlay = Boolean(
     isSuperLoopStep ||
     (cloneLoopActive &&
-      ((def.id === 'clone' && cloneLoopReady && costNum === 0) ||
+      ((def.id === 'clone' && (cloneLoopReady ? costNum === 0 : canPay1IgniteCloneLoop)) ||
         (def.id === 'fork_fork' && canForkIgniteLoop)))
   );
   let pickUid = null;
@@ -927,12 +928,105 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       // Doubles craft (e.g. 2 -> 4 unlocks `hand_kata` 3rd hit!)
       score += craft * 45 + (craft < 3 && craft * 2 >= 3 ? 160 : 0);
     }
-    if (def.id === 'fork_fork') {
+    // Dynamic value-based scoring for `clone` & `fork_fork`:
+    // 1) Infinite loop plays (`CLONE LOOP`) score 1500+ so they beat ordinary draw/energy fillers (while still yielding to `KILL ALL` & loop-enabler powers!).
+    // 2) Normal copy plays score dynamically from the ACTUAL picked target (`evalCopyTargetValue`), so copying `coffee`/`x_token`/`zero_cost`/`ds_charge`/`x_rewrite`/`t_double`
+    //    ALWAYS happens BEFORE playing the target card itself (preventing the target from leaving hand before it gets copied!).
+    const scoreCopyCard = isFork => {
       if (isCloneLoopPlay) {
-        score += 680 + (card.temp ? 40 : 0);
-      } else {
-        score += H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : 610;
+        return 1500 + (card.temp ? 40 : 0);
       }
+      if (H.cfg.infEnergy && autoPlaysThisTurn >= 10) return -20;
+      const picked = pickUid != null ? b.hand.find(c => c.uid === pickUid) : null;
+      const pDef = picked ? CARDS[picked.id] : null;
+      const pVal = picked ? helpers.evalCopyTargetValue(b, picked, ctx) : 0;
+      const pStats = picked && pDef ? getCardStats(b, picked, pDef) : {};
+      const pBaseC = picked && pDef ? (picked.up && pDef.up?.cost != null ? pDef.up.cost : pDef.cost) : 0;
+      const pEn = pDef && pDef.id !== 'later' && pDef.id !== 'dk_shutdown' && pDef.id !== 'dk_nap' && pDef.id !== 'ds_upper'
+        ? (pStats.en || pStats.e || pStats.me || 0)
+        : 0;
+      const pDraw = (pStats.draw || 0) + (pStats.td || 0);
+      const isEnergyEngineTarget = pEn > 0;
+      const isDrawEngineTarget = pDraw >= 2 && b.hand.length <= 7;
+      const isUltraPriorityTarget = Boolean(
+        pDef && (pDef.id === 's_plug' || pDef.id === 'inj_system' || pDef.id === 'p_restore' || pDef.id === 'd_catch')
+      );
+      const isHighSetupTarget = Boolean(
+        pDef &&
+        (pDef.type === 'power' ||
+          pDef.id === 'ds_open' ||
+          pDef.id === 'ds_distill' ||
+          pDef.id === 'ds_r1' ||
+          pDef.id === 'ds_price' ||
+          pDef.id === 'ds_roar' ||
+          pDef.id === 'dk_strobe' ||
+          pDef.id === 'dk_torch' ||
+          pDef.id === 'dk_paper' ||
+          pDef.id === 'x_mock' ||
+          pDef.id === 'inj_tokens' ||
+          pDef.id === 'x_short' ||
+          pDef.id === 'online' ||
+          pDef.id === 'deprecated' ||
+          pDef.id === 'macro' ||
+          pDef.id === 'tab_accept' ||
+          pDef.id === 'x_paste' ||
+          pDef.id === 's_audit' ||
+          pDef.id === 'p_power' ||
+          pDef.id === 'p_pair' ||
+          pDef.id === 'p_canary' ||
+          pDef.id === 'fork_upstream')
+      );
+      if (costNum === 0) {
+        let sc = Math.max(610, 240 + pVal * 2.2);
+        // Copy 0-cost energy/draw/setup/power/special targets BEFORE playing them (so they don't leave hand before getting cloned!)
+        if ((isEnergyEngineTarget || isUltraPriorityTarget) && b.hand.length <= 9) sc += 900;
+        else if ((isDrawEngineTarget || isHighSetupTarget) && b.hand.length <= 9) sc += 620;
+        return sc;
+      }
+      // Lethal-survival guard for 1-cost unupgraded `clone`: never spend our LAST energy cloning a non-defensive,
+      // non-lethal card when blocking saves us from dying this turn!
+      const pGivesDefense = Boolean(
+        pDef &&
+        ((pStats.block || 0) + (pStats.tb || 0) > 0 ||
+          (pStats.confuse || 0) > 0 ||
+          pDef.id === 'd_catch' ||
+          pDef.id === 't_freeze' ||
+          (pDef.id === 't_double' && curBlock > 0))
+      );
+      const pKillsLethal = Boolean(
+        picked &&
+        pDef &&
+        !soloUltra &&
+        alive.length === 1 &&
+        (pDef.type === 'attack' || pStats.dmg != null) &&
+        !willEnemyRevive(b, alive[0]) &&
+        estimateCardDamage(b, picked, pDef, pStats, alive[0], junkCount, pBaseC, handJunkCount) >=
+          alive[0].hp + (alive[0].block || 0) + (alive[0].st?.shell || 0)
+      );
+      const wouldDieWithoutBlock = Boolean(
+        !H.cfg.godMode &&
+        !isLastStand &&
+        b.energy === costNum &&
+        needBlock > 0 &&
+        playerHp - endTurnSelfDmg <= needBlock &&
+        hasPlayableBlock &&
+        !pGivesDefense &&
+        !pKillsLethal
+      );
+      if (wouldDieWithoutBlock) return 80;
+
+      // 1-cost unupgraded `clone`: score dynamically by the value of the free copy it spawns!
+      let sc = Math.min(760, Math.max(120, pVal * 2.4));
+      if (isEnergyEngineTarget && pEn >= 2 && b.hand.length <= 9) sc = Math.max(sc, 1520);
+      else if (isUltraPriorityTarget && pVal >= 120 && b.hand.length <= 9) sc = Math.max(sc, 1280);
+      else if (isHighSetupTarget && pVal >= 100 && b.hand.length <= 9) sc = Math.max(sc, 950);
+      else if (typeof pBaseC === 'number' && pBaseC >= 2 && pVal >= 75) sc = Math.max(sc, 380 + pVal);
+      else if (isHighSetupTarget && pVal >= 80) sc = Math.max(sc, 360 + pVal);
+      else if (isFork) sc = Math.max(sc, 610);
+      return sc;
+    };
+    if (def.id === 'fork_fork') {
+      score += scoreCopyCard(true);
     }
     if (def.id === 'fork_upstream') score += 320;
     if (def.id === 'fork_star') score += 110;
@@ -1352,12 +1446,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       if (benchFinishesTarget) score += 1200;
     }
     if (def.id === 'clone') {
-      if (isCloneLoopPlay) {
-        // Always play `temp` `clone` first so it exhausts (`drop`/`raii`) and triggers `gpl` (+2 block), keeping permanent `clone` as template!
-        score += 680 + (card.temp ? 40 : 0);
-      } else {
-        score += H.cfg.infEnergy && autoPlaysThisTurn >= 10 ? -20 : (costNum === 0 ? 610 : 120);
-      }
+      score += scoreCopyCard(false);
     }
     // During `clone`+`fork_fork+` super-loop, immediately fire freshly minted 0-cost `temp` payload cards so hand never overflows!
     if (
@@ -1368,7 +1457,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       def.id !== 'fork_fork' &&
       score > 0
     ) {
-      score += 760;
+      score += 1650;
     }
     // Play infinite-loop enabler powers (`d_effect`, `t_zero`+`gpl`, `p_shared`+`gpl`) BEFORE starting the `clone` loop!
     if (
@@ -1378,7 +1467,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         (def.id === 't_zero' && b.has?.('gpl') && !(b.player?.st?.zero > 0)) ||
         (def.id === 'p_shared' && b.has?.('gpl') && isCoopBattle && !b.player?.st?.bond))
     ) {
-      score += 900;
+      score += 1800;
     }
     if (def.id === 'transmute') {
       if (bsodNearCap && !H.cfg.godMode && playerBlock < 36) return null;
@@ -1448,7 +1537,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     const isFlatCraftMaker = (_oc, od) =>
       od.id === 'hand_line' || od.id === 'hand_review' || od.id === 'hand_comment' || od.id === 'hand_offline' || od.id === 'hand_artisan';
     const isCraftMaker = (oc, od) => isFlatCraftMaker(oc, od) || od.id === 'hand_masterpiece';
-    const isTempMaker = (_oc, od) => od.id === 'fork_fork' || od.id === 'fork_star' || od.id === 'fork_upstream';
+    const isTempMaker = (_oc, od) => od.id === 'fork_fork' || od.id === 'fork_star' || od.id === 'fork_upstream' || od.id === 'clone';
     const isConfuseMaker = (oc, od) => (getCardStats(b, oc, od).confuse || 0) > 0;
     const isBeforeArmy = (_oc, od) => od.id !== 'fork_army' && od.type !== 'junk';
     const isBlockForSlam = (oc, od) => {
@@ -1472,7 +1561,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if ((def.id === 'fork_pr' || def.id === 'fork_mirror') && hasPlayableTempMaker && !killsAll && canAffordBefore(isTempMaker)) {
       delayScore(140);
     }
-    if (card.temp && hasPlayableTempPayoff && !hasPlayableTempMaker && !killsAll && def.id !== 'fork_pr' && def.id !== 'fork_mirror') {
+    if (card.temp && !isCloneLoopPlay && !cloneForkSuperActive && hasPlayableTempPayoff && !hasPlayableTempMaker && !killsAll && def.id !== 'fork_pr' && def.id !== 'fork_mirror') {
       // Let `fork_pr` / `fork_mirror` fire FIRST while `temp` cards are still sitting in hand!
       delayScore(240);
     }

@@ -636,6 +636,13 @@ export function createAutoHelpers(H, S) {
     if (d.id === 't_anchor' && b.player?.st?.coverall) return -1;
     if (d.id === 't_freeze' && (b.player?.st?.half || (needBlock === 0 && !mateNeedsBlock))) return -1;
     if (d.id === 'p_shared' && b.player?.st?.bond) return -1;
+    if (d.id === 'martyr' && !hasAnyRiirSource(b)) return -1;
+    if (d.id === 'own_system' && !hasDeckCard(b, (_hc, hd) => hd.kw?.includes('move'))) return -1;
+    if (d.id === 'arcmutex' && !hasDeckCard(b, (_hc, hd) => hd.kw?.includes('borrow'))) return -1;
+    if (d.id === 'pain' && (isCheatEnabled(H, S, 'godMode') || !hasAnySelfDmgSource(b))) return -1;
+    if (d.id === 'p_power' && ctx?.isCoopBattle && !ctx?.anyMateNotEnded) return -1;
+    if (d.id === 'x_short' && (b.hand.length > 4 || b.player?.st?.focus || !ctx?.hasPlayableAttack)) return -1;
+    if (d.id === 'inj_system' && !alive.some(e => !e.st?.inject && !e.def?.ultra)) return -1;
     if (d.id === 'ds_r1' && b.player?.st?.focus) return -1;
     if (d.id === 'ds_price' && !(ctx?.hasCostlyCardInHand)) return -1;
     if (d.id === 'x_reset') return -1;
@@ -660,6 +667,24 @@ export function createAutoHelpers(H, S) {
     }
 
     let val = costSaved + (c.up ? 4 : 0);
+    // Power cards (only reachable via `clone`, since `fork_fork.pickOf` excludes `power`):
+    // Stackable powers (`d_effect`, `t_zero`, `p_deploy`, `p_merge`, `martyr`, `own_system`, `arcmutex`, etc.) scale enormously when cloned for 0E!
+    if (d.type === 'power') {
+      if (d.id === 'd_effect') val += 175;
+      else if (d.id === 't_zero') val += 160;
+      else if (d.id === 'p_deploy') val += 155;
+      else if (d.id === 'p_merge') val += 140;
+      else if (d.id === 'martyr') val += ctx?.hasPlayableRiir ? 145 : 120;
+      else if (d.id === 'own_system') val += ctx?.hasPlayableMove ? 125 : 90;
+      else if (d.id === 'arcmutex') val += ctx?.hasPlayableBorrow ? 125 : 90;
+      else if (d.id === 'consensus') val += 115;
+      else if (d.id === 'p_shared') val += ctx?.isCoopBattle ? 115 : 25;
+      else if (d.id === 't_anchor') val += ctx?.isCoopBattle ? 110 : 25;
+      else if (d.id === 'static_life') val += 95;
+      else if (d.id === 'x_runs') val += (ctx?.playerFlawCount || 0) >= 2 ? 120 : 40;
+      else if (d.id === 'x_blame') val += hasAnySelfDmgSource(b) ? 115 : 25;
+      else val += 80 + Math.min(40, (st.v || 1) * 8);
+    }
     if (d.id === 't_double' && curBlock >= 10) {
       const hasBlockFin = b.hand.some(h => h.id === 't_slam' || h.id === 't_switch');
       val += curBlock * 3.5 + (hasBlockFin ? 140 : 0) + (needBlock > 0 ? 60 : 0);
@@ -689,16 +714,27 @@ export function createAutoHelpers(H, S) {
       (st.mb || 0) +
       ((d.pic || d.id) === 'matching' && b.anyAttack?.() ? (st.b2 || 0) : 0);
     if (blk > 0) {
-      val += blk * (needBlock > 0 || (ctx?.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7);
+      const urgentBlk = needBlock >= 10 || (ctx?.tankSoakNeed || 0) >= 10 || ctx?.mateInLethalDanger;
+      val += blk * (urgentBlk ? 3.2 : (needBlock > 0 || (ctx?.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7));
     }
     const en = d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' ? 0 : (st.en || st.e || st.me || 0);
     const draw = Math.min((st.draw || 0) + (st.td || 0), Math.max(1, freeHandSlots));
     val += en * 34 + draw * 26;
+    if (st.craft) val += st.craft * (b.run?.dark ? 28 : 18);
+    if (st.down) val += st.down * (needBlock > 0 || (ctx?.incomingDmg || 0) > 0 ? 22 : 12);
     if (st.riir) val += st.riir * (d.target === 'all' ? Math.max(1, alive.length) : (st.times || 1)) * 7;
     if (st.confuse) val += st.confuse * (needBlock > 0 || (ctx?.incomingDmg || 0) > 0 ? 45 : 18);
     if (st.vuln || d.id === 'x_mock') val += (ctx?.allEnemiesVuln ? 6 : 32);
     if (st.weak && (needBlock > 0 || mateNeedsBlock)) val += st.weak * 18;
     if ((st.heal || 0) + (st.th || 0) > 0 && playerHp < playerMaxHp) val += ((st.heal || 0) + (st.th || 0)) * 5;
+    if (d.id === 'd_catch') val += !b.player?.st?.catcher && (b.enemies?.[0]?.key === 'free' || needBlock >= 8) ? 145 : 15;
+    if (d.id === 'inj_system') val += alive.some(e => e.id === 'agent' && !e.st?.inject) ? 180 : 110;
+    if (d.id === 'p_canary' && (!ctx?.isCoopBattle || ctx?.aliveMates?.length > 0)) val += 125;
+    if (d.id === 'p_power') val += 135;
+    if (d.id === 'p_pair' && freeHandSlots >= 1) val += 115;
+    if (d.id === 'x_short') val += 105;
+    if (d.id === 'ds_price') val += 140;
+    if (d.id === 'ds_roar' && (ctx?.hasUnrisenNonVulnZombie || ctx?.hasPlayableHighbeam)) val += 45;
     if (d.id === 'ds_open') val += freeHandSlots >= 2 ? 145 : 40;
     if (d.id === 'ds_distill') val += freeHandSlots >= 2 ? 135 : 40;
     if (d.id === 'macro' && ctx?.hasPlayableAttack) val += 110;

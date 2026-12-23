@@ -905,6 +905,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     ds_charge: { id: 'ds_charge', type: 'attack', target: 'enemy', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 70 } },
     ds_slam: { id: 'ds_slam', type: 'attack', target: 'all', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 32 } },
     t_check: { id: 't_check', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'tank', kw: [], n: { draw: 2, block: 4 } },
+    coffee: { id: 'coffee', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'neutral', kw: ['move'], n: { en: 1, draw: 1 }, up: { en: 2, draw: 1 } },
   };
 
   class AutoBattleEngine {
@@ -2596,7 +2597,104 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.pickUid, 440, 'x_paste chooses hand_masterpiece at craft=4 for exponential craft*4 doubling over mut_borrow');
   ab.player.st = {};
 
-  console.log('  [PASS] all 270 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z10) Dynamic `clone` / `fork_fork` copy prioritization, 1E/0E loop ignition, power-card cloning, lethal-survival guard, manual pick-modal fallback, & `GEN LOOP` priority!
+  autoCards.clone.cost = 1;
+  autoCards.clone.up = { cost: 0 };
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 120, maxHp: 120, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} };
+  ab.player.hp = 60; ab.player.maxHp = 75; ab.player.block = 0; ab.player.st = {}; ab.exhaust = []; ab.relics = new Set();
+
+  //   1) 1-cost unupgraded `clone` copies 2E `ds_charge` BEFORE playing `ds_charge` directly!
+  ab.energy = 3;
+  ab.hand = [{ uid: 441, id: 'clone' }, { uid: 442, id: 'ds_charge' }, { uid: 443, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 441, '1E unupgraded clone plays BEFORE 2E ds_charge so ds_charge is cloned first');
+  assert.equal(hint.pickUid, 442, '1E clone selects high-value ds_charge over println');
+
+  //   2) 0-cost `clone+` copies 0E `coffee` BEFORE playing `coffee` out of hand!
+  ab.energy = 3;
+  ab.hand = [{ uid: 444, id: 'clone', up: true }, { uid: 445, id: 'coffee' }, { uid: 446, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 444, '0E clone+ plays BEFORE 0E coffee so coffee is cloned before exhausting');
+  assert.equal(hint.pickUid, 445, '0E clone+ selects coffee as copy target');
+
+  //   3) `clone` values stackable powers (`d_effect`, `martyr`) above `println` and clones them BEFORE playing them!
+  ab.energy = 3;
+  ab.hand = [{ uid: 447, id: 'clone' }, { uid: 448, id: 'd_effect' }, { uid: 449, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 447, '1E clone copies d_effect power BEFORE playing d_effect');
+  assert.equal(hint.pickUid, 448, 'evalCopyTargetValue ranks d_effect power well above println');
+
+  //   4) 1E `clone` lethal-survival guard: blocks with `borrowck` when 1E left + lethal incoming dmg + non-lethal target; STILL clones `x_rewrite` when it kills!
+  ab.energy = 1; ab.player.hp = 18; ab.player.block = 0;
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 120, maxHp: 120, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 25, times: 1 }, def: {} };
+  ab.hand = [{ uid: 450, id: 'clone' }, { uid: 451, id: 'x_rewrite' }, { uid: 452, id: 'borrowck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 452, '1E clone yields to survival block when spending last 1E on non-lethal x_rewrite would die');
+  ab.enemies[0].hp = 55;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 450, '1E clone STILL copies x_rewrite at 1E when 60-dmg x_rewrite kills lethal enemy');
+  ab.player.hp = 60;
+  ab.enemies[0] = { i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} };
+
+  //   5) 2x unupgraded 1E `clone` + 1E `drop` at 1E (NO `thermal`!) ignites `CLONE LOOP` by paying 1E once -> loops 0E temp clone -> finishes via 0E temp drop!
+  ab.energy = 1; ab.exhaust = [];
+  ab.hand = [{ uid: 453, id: 'clone' }, { uid: 454, id: 'clone' }, { uid: 455, id: 'drop' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 453, '2x 1E clone + drop at 1E ignites clone loop instead of weak single drop copy');
+  assert.equal(hint.pickUid, 454, '2x 1E clone targets second clone to spawn 0E temp clone');
+  assert.equal(hint.reason, 'CLONE LOOP', 'labels 1E clone ignition as CLONE LOOP');
+
+  //   6) 2x 0E `clone+` + 1E `drop` at 0E loops until lethal, then clones `drop` into free 0E finisher!
+  ab.energy = 0; ab.exhaust = [];
+  ab.hand = [{ uid: 456, id: 'clone', up: true }, { uid: 457, id: 'clone', up: true }, { uid: 458, id: 'drop' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'CLONE LOOP', '2x 0E clone+ + 1E drop loops even at 0 energy');
+  assert.equal(hint.pickUid, 457, 'loops clone+ -> clone+ while drop is non-lethal');
+  ab.exhaust = Array.from({ length: 20 }, (_, i) => ({ uid: 800 + i, id: 'println' }));
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.pickUid, 458, 'stops looping once drop reaches lethal and clones drop for 0E at 0 energy');
+  ab.exhaust = [];
+
+  //   7) Super-loop (`2x clone+` + `fork_fork+` + `x_rewrite`) does NOT stall on a dead 0E `temp t_double` (0 block)!
+  ab.energy = 0; ab.player.block = 0;
+  ab.hand = [
+    { uid: 459, id: 'clone', up: true },
+    { uid: 460, id: 'clone', up: true },
+    { uid: 461, id: 'fork_fork', up: true },
+    { uid: 462, id: 'x_rewrite' },
+    { uid: 463, id: 't_double', temp: true, free: true },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'CLONE LOOP', 'super-loop ignores dead 0E temp t_double with 0 block instead of stalling');
+  assert.equal(hint.pickUid, 461, 'super-loop State A clones fork_fork+');
+
+  //   8) Play Advisor manual pick-modal fallback (`bv.locked`) recommends `CLONE LOOP` target even without matching `lastPickHint`!
+  ab.energy = 0; ab.exhaust = [];
+  ab.hand = [{ uid: 464, id: 'clone', up: true }, { uid: 465, id: 'clone', up: true }, { uid: 466, id: 'drop' }];
+  abv.locked = true;
+  autoEnv.doc.querySelectorAll = sel =>
+    sel === '.modal .row > button.card[data-uid]'
+      ? [{ getAttribute: () => '465' }, { getAttribute: () => '466' }]
+      : [];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'pick', 'bv.locked manual pick modal returns pick hint');
+  assert.equal(hint.pickUid, 465, 'manual pick modal fallback highlights second clone for CLONE LOOP');
+  assert.equal(hint.reason, 'CLONE LOOP', 'manual pick modal fallback labels target as CLONE LOOP');
+  abv.locked = false;
+  autoEnv.doc.querySelectorAll = () => [];
+
+  //   9) DeepSeek `GEN LOOP` still fires even when a high-scoring card (`coffee` > 800) is playable in hand!
+  ab.ch2 = true; ab.gen = true; ab.tabs = 1; ab.energy = 3;
+  ab.recent = [{ uid: 910, id: 'println' }, { uid: 911, id: 'clone', up: true }];
+  ab.hand = [{ uid: 467, id: 'clone', up: true }, { uid: 468, id: 'coffee' }, { uid: 469, id: 'drop' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'generate', 'DeepSeek GEN LOOP fires even when coffee/clone+ scores > 800');
+  assert.equal(hint.reason, 'GEN LOOP', 'labels high-priority DeepSeek loop ignition as GEN LOOP');
+  ab.ch2 = false; ab.gen = false; ab.tabs = 0; ab.recent = [];
+  autoCards.clone.cost = 0;
+  delete autoCards.clone.up;
+
+  console.log('  [PASS] all 291 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -2646,6 +2744,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     fork_fork: { id: 'fork_fork', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'fork', kw: [], pick: true, n: { copies: 1 }, up: { copies: 2 } },
     fork_upstream: { id: 'fork_upstream', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: [], n: { copies: 3 }, up: { cost: 0 } },
     drop: { id: 'drop', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'own', kw: [], n: { dmg: 5, per: 4 }, up: { per: 6 } },
+    coffee: { id: 'coffee', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'neutral', kw: ['move'], n: { en: 1, draw: 1 }, up: { en: 2, draw: 1 } },
   };
   const advRelics = {
     ssd: { rarity: 'rare' },
@@ -3282,13 +3381,16 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     hp: 70, maxHp: 75, gold: 80, ch: 1, relics: [], beaten: [],
     deck: [{ id: 'clone', up: true }, { id: 'drop' }, { id: 'println' }, { id: 'borrowck' }],
   };
-  r = advApi.evaluatePicks('card', [{ id: 'clone' }, { id: 'println' }]);
+  r = advApi.evaluatePicks('card', [{ id: 'clone' }, { id: 'coffee' }, { id: 'println' }]);
+  assert.equal(r.best.id, 'clone', 'AGI ranks 2nd clone #1 ahead of coffee when drop payoff is already in deck');
   assert.ok(r.results[0].reasons.includes('Clone Loop!'), 'AGI boosts picking 2nd clone as Clone Loop! when drop payoff is in deck');
   r = advApi.evaluatePicks('copy', [{ id: 'clone', up: true }, { id: 'drop' }]);
   assert.equal(r.best.id, 'clone', 'AGI recommends copying clone+ #1 to complete Clone Loop!');
   assert.ok(r.results[0].reasons.includes('Clone Loop!'), 'AGI labels copying 2nd clone as Clone Loop!');
 
   advState.run.deck = [{ id: 'clone' }, { id: 'clone' }, { id: 'drop' }, { id: 'println' }];
+  r = advApi.evaluatePicks('card', [{ id: 'clone' }, { id: 'println' }]);
+  assert.ok(r.results[0].reasons.includes('Loop Reliability'), 'AGI credits Loop Reliability for 3rd clone with loop payoff');
   r = advApi.evaluatePicks('upgrade', [{ id: 'clone' }, { id: 'drop' }]);
   assert.equal(r.best.id, 'clone', 'AGI prioritizes upgrading clone -> 0-cost clone+ to enable infinite loop');
   assert.ok(r.results[0].reasons.includes('Enables Loop'), 'AGI labels 1st clone upgrade as Enables Loop');
@@ -3311,7 +3413,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   r = advApi.evaluatePicks('card', [{ id: 'fork_upstream' }, { id: 'println' }]);
   assert.ok(r.results[0].reasons.includes('Clone Upstream'), 'AGI credits Clone Upstream synergy when clone is in deck');
 
-  console.log('  [PASS] all 125 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  console.log('  [PASS] all 127 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

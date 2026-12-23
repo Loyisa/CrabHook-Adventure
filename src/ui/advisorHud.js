@@ -593,7 +593,11 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       if (hint.pickUid != null && !hint.dragging) {
         const pickRect = hint.pickRect || readRect(document.querySelector(`#hand .card[data-uid="${hint.pickUid}"]`));
         if (pickRect) {
-          pushRectPill(pickRect, { cls: 'pick', title: 'PICK', sub: '2ND CARD' });
+          pushRectPill(pickRect, {
+            cls: 'pick',
+            title: 'PICK',
+            sub: hint.reason === 'CLONE LOOP' ? 'LOOP TARGET' : '2ND CARD',
+          });
         }
       }
       if (hint.giveAlly && (hint.mateRect || hint.mateTargetRect)) {

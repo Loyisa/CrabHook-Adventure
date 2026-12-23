@@ -9,6 +9,7 @@ import { installIsolation } from './src/loader/isolation.js';
 import { attachCrabHookBridge } from './src/runtime/bridge.js';
 import { adaptBattle } from './src/runtime/autoBattle/remote.js';
 import { scanActiveChoices, syncBenchDoneSlots } from './src/ui/advisorHud.js';
+import { renderOverlayHtml } from './src/ui/template.js';
 
 const distDir = path.resolve('./dist');
 const bundleDir = process.env.CRABHOOK_BUNDLE_DIR || '';
@@ -59,6 +60,16 @@ testMobileIframeForwarding('CrabHook-Adventure.min.js', minified);
 assert.ok(userscript.includes('@match        https://cubk.cn/rust-adventure/*'), 'userscript @match');
 assert.ok(userscript.includes('@run-at       document-start'), 'userscript @run-at document-start');
 assert.ok(userscript.includes(`@version      ${pkg.version}`), 'userscript @version matches package.json');
+assert.ok(readable.includes(`version: "${pkg.version}"`), 'readable bundle injects package.json version');
+assert.ok(minified.includes(`version:"${pkg.version}"`), 'minified bundle injects package.json version');
+assert.ok(
+  renderOverlayHtml('', pkg.version).includes(`CrabHook Adventure v${pkg.version} [INS]`),
+  'overlay template header displays version'
+);
+assert.ok(
+  readable.includes('<b>CrabHook Adv${verTag}</b>'),
+  'watermark renders version tag from package.json'
+);
 assert.ok(bookmarklet.startsWith('javascript:void('), 'bookmarklet prefix');
 const decodedBm = decodeURIComponent(bookmarklet.slice('javascript:'.length));
 const b64Match = decodedBm.match(/atob\('([^']+)'\)/);

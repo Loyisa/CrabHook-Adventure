@@ -1,6 +1,7 @@
 // Shadow DOM Dear ImGui Default Dark overlay markup.
 
-export function renderOverlayHtml(styleCss) {
+export function renderOverlayHtml(styleCss, version = '') {
+  const verTag = version ? ` v${version}` : '';
   return `<style>${styleCss}</style>
   <div class="adv-layer" id="adv-layer"></div>
   <div class="wm" id="wm"></div>
@@ -8,7 +9,7 @@ export function renderOverlayHtml(styleCss) {
   <div class="win" id="win">
     <div class="tb" id="tb">
       <button class="ib" id="col" title="Collapse"><span class="tri"></span></button>
-      <span class="tt" id="tt">CrabHook Adventure [INS]</span>
+      <span class="tt" id="tt">CrabHook Adventure${verTag} [INS]</span>
       <button class="ib" id="cls" title="Hide">x</button>
     </div>
     <div class="content">

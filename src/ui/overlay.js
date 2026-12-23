@@ -4,9 +4,10 @@ import { detectMac, detectMobile } from '../config.js';
 import { renderOverlayHtml } from './template.js';
 import { createAdvisorHud } from './advisorHud.js';
 
-export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
+export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '' }) {
   let isMobile = detectMobile();
   let isMac = !isMobile && detectMac();
+  const verTag = version ? ` v${version}` : '';
 
   const isToggleKey = e => {
     if (e.repeat) return false;
@@ -22,7 +23,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
   host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
   document.body.appendChild(host);
   const shadow = host.attachShadow({ mode: 'open' });
-  shadow.innerHTML = renderOverlayHtml(styleCss);
+  shadow.innerHTML = renderOverlayHtml(styleCss, version);
 
   const $s = q => shadow.querySelector(q);
   const $$s = q => [...shadow.querySelectorAll(q)];
@@ -48,10 +49,10 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
     wmEl.classList.toggle('mobile', isMobile);
     mobBtn.style.display = isMobile ? 'block' : 'none';
     titleEl.textContent = isMobile
-      ? 'CrabHook Adventure'
+      ? `CrabHook Adventure${verTag}`
       : isMac
-        ? 'CrabHook Adventure [R-Shift]'
-        : 'CrabHook Adventure [INS]';
+        ? `CrabHook Adventure${verTag} [R-Shift]`
+        : `CrabHook Adventure${verTag} [INS]`;
   };
   applyPlatformLayout();
   window.addEventListener('resize', applyPlatformLayout);
@@ -122,10 +123,10 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss }) {
     wmEl.style.display = cfg.watermark ? 'block' : 'none';
     if (!cfg.watermark) return;
     if (!st) {
-      wmEl.innerHTML = '<b>CrabHook Adv</b><span class="dim">|</span>Loading...';
+      wmEl.innerHTML = `<b>CrabHook Adv${verTag}</b><span class="dim">|</span>Loading...`;
       return;
     }
-    const parts = ['<b>CrabHook Adv</b>'];
+    const parts = [`<b>CrabHook Adv${verTag}</b>`];
     if (st.isOnline) parts.push('<span class="coop-tag">CO-OP</span>');
     parts.push(`${st.fps} fps`);
     if (st.inRun) {

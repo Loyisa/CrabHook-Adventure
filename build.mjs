@@ -25,7 +25,7 @@ const compactTemplatePlugin = {
 };
 
 const readableBanner = `/*
- * CrabHook Adventure - ImGui trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
+ * CrabHook Adventure v${pkg.version} - ImGui trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
  * Desktop: press INS to toggle menu (macOS: Right Shift) | Mobile: tap "Menu" button
  */
 (function __CHA_ENTRY__() {`;
@@ -42,6 +42,7 @@ const readableRes = await build({
   footer: { js: '})();' },
   define: {
     __STYLE_CSS__: JSON.stringify(styleSrc.trim()),
+    __APP_VERSION__: JSON.stringify(pkg.version),
   },
 });
 const readableBundle = readableRes.outputFiles[0].text;
@@ -60,6 +61,7 @@ const minRes = await build({
   footer: { js: '})();' },
   define: {
     __STYLE_CSS__: JSON.stringify(minCss.trim()),
+    __APP_VERSION__: JSON.stringify(pkg.version),
   },
 });
 const minBundle = minRes.outputFiles[0].text.trim();

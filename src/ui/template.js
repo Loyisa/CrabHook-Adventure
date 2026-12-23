@@ -118,6 +118,7 @@ export function renderOverlayHtml(styleCss) {
               <option value="hotlist">[Ch3] Hotlist</option>
               <option value="deepfake">[Ch3] Deepfake</option>
               <option value="chief">[Ch3] Chief Editor</option>
+              <option value="alameda">[Ch3] Alameda (FTX Lab)</option>
             </optgroup>
             <optgroup label="Dark Mode">
               <option value="madindie">[Dark] Mad Indie</option>

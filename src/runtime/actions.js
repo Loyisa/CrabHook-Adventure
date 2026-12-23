@@ -521,6 +521,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       STATE.world.s.used = {};
       STATE.world.s.talked = {};
       STATE.world.s.stock = null;
+      if (STATE.run?.lab) delete STATE.run.lab;
       saveRun?.();
       return true;
     },
@@ -561,6 +562,11 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
           foe = { id: bossId, ids: defaultIds, ai: 'boss', x: STATE.world?.s?.x ?? 20, z: STATE.world?.s?.z ?? 20, dead: false };
         }
         controller.hooks({}).battle({ foe, opening: 'normal' });
+        return true;
+      }
+      if (bossId === 'alameda') {
+        if (!CH3?.hooks) return false;
+        CH3.hooks({}).gate({ gate: { id: 'hall' } });
         return true;
       }
       if (['tsla', 'clawd', 'hotlist', 'deepfake', 'chief'].includes(bossId)) {

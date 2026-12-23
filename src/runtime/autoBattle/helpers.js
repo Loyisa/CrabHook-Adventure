@@ -106,6 +106,7 @@ export function createAutoHelpers(H, S) {
       if (b.rule?.dmg) est *= b.rule.dmg;
       if (foe.st?.weak) est *= 0.75;
       if (b.player?.st?.vuln) est *= 1.5;
+      if (b.player?.st?.margin) est *= 2;
       let hit = Math.max(0, Math.floor(est));
       if (b.player?.st?.half) hit = Math.ceil(hit / 2);
       return adjHit(hit);
@@ -116,12 +117,14 @@ export function createAutoHelpers(H, S) {
   const getSeatIncomingDmg = (b, seat, aliveList = null, baseIncoming = null) => {
     const alive = aliveList || b.alive?.() || [];
     const meVuln = Boolean(b.player?.st?.vuln);
+    const meMargin = Boolean(b.player?.st?.margin);
     const meHalf = Boolean(b.player?.st?.half);
     const meCatcher = b.player?.st?.catcher || 0;
     const seatVuln = Boolean(seat?.st?.vuln);
+    const seatMargin = Boolean(seat?.st?.margin);
     const seatHalf = Boolean(seat?.st?.half);
     let catcherLeft = seat?.st?.catcher || 0;
-    if (seatVuln === meVuln && seatHalf === meHalf && catcherLeft === meCatcher) {
+    if (seatVuln === meVuln && seatMargin === meMargin && seatHalf === meHalf && catcherLeft === meCatcher) {
       if (baseIncoming != null) return baseIncoming;
       let sum = 0;
       for (const e of alive) {
@@ -146,6 +149,7 @@ export function createAutoHelpers(H, S) {
         effTimes = Math.max(0, (iv.times || 1) - confuse);
         let base = iv.dmg;
         if (meHalf) base *= 2;
+        if (meMargin) base = Math.round(base / 2);
         if (meVuln) base = Math.round(base / 1.5);
         perHit = base;
       } else {
@@ -156,6 +160,7 @@ export function createAutoHelpers(H, S) {
           effTimes = Math.max(0, Math.max(1, rawTimes) - confuse);
           let base = typeof b.incoming === 'function' ? b.incoming(foe, rawDmg) : rawDmg;
           if (meHalf) base *= 2;
+          if (meMargin) base = Math.round(base / 2);
           if (meVuln) base = Math.round(base / 1.5);
           perHit = base;
         } else if (
@@ -177,8 +182,9 @@ export function createAutoHelpers(H, S) {
       }
       if (perHit == null || effTimes <= 0) continue;
       let h = perHit;
-      if (seatVuln) h = Math.floor(h * 1.5);
-      h = Math.max(0, h);
+      if (seatVuln) h *= 1.5;
+      if (seatMargin) h *= 2;
+      h = Math.max(0, Math.floor(h));
       if (seatHalf) h = Math.ceil(h / 2);
       const dmg = h * effTimes;
       if (dmg > 0 && catcherLeft > 0) {

@@ -511,7 +511,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     },
     CH3: {
       resume: async s => resumedSteps.push(['ch3.resume', s.run.hp, s.world.x]),
-      hooks: () => ({ battle: ({ foe }) => resumedSteps.push(['ch3.battle', foe.id, foe.ids]) }),
+      hooks: () => ({
+        battle: ({ foe }) => resumedSteps.push(['ch3.battle', foe.id, foe.ids]),
+        gate: ({ gate }) => resumedSteps.push(['ch3.gate', gate.id]),
+      }),
     },
     DARK: {
       resume: async s => resumedSteps.push(['dark.resume', s.run.hp, s.world.x]),
@@ -680,6 +683,11 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   delete runObj.dark;
   assert.equal(boundApi.fightBoss('tsla'), true, 'fightBoss launches Chapter 3 boss via CH3.hooks');
   assert.deepEqual(resumedSteps.at(-1), ['ch3.battle', 'tsla', ['tsla', 'spcx']], 'CH3.hooks.battle invoked for tsla+spcx');
+  assert.equal(boundApi.fightBoss('alameda'), true, 'fightBoss launches Alameda FTX Lab via CH3.hooks.gate');
+  assert.deepEqual(resumedSteps.at(-1), ['ch3.gate', 'hall'], 'CH3.hooks.gate(hall) invoked for alameda');
+  runObj.lab = { cards: [] };
+  assert.equal(boundApi.resetWorldServices(), true, 'resetWorldServices resets services');
+  assert.equal(runObj.lab, undefined, 'resetWorldServices clears FTX Lab vending cache');
   STATE.bv = bv;
   resumedSteps = [];
 
@@ -732,7 +740,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     'resumeRun supports Dark Mode NG+ crab-dark-ng seamlessly via DARK.resume'
   );
 
-  console.log('  [PASS] all 87 functional bridge, Dark Mode lighting, Ch3 & auto-resume assertions passed!');
+  console.log('  [PASS] all 91 functional bridge, Dark Mode lighting, Ch3 & auto-resume assertions passed!');
 }
 
 // 4. Direct unit test of installIsolation (rAF, localStorage, Web Audio, HTMLAudio -> zero double BGM!)
@@ -5473,6 +5481,36 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   remoteBv.live = true;
   remoteBv.run.ch = 1;
 
+  // 7s. Per-seat Ch3 `margin` (2x dmg) incoming calculation + `seatSig` un-end when ally pulls lever!
+  remoteB.turn = 13;
+  remoteBv.run.ch = 3;
+  remoteBv.many = true;
+  remoteBv.ended = false;
+  remoteBv.locked = false;
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 90 }];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 13,
+    energy: 1,
+    player: { hp: 60, maxHp: 62, block: 20, st: {} },
+    seats: [
+      { hp: 60, maxHp: 62, block: 20, st: {}, down: false, ended: false, out: false },
+      { hp: 18, maxHp: 78, block: 0, st: { margin: 1 }, down: false, ended: false, out: false },
+      { hp: 90, maxHp: 92, block: 30, st: {}, down: false, ended: true, out: false },
+    ],
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [
+      { uid: 105, id: 'println', cost: 1, playable: true },
+      { uid: 106, id: 'borrowck', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'borrowck', 'per-seat Ch3 margin (10*2=20 >= 18 HP) triggers shield gift to levered ally');
+  assert.equal(ch.giveAlly, true, 'gifts borrowck directly to levered Seat 1');
+  assert.equal(ch.toSeat, 1, 'targets levered Seat 1');
+  assert.equal(ch.reason, 'SAVE ALLY', 'labels levered-ally emergency save as SAVE ALLY');
+  remoteBv.run.ch = 1;
+
   // Leaving co-op restores solo mode cleanly
   onlineState.room = null;
   coopState.run = { hp: 62, maxHp: 62, gold: 40, deck: [], relics: [] };
@@ -5481,7 +5519,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 179 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 183 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

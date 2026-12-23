@@ -45,7 +45,7 @@ export function createAutoBattle(H, S, env = {}) {
           .map((s, i) =>
             i === meIdx || !s || s.out
               ? ''
-              : `${i}:${s.hp}:${s.block || 0}:${s.down ? 1 : 0}:${s.st?.vuln || 0}:${s.st?.weak || 0}:${s.st?.cover ? 1 : 0}:${s.st?.coverall ? 1 : 0}`
+              : `${i}:${s.hp}:${s.block || 0}:${s.down ? 1 : 0}:${s.st?.vuln || 0}:${s.st?.weak || 0}:${s.st?.margin ? 1 : 0}:${s.st?.cover ? 1 : 0}:${s.st?.coverall ? 1 : 0}`
           )
           .filter(Boolean)
           .join(',')

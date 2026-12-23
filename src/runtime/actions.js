@@ -177,6 +177,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         ? Object.keys(RELICS).map(id => ({
             id,
             name:
+              RELICS[id]?.name ||
               (RELIC_TEXT?.[id] && RELIC_TEXT[id][0]) ||
               (RELIC_TEXT2?.[id] && RELIC_TEXT2[id][0]) ||
               (RELIC_TEXT3?.[id] && RELIC_TEXT3[id][0]) ||

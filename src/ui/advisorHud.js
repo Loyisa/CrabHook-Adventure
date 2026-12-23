@@ -171,7 +171,15 @@ function extractRelicId(el, nameToId) {
   if (urlM) return urlM[1];
   const tip = badge?.getAttribute?.('data-tip-html') || '';
   const tipM = tip.match(/<b>([^<]+)<\/b>/);
-  if (tipM && nameToId.has(tipM[1].trim())) return nameToId.get(tipM[1].trim());
+  if (tipM) {
+    const tipName = tipM[1]
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .trim();
+    if (nameToId.has(tipName)) return nameToId.get(tipName);
+  }
   const bEl = el.querySelector?.('b');
   const rawName = (bEl?.firstChild?.textContent || bEl?.textContent || '').replace(/^\[\d+\]\s*/, '').trim();
   if (rawName && nameToId.has(rawName)) return nameToId.get(rawName);
@@ -254,13 +262,23 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
   if (topModal.classList?.contains('scene') && topModal.querySelector('.leaf')) {
     const backdropSrc = topModal.querySelector('img.backdrop')?.getAttribute('src') || '';
     const slateText = topModal.querySelector('.chalk.slate')?.textContent || '';
-    const isShredder = backdropSrc.includes('shredder');
-    const isCopy = !isShredder && /复制|多出来/.test(slateText);
+    const ariaLabel = topModal.getAttribute?.('aria-label') || '';
+    const headerText = `${ariaLabel} ${slateText}`;
+    const hasPressControls = Boolean(topModal.querySelector('button.crank, i.roll'));
+    // V9+ encrypted asset packs rewrite `<img class="backdrop" src>` to `blob:` URLs, so detect Shredder
+    // structurally via its exclusive DOM controls (`.slice.tank`, `button.start`, `i.pane`), plus legacy
+    // backdrop filename and slate/title text fallbacks!
+    const isShredder =
+      Boolean(topModal.querySelector('.slice.tank, button.start, i.pane')) ||
+      backdropSrc.includes('shredder') ||
+      (!hasPressControls && /删掉|碎纸|移除|粉碎/.test(headerText));
+    const isCopy = !isShredder && /复制|多出来/.test(headerText);
     const benchKind = isShredder ? 'remove' : isCopy ? 'copy' : 'upgrade';
     const pockets = [...topModal.querySelectorAll('.leaf .pocket')];
     const navBtns = [...topModal.querySelectorAll('nav.tabs > button')];
     const activePageIdx = Math.max(0, navBtns.findIndex(b => b.classList.contains('on')));
-    const hasLoaded = Boolean(topModal.querySelector('.card.loaded, .slice'));
+    // Exclude Shredder's permanent `.slice.tank` paper bin so `hasLoaded` is true ONLY while a card is loaded/processing!
+    const hasLoaded = Boolean(topModal.querySelector('.card.loaded, .slice:not(.tank)'));
     const entries = [];
     const doneIndices = new Set();
     const madeIndices = new Set();

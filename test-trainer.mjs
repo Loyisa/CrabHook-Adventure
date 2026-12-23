@@ -82,10 +82,36 @@ const v6IndexPath = bundleDir ? path.join(bundleDir, 'index-v6.js') : '';
 const v6GamePath = bundleDir ? path.join(bundleDir, 'game-v6.js') : '';
 const v8IndexPath = bundleDir ? path.join(bundleDir, 'index-CEbsHY_z.js') : '';
 const v8GamePath = bundleDir ? path.join(bundleDir, 'game-v8.js') : '';
+const v9IndexPath = bundleDir ? path.join(bundleDir, 'index-v9.js') : '';
+const v9GamePath = bundleDir ? path.join(bundleDir, 'game-v9.js') : '';
 const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2', 'RELIC_TEXT2', 'citySky']);
 const CH3_ONLY_SYMS = new Set(['KEY_SAVE3', 'CODEX_LIST3', 'ACH_MAP3', 'CH3', 'RELIC_TEXT3']);
 const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'DARK', 'setSceneDark']);
 const ONLINE_ONLY_SYMS = new Set(['ONLINE_STATE']);
+
+if (v9IndexPath && fs.existsSync(v9IndexPath) && fs.existsSync(v9GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-D4BHq59c.js';
+  const entryCode = fs.readFileSync(v9IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v9 index-D4BHq59c.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-B2QFwIE6.js', 'resolved v9 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-Bd7gJuGr.css'],
+    'resolved v9 split CSS URL'
+  );
+
+  const rawV9 = fs.readFileSync(v9GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV9, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v9 game-B2QFwIE6.js (missing: ${missing})`);
+  assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v9 WebSocket routed through tagged isolation wrapper');
+  assert.ok(patched.includes('window.__CHA__._removeItem('), 'v9 localStorage.removeItem routed through tagged isolation wrapper');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v9');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v9.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v9 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V9 game-B2QFwIE6.js (Encrypted Packs): 51/51 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v8IndexPath && fs.existsSync(v8IndexPath) && fs.existsSync(v8GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-CEbsHY_z.js';
@@ -3809,7 +3835,8 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
       if (sel === '.leaf') return {};
       if (sel === 'img.backdrop') return { getAttribute: () => 'assets/ui/press.webp' };
       if (sel === '.chalk.slate') return { textContent: '升级一张牌' };
-      if (sel === '.card.loaded, .slice') return hasLoaded ? {} : null;
+      if (sel === 'button.crank, i.roll') return {};
+      if (sel === '.card.loaded, .slice:not(.tank)') return hasLoaded ? {} : null;
       return null;
     },
     querySelectorAll: sel => {
@@ -3846,16 +3873,20 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.equal(doneMerged.size, 0, 'clears benchState when Bench modal closes');
 
   // Shredder multi-pick: empty pocket persists ONLY when `!hasLoaded` (not while a card is temporarily loaded onto machine!)
+  // Also verifies V9 encrypted pack `blob:` backdrop URLs still classify Shredder -> `remove`, Press -> `upgrade`, Copy -> `copy`,
+  // and Shredder's permanent `.slice.tank` bin never causes `hasLoaded` to stay permanently true!
   const sharedShredModal = {
     hidden: false,
     style: {},
     classList: mkClassList('modal scene'),
     _loaded: true,
+    getAttribute: a => (a === 'aria-label' ? '删掉一张牌' : ''),
     querySelector(sel) {
       if (sel === '.leaf') return {};
-      if (sel === 'img.backdrop') return { getAttribute: () => 'assets/ui/shredder.webp' };
-      if (sel === '.chalk.slate') return { textContent: '删掉一张牌' };
-      if (sel === '.card.loaded, .slice') return this._loaded ? {} : null;
+      if (sel === 'img.backdrop') return { getAttribute: () => 'blob:https://cubk.cn/5f4c8b21-1234-4abc-9def-0123456789ab' };
+      if (sel === '.chalk.slate') return { textContent: '删掉一张牌 删掉的牌不会再回来。' };
+      if (sel === '.slice.tank, button.start, i.pane') return {};
+      if (sel === '.card.loaded, .slice:not(.tank)') return this._loaded ? {} : null;
       return null;
     },
     querySelectorAll: sel => {
@@ -3865,13 +3896,94 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     },
   };
   const scanShredLoaded = scanActiveChoices(mkDoc([sharedShredModal]), new Map());
+  assert.equal(scanShredLoaded.kind, 'remove', 'V9 blob: backdrop URL with Shredder controls detects remove (never upgrade)');
+  assert.equal(scanShredLoaded.hasLoaded, true, 'active card loaded into Shredder sets hasLoaded true');
   syncBenchDoneSlots(benchState, scanShredLoaded, 10);
   assert.equal(benchState.doneSlots.has(9), false, 'does NOT permanently commit temporarily loaded shredder slot 9 while hasLoaded is true');
   sharedShredModal._loaded = false;
   const scanShredDone = scanActiveChoices(mkDoc([sharedShredModal]), new Map());
+  assert.equal(scanShredDone.hasLoaded, false, 'permanent .slice.tank bin alone does NOT keep hasLoaded true');
   syncBenchDoneSlots(benchState, scanShredDone, 10);
   assert.equal(benchState.doneSlots.has(9), true, 'permanently records shredded slot 9 once !hasLoaded so flipping to Page 1 skips it');
   assert.equal(benchState.doneSlots.has(10), false, 'ignores trailing empty pockets >= eligibleCount');
+
+  // V9 blob: backdrop URL fallbacks: text-only Shredder, Press Upgrade, Press Copy, and blob: RelicShop badge!
+  const mkBlobBench = ({ slate, aria = '', pressControls = false, shredControls = false }) => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    getAttribute: a => (a === 'aria-label' ? aria : ''),
+    querySelector: sel => {
+      if (sel === '.leaf') return {};
+      if (sel === 'img.backdrop') return { getAttribute: () => 'blob:https://cubk.cn/99999999-aaaa-bbbb-cccc-dddddddddddd' };
+      if (sel === '.chalk.slate') return { textContent: slate };
+      if (sel === '.slice.tank, button.start, i.pane') return shredControls ? {} : null;
+      if (sel === 'button.crank, i.roll') return pressControls ? {} : null;
+      return null;
+    },
+    querySelectorAll: sel => (sel === '.leaf .pocket' ? [{ querySelector: () => mkBenchCard('println') }] : []),
+  });
+  assert.equal(
+    scanActiveChoices(mkDoc([mkBlobBench({ slate: '删掉一张牌 删掉的牌不会再回来。', aria: '删掉一张牌' })]), new Map()).kind,
+    'remove',
+    'V9 blob: Shredder detects remove via slate/aria fallback even without structural controls'
+  );
+  assert.equal(
+    scanActiveChoices(mkDoc([mkBlobBench({ slate: '挑两张牌删掉', shredControls: true })]), new Map()).kind,
+    'remove',
+    'V9 blob: custom-titled SQLite Shredder detects remove'
+  );
+  assert.equal(
+    scanActiveChoices(mkDoc([mkBlobBench({ slate: '升级一张牌 鼠标停在牌上可以看升级后的效果。', pressControls: true })]), new Map()).kind,
+    'upgrade',
+    'V9 blob: Press detects upgrade cleanly'
+  );
+  assert.equal(
+    scanActiveChoices(mkDoc([mkBlobBench({ slate: '复制哪一张 多出来的那张跟原来的一样', pressControls: true })]), new Map()).kind,
+    'copy',
+    'V9 blob: Press Copy detects copy cleanly'
+  );
+  const blobRelicModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel === '.row > button.rcard') {
+        return [
+          {
+            disabled: false,
+            querySelector: s =>
+              s === '.relic'
+                ? {
+                    style: { backgroundImage: 'url("blob:https://cubk.cn/rel-1")' },
+                    getAttribute: a => (a === 'data-tip-html' ? '<b>R&amp;D 徽章</b>测试' : ''),
+                  }
+                : s === 'b'
+                  ? { firstChild: { textContent: 'R&D 徽章' }, textContent: 'R&D 徽章' }
+                  : null,
+          },
+          {
+            disabled: false,
+            querySelector: s =>
+              s === '.relic'
+                ? {
+                    style: { backgroundImage: 'url("blob:https://cubk.cn/rel-2")' },
+                    getAttribute: a => (a === 'data-tip-html' ? '<b>菩萨护体</b>护盾' : ''),
+                  }
+                : null,
+          },
+        ];
+      }
+      return [];
+    },
+  };
+  const scanBlobRelic = scanActiveChoices(mkDoc([blobRelicModal]), new Map([['R&D 徽章', 'badge'], ['菩萨护体', 'bodhi']]));
+  assert.deepEqual(
+    scanBlobRelic.entries.map(e => e.id),
+    ['badge', 'bodhi'],
+    'V9 blob: relic backgroundImage resolves relic IDs cleanly via data-tip-html (with entity decoding) and nameToId'
+  );
 
   // Full 10-card starting deck Remove tie-break: Tank removes `println` over `borrowck` (NOT 98-tie!), NG+/Excess-Block removes `borrowck` over `println`!
   advState.run = {
@@ -4082,7 +4194,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   r = advApi.evaluatePicks('upgrade', [{ id: 'lv_margin' }]);
   assert.ok(!r.results[0].reasons.includes('Less Self-Dmg'), 'does not double-count lv_margin -hp upgrade with redundant Less Self-Dmg');
 
-  console.log('  [PASS] all 154 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  console.log('  [PASS] all 162 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

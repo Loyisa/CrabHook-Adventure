@@ -180,6 +180,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       rose: baseEnemy.rose ?? false,
       revived: baseEnemy.revived ?? false,
       again: baseEnemy.again ?? false,
+      landed: baseEnemy.landed ?? false,
       naked: baseEnemy.naked ?? false,
       slim: baseEnemy.slim ?? (se.id === 'svelte' && se.alive !== false),
       hole: baseEnemy.hole ?? false,
@@ -219,15 +220,22 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   const haltedThisTurn = Boolean(bv?._chaHaltedTurn != null && bv._chaHaltedTurn === snapTurn);
   const waveLastFlag = Boolean(bv?._chaWaveLast);
   const rescuedFlag = Boolean(bv?._chaRescued);
+  const ch3Mode = Boolean(snap.lev || run.ch === 3);
+  const ch3Lever = snap.lev?.on || 0;
+  const ch3Front = bv?._chaFront || null;
+  const ch3Levered = Boolean(ch3Lever > 0 || (bv?._chaLeveredTurn != null && bv._chaLeveredTurn === snapTurn));
+  const ch3Facts = bv?._chaFacts || 0;
+  const ch3Guarded = Boolean(bv?._chaGuarded);
 
   const outgoing = dmg => {
     // Matches `CoopBattle.outgoing` -> `BattleEngine.outgoing`:
     // `rgb` (+2) and `major` are already included in `player.st.pride` by `unpack()`;
-    // `boost`, `ferris` (+2), and 1st-attack `keyboard` (+8) are added before `mine`/`focus`/`weak`.
+    // `boost`, `liq`, `ferris` (+2), and 1st-attack `keyboard` (+8) are added before `mine`/`focus`/`weak`.
     let v =
       (Number(dmg) || 0) +
       (player.st.pride || 0) +
       (player.st.craft || 0) +
+      (player.st.liq || 0) +
       (player.st.boost || 0) +
       (run.cls === 'ferris' ? 2 : 0);
     if (has('keyboard') && !keyedFlag) v += 8;
@@ -249,6 +257,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     }
     if (base.wear != null && card.wear != null) base.wear = card.wear;
 
+    let hodlRendered = false;
     let out = base;
     if (def.id === 't_slam' || def.id === 't_switch') {
       out = { ...base, dmg: player.block };
@@ -291,12 +300,39 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       out = { ...base, dmg: (base.dmg || 6) + (base.per || 4) * (snap.exhaust || 0) };
     } else if (def.id === 'raii') {
       out = { ...base, block: (base.block || 5) + (base.per || 3) * (snap.exhaust || 0) };
+    } else if (def.id === 'fact') {
+      out = { ...base, dmg: (base.dmg || 14) + (has('stamp') ? 5 : 0) };
+    } else if (def.id === 'st_dip') {
+      out = { ...base, dmg: (base.dmg || 8) + Math.floor(Math.max(0, player.maxHp - player.hp) / 5) };
+    } else if (def.id === 'lq_run') {
+      out = { ...base, dmg: (base.dmg || 12) + (base.per || 3) * Math.max(0, player.st.liq || 0) };
+    } else if (def.id === 'fc_live' || def.id === 'fc_proof') {
+      out = { ...base, dmg: (base.dmg || 6) + (base.per || 2) * ch3Facts };
+    } else if (def.id === 'fc_time') {
+      out = { ...base, block: (base.block || 7) + (base.per || 1) * ch3Facts };
+    } else if (def.id === 'st_hodl') {
+      const m = String(card.text || '').match(/<b>(\d+)<\/b>/);
+      if (m) {
+        out = { ...base, block: Math.max(base.block || 6, Number(m[1])) };
+        hodlRendered = true;
+      }
     }
 
     if (bugs.includes('customs')) {
       const others = Math.max(0, hand.length - 1);
       if (out.dmg) out = { ...out, dmg: Math.max(1, out.dmg - others) };
       if (out.block) out = { ...out, block: Math.max(1, out.block - others) };
+    }
+    if (ch3Mode && !hodlRendered && (def.type === 'attack' || def.type === 'skill')) {
+      if (ch3Lever > 0) {
+        if (out.dmg != null) out = { ...out, dmg: out.dmg * (1 + ch3Lever) };
+        if (out.block != null) out = { ...out, block: out.block * (1 + ch3Lever) };
+      }
+      if (out.block && player.st.liq) {
+        out = { ...out, block: Math.max(0, out.block + player.st.liq) };
+      }
+      if (ch3Front === 'shield' && out.block) out = { ...out, block: Math.ceil(out.block / 2) };
+      if (ch3Front === 'claw' && out.dmg && def.type === 'attack') out = { ...out, dmg: Math.ceil(out.dmg / 2) };
     }
     return out;
   };
@@ -359,12 +395,16 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       usb: usbFlag,
       tabbed: tabbedFlag,
       rescued: rescuedFlag,
+      front: ch3Front,
+      levered: ch3Levered,
+      guarded: ch3Guarded,
     },
+    stats: { facts: ch3Facts },
     ch2: Boolean(snap.tab),
-    ch3: Boolean(snap.lev || run.ch === 3),
+    ch3: ch3Mode,
     tabs: snap.tab?.n || 0,
     levers: snap.lev?.n || 0,
-    lever: snap.lev?.on || 0,
+    lever: ch3Lever,
     gen: Boolean(snap.tab?.gen || rawB.gen),
     last: lastCard,
     recent: Array.isArray(rawB.recent) ? rawB.recent : (Array.isArray(snap.recent) ? snap.recent : []),

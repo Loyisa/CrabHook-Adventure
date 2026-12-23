@@ -556,20 +556,36 @@ export function createAutoBattle(H, S, env = {}) {
 
     // 4c. Chapter 3 Leverage (`Tab` -> `b.pullLever()`):
     // Pulls 2x damage/block lever BEFORE high-impact cards whenever safe (no incoming dmg, `whitepaper`, `lv_whale`,
-    // affordable `lv_stop`, already `margin`, `godMode`, or levered attack immediately kills all enemies!).
+    // affordable `lv_stop`, already `margin`, `godMode`, or levered attack immediately kills all enemies!),
+    // AND pulls with `st.perp > 0` even at 0 energy (`!best`) for free +1E +1 draw!
     const decideLeverAction = () => {
-      if (!b.ch3 || isRealtimeBattle || typeof b.canLever !== 'function' || !b.canLever() || !best) return null;
+      if (!b.ch3 || isRealtimeBattle || typeof b.canLever !== 'function' || !b.canLever()) return null;
+      const freeWhitepaper = Boolean(b.has?.('whitepaper') && !b.flags?.paper);
+      const hasPerp = (b.player?.st?.perp || 0) > 0;
+      const liquidBasePunish = Boolean(
+        alive.some(e => e.id === 'liquid' && e.key === 'call') &&
+        !b.flags?.levered &&
+        !effH.cfg.godMode &&
+        ctx.curBlock + ctx.endTurnPassiveBlock < ctx.incomingDmg + 9
+      );
+      if (!best) {
+        if (!hasPerp) return null;
+        const safePerpPull = Boolean(
+          effH.cfg.godMode || ctx.incomingDmg === 0 || freeWhitepaper || (b.player?.st?.margin || 0) > 0
+        );
+        if (!safePerpPull || liquidBasePunish) return null;
+        return { type: 'lever', reason: 'LEVER DRAW' };
+      }
       if (best.reason === 'KILL ALL' || best.reason === 'CLEAR WAVE') return null;
       const bd = CARDS[best.card.id];
       if (!bd) return null;
       const bst = helpers.getCardStats(b, best.card, bd);
       const usesLever = Boolean((bd.type === 'attack' || bd.type === 'skill') && (bst.dmg != null || bst.block != null));
       const worthLever = Boolean(
-        (b.player?.st?.perp || 0) > 0 ||
+        hasPerp ||
         (usesLever && (bd.whale || bd.id === 'lv_hedge' || bd.id === 'lv_long' || (bst.dmg || 0) >= 12 || (bst.block || 0) >= 10))
       );
       if (!worthLever) return null;
-      const freeWhitepaper = Boolean(b.has?.('whitepaper') && !b.flags?.paper);
       const bestCost = Number(b.cost(best.card)) || 0;
       const canStopAfter = Boolean(bd.id !== 'lv_stop' && b.energy >= bestCost + ctx.lvStopCost);
       // Estimate whether doubling `best`'s attack damage clears all remaining enemies right now!
@@ -587,7 +603,8 @@ export function createAutoBattle(H, S, env = {}) {
             helpers.estimateCardDamage(b, best.card, bd, doubledSt, e, ctx.junkCount, b.cost(best.card), ctx.handJunkCount) >= e.hp + (e.block || 0) + (e.st?.shell || 0);
         }
       }
-      const liquidPunish = alive.some(e => e.id === 'liquid' && e.key === 'call') && !b.flags?.levered && !leverKillsAll && !effH.cfg.godMode && ctx.incomingDmg > 0;
+      // Note: `whitepaper` & `lv_whale` prevent `margin`, NOT `flags.levered` -> `liquid` `call` STILL doubles hits unless lethal/blocked!
+      const liquidPunish = liquidBasePunish && !leverKillsAll;
       const leverSafe = Boolean(
         effH.cfg.godMode ||
         ctx.incomingDmg === 0 ||
@@ -597,7 +614,7 @@ export function createAutoBattle(H, S, env = {}) {
         leverKillsAll ||
         (b.player?.st?.margin || 0) > 0
       );
-      if (!leverSafe || (liquidPunish && !freeWhitepaper && !bd.whale)) return null;
+      if (!leverSafe || liquidPunish) return null;
       return {
         type: 'lever',
         reason: leverKillsAll ? 'LEVER LETHAL' : (freeWhitepaper || bd.whale ? 'FREE LEVER' : '2X LEVER'),

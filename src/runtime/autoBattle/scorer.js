@@ -146,6 +146,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     shitcoinRugOnlyAttacker,
     daoQuorumFoe,
     feedLastType,
+    hasBearFoe,
     sandwichFirstAtk,
     hasQuantHft,
     hasTinfoilFoe,
@@ -159,6 +160,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     ch3LeverActive,
     ch3DebunkUrgent,
     hasPlayableFakeConsumer,
+    hasPlayableLiqMaker,
     cloneLoopAvailable,
     cloneLoopReady,
     canPay1IgniteCloneLoop,
@@ -226,6 +228,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'fc_unplug' && incomingDmg <= 0 && !alive.some(e => e.id === 'auntie' || e.id === 'paperhand' || e.id === 'marketing' || e.id === 'chief')) return null;
   if (def.id === 'fc_mute' && incomingDmg <= 0) return null;
   if (def.id === 'st_airdrop' && Math.max(0, 10 - (b.hand.length - 1)) < 1) return null;
+  if (def.id === 'lq_flash' && !H.cfg.godMode && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
+  if (def.id === 'fc_bait' && !H.cfg.godMode) {
+    const canHandleFake = Boolean(hasPlayableFakeConsumer || (b.has?.('adblock') && !b.flags?.blocked) || H.cfg.noJunk || panicSellProtected);
+    if (!canHandleFake && (b.energy <= 0 || hasMelonFoe || b.flags?.front === 'panic')) return null;
+  }
   if (def.fake) {
     // Fake news (`fn_*`): ONLY play manually to exhaust it when no debunk/swap/burn is playable AND panic sell is unprotected!
     if (H.cfg.godMode || panicSellProtected || hasPlayableFakeConsumer) return null;
@@ -317,7 +324,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (!H.cfg.godMode && baseId === 'unwrap' && playerHp <= selfHpCost) return null;
 
   // Guaranteed `x_blame` (`st.blame`) raw AoE reflection damage on `loseHp(..., 'card')`
-  const blameCardSelfHp = (def.kw?.includes('unsafe') ? (stats.hp || 0) : 0) + bugPostSelfHp;
+  const blameCardSelfHp = (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0) + bugPostSelfHp;
   const blameRawAoeDmg = (b.player?.st?.blame || 0) * blameCardSelfHp;
   const blameKillsAllNow =
     blameRawAoeDmg > 0 &&
@@ -767,7 +774,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     } else if (def.id === 'tr_stop') {
       score = hasActiveBet && !(fx.stop > 0) ? 650 : -10;
     } else if (def.id === 'tr_iceberg') {
-      score = !(fx.ice > 0) ? 750 : -10;
+      score = !(fx.ice > 0) ? (live.mode?.key === 'hunt' ? 1150 : 750) : -10;
     } else if (def.id === 'tr_lazy') {
       score = !(fx.lazy > 0) && (hpLow || alive.length > 0 || live.mode?.key === 'hunt') ? 700 : -10;
     } else if (def.id === 'tr_squeeze') {
@@ -781,24 +788,51 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score = liquidatesHer ? 880 : helpsBet ? 700 : -10;
     } else if (def.id === 'tr_up' || def.id === 'tr_down') {
       const betDir = def.id === 'tr_up' ? 1 : -1;
-      const trendDir = live.mode?.key === 'trend' ? live.mode.dir : 0;
+      const trendDir = live.mode?.key === 'trend' ? live.mode.dir : (live.mode?.key === 'ramp' ? 1 : 0);
       const meanRevDir = live.anchor && live.p ? (live.p < live.anchor ? 1 : -1) : 0;
+      const snapDir = live.mode?.key === 'snap' ? meanRevDir : 0;
       const hasSqueeze = b.hand.some(h => h.id === 'tr_squeeze' || (her && ((her.side === 1 && h.id === 'tr_dump') || (her.side === -1 && h.id === 'tr_pump'))));
-      const goodDir = (trendDir && betDir === trendDir) || (her && hasSqueeze && betDir === -her.side) || (!trendDir && betDir === meanRevDir);
-      score = goodDir ? 540 : 120;
+      const goodDir = Boolean(
+        (trendDir && betDir === trendDir) ||
+        (snapDir && betDir === snapDir) ||
+        (her && hasSqueeze && betDir === -her.side) ||
+        (!trendDir && !snapDir && betDir === meanRevDir)
+      );
+      const riskyLethal = !goodDir && !H.cfg.godMode && !(fx.stop > 0) && !(fx.lazy > 0) && playerHp <= (stats.hurt || 10) + 4;
+      score = goodDir ? 540 : (riskyLethal ? -10 : 120);
     } else if (def.id === 'tr_flash') {
-      score = b.energy <= 2 && b.hand.length >= 2 ? 800 : -10;
+      const hasEnergyTarget = b.hand.some(
+        h => h !== card && !h.neg && (Number(b.cost(h)) || 0) >= 1 && h.id !== 'tr_take' && h.id !== 'tr_pure' && h.id !== 'tr_halt'
+      );
+      const heavyDebt = Boolean(live.debt && (live.debt.n || 0) >= 2);
+      score = b.energy <= 2 && !heavyDebt && hasEnergyTarget ? 800 : -10;
     } else if (def.id === 'tr_halt') {
-      score = !(fx.halt > 0) && (hpLow || alive.length >= 2 || live.mode?.key === 'hunt') ? 620 : -10;
+      score = !(fx.halt > 0) && !(fx.squeeze > 0) && !hasWinningBet && (live.mode?.key === 'hunt' || hpLow || alive.length >= 2) ? 620 : -10;
     } else if (def.id === 'tr_npe') {
       score = !(fx.npe > 0) ? 660 : -10;
     } else if (def.id === 'tr_news') {
       score = !(fx.news > 0) ? 460 : -10;
     } else if (def.id === 'tr_pure') {
-      const losingBet = bets.some(bt => typeof live.ahead === 'function' && !live.ahead(bt));
-      score = losingBet ? 640 : -10;
+      const trail = Array.isArray(live.trail) ? live.trail : [];
+      if (trail.length > 0 && live.p != null) {
+        const backSteps = Math.round((stats.s || 5) / 0.05);
+        const prevP = trail[Math.max(0, trail.length - backSteps)];
+        const prevLiquidatesHer = Boolean(her && prevP != null && (prevP - her.liq) * her.side <= 0);
+        const curWins = bets.filter(bt => typeof live.ahead === 'function' && live.ahead(bt)).length;
+        const prevWins = prevP != null ? bets.filter(bt => (prevP - bt.entry) * bt.side > 0).length : 0;
+        const curDist = her ? (live.p - her.liq) * her.side : 999;
+        const prevDist = her && prevP != null ? (prevP - her.liq) * her.side : 999;
+        score = prevLiquidatesHer
+          ? 1250
+          : prevWins > curWins
+            ? 760
+            : (her && prevDist < curDist - 1.5 && prevWins >= curWins ? 560 : -10);
+      } else {
+        const losingBet = bets.some(bt => typeof live.ahead === 'function' && !live.ahead(bt));
+        score = losingBet ? 640 : -10;
+      }
     } else if (def.id === 'tr_gc') {
-      score = alive.length > 0 ? 520 + alive.length * 160 : -10;
+      score = alive.length > 0 ? 540 + alive.length * 180 : -10;
     }
   } else if (def.id === 'ai_sorry') {
     score = 12; // Only reached when hand >= 7 and no x_ship/conflict: clears hand space for 0 energy
@@ -813,9 +847,16 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += costNum === 0 ? 150 : 95;
     }
 
-    const tCheckDraw = def.id === 't_check' ? (curBlock >= 10 ? (stats.draw || 0) : 0) : (stats.draw || 0);
+    const condCardDraw =
+      def.id === 't_check'
+        ? (curBlock >= 10 ? (stats.draw || 0) : 0)
+        : def.id === 'lq_arb'
+          ? ((b.player?.st?.liq || 0) > 0 ? (stats.draw || 0) : 0)
+          : def.id === 'lv_long'
+            ? (b.flags?.levered ? (stats.draw || 0) : 0)
+            : (stats.draw || 0);
     const rawDraw =
-      (baseId === 'matching' && b.anyAttack?.() ? 0 : tCheckDraw) +
+      (baseId === 'matching' && b.anyAttack?.() ? 0 : condCardDraw) +
       (stats.td || 0) +
       (def.kw?.includes('borrow') ? (b.player?.st?.arcmutex || 0) : 0);
     const effectiveDraw = Math.min(rawDraw, freeHandSlots);
@@ -956,7 +997,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     // Synergy powers & setup buffs
     const macroActive = !!b.player?.st?.macro;
     if (baseId === 'deprecated' && hasFollowUpAttack && !macroActive && !hasKeyboardMultiHit) score += 660;
-    if ((def.id === 'dk_smack' || def.id === 'ds_kick' || def.id === 'p_light') && !triggersUnrisenZombieRevive) {
+    if ((def.id === 'dk_smack' || def.id === 'ds_kick' || def.id === 'p_light' || def.id === 'fc_report') && !triggersUnrisenZombieRevive) {
       if (targetObj?.def?.zombie && willEnemyRevive(b, targetObj)) {
         score += hasFollowUpAttack ? 360 : 140;
       } else if (!(targetObj?.st?.vuln >= 2)) {
@@ -1043,12 +1084,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
 
     // Chapter 3 cards (`fc_*` Fact Check, `lv_*` Leverage, `st_*` Stake, `lq_*` Liquidity, `bankrupt`, `ap_drop`):
     const isDebunkCard = def.id === 'fc_paper' || def.id === 'fc_chain' || def.id === 'fc_source' || def.id === 'fc_retract';
+    const debunkUnlocksDmg = Boolean(b.flags?.front === 'claw' || hasExpertAnon);
     if (isDebunkCard) {
       const targetsCount = def.id === 'fc_retract' ? fakeInAllPiles : fakeInHand;
       if (targetsCount > 0) {
         const debunkScale = def.id === 'fc_chain' || def.id === 'fc_retract' ? Math.min(4, targetsCount) : 1;
-        // Delay debunking the VERY LAST fake in hand behind `fc_image` (2x hits while fake is in hand!)
-        const holdForImage = fakeInHand === 1 && hasPlayableFakeImage && def.id !== 'fc_retract' && b.energy >= costNum + 1;
+        // Delay debunking the VERY LAST fake in hand behind `fc_image` (2x hits while fake is in hand!),
+        // UNLESS debunking immediately removes `chief` `claw` or `expert` `anon` (which gives a 3x damage swing + free `fact`!).
+        const holdForImage = !debunkUnlocksDmg && fakeInHand === 1 && hasPlayableFakeImage && def.id !== 'fc_retract' && b.energy >= costNum + 1;
         if (holdForImage) {
           score = Math.max(1, score - 260);
         } else {
@@ -1059,7 +1102,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         score += 45; // Draws 1 card when hand has no fake news
       }
     }
-    if (def.id === 'fc_image' && fakeInHand > 0) {
+    if (def.id === 'fc_image' && fakeInHand > 0 && !debunkUnlocksDmg) {
       score += hasPlayableDebunk && fakeInHand === 1 ? 260 : 90;
     }
     if (def.id === 'fc_seen') {
@@ -1086,6 +1129,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
     if (def.id === 'lv_stop' && (b.player?.st?.margin || 0) > 0 && incomingDmg > 0 && !H.cfg.godMode) {
       score += 420 + incomingDmg * 6;
+    }
+    if (def.whale && ch3LeverActive && (b.player?.st?.margin || 0) > 0) {
+      score += 320; // `lv_whale` consumes 2x lever AND clears `margin`!
     }
     if (def.id === 'lv_hedge' && b.flags?.levered && needBlock > 0) {
       score += (stats.block || 8) * 5;
@@ -1305,6 +1351,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     const baseBlock =
       passiveCardBlock +
       tCheckBlock +
+      (def.id === 'lv_hedge' && b.flags?.levered ? (stats.block || 0) : 0) +
       (stats.tb || 0) +
       (def.id === 't_double' ? curBlock : 0) +
       (baseId === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0) +
@@ -1739,6 +1786,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
     if (effectiveSelfHpCost > 0 && !H.cfg.godMode) {
       score -= effectiveSelfHpCost * 4;
+      if (hasBearFoe && !killsAll) score -= 140; // Avoid feeding `bear` permanent +1 pride on player HP loss!
+    }
+    if (b.live && killsAny && !killsAll) {
+      score += 220; // In Alameda live battle, killing any minion drains her pool & shrinks liquidation distance!
     }
     // `usb` relic makes the 1st >=2-cost card free: save it for a 3-cost bomb over a 2-cost card!
     if (hasUsb3Cost && !killsAll) {
@@ -1846,6 +1897,38 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       delayScore(200);
     }
     if (def.id === 'p_suite' && !(targetObj?.st?.weak || targetObj?.st?.vuln) && hasPlayableSuiteDebuff && !killsAll && canAffordBefore(isSuiteDebuff)) {
+      delayScore(240);
+    }
+    // Chapter 3 sequencing:
+    // 1) When `b.lever > 0`, don't let `lv_stop` eat the 2x lever multiplier ahead of a lever-payoff attack when we can afford both!
+    if (
+      def.id === 'lv_stop' &&
+      ch3LeverActive &&
+      !killsAll &&
+      needBlock <= (stats.block || 9) * 1.4 &&
+      canAffordBefore((oc, od) => {
+        if (od.id === 'lv_stop' || od.type !== 'attack') return false;
+        const ost = getCardStats(b, oc, od);
+        return (ost.dmg || 0) >= 16;
+      })
+    ) {
+      delayScore(560);
+    }
+    // 2) Debunk FIRST to clear `chief` `claw`/`shield` or `expert` `anon` (3x damage swing!) and stack `facts()` before `fc_live`/`fc_proof`/`fc_time`!
+    const isDebunkId = (_oc, od) => od.id === 'fc_paper' || od.id === 'fc_chain' || od.id === 'fc_source' || od.id === 'fc_retract';
+    if (hasPlayableDebunk && fakeInHand > 0 && !isDebunkCard && !killsAll && canAffordBefore(isDebunkId)) {
+      if (debunkUnlocksDmg && def.type === 'attack') delayScore(320);
+      else if (b.flags?.front === 'shield' && blockGain > 0 && totalDmg === 0) delayScore(260);
+      else if (def.id === 'fc_live' || def.id === 'fc_proof' || def.id === 'fc_time') delayScore(180);
+    }
+    // 3) Play `lq_add`/`lq_drain`/`lq_burn`/`lq_51` BEFORE 0E `lq_arb` when `liq <= 0` so `lq_arb` triggers its free draw!
+    if (
+      def.id === 'lq_arb' &&
+      (b.player?.st?.liq || 0) <= 0 &&
+      hasPlayableLiqMaker &&
+      !killsAll &&
+      canAffordBefore((_oc, od) => od.id === 'lq_add' || od.id === 'lq_drain' || od.id === 'lq_burn' || (od.id === 'lq_51' && totalEnemyPride > 0))
+    ) {
       delayScore(240);
     }
     if (costNum === 0 && score > 0) score += 18;

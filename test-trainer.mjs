@@ -991,12 +991,18 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     coffee: { id: 'coffee', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'neutral', kw: ['move'], n: { en: 1, draw: 1 }, up: { en: 2, draw: 1 } },
     fc_chain: { id: 'fc_chain', type: 'skill', target: 'self', cost: 0, rarity: 'common', school: 'check', kw: [], n: { block: 6, debunk: 1 } },
     fc_image: { id: 'fc_image', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'check', kw: [], n: { dmg: 10 } },
+    fc_report: { id: 'fc_report', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'check', kw: [], n: { dmg: 7, vuln: 2 } },
+    fc_bait: { id: 'fc_bait', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'check', kw: [], n: { draw: 2 } },
     fc_unplug: { id: 'fc_unplug', type: 'skill', target: 'enemy', cost: 1, rarity: 'rare', school: 'check', kw: [], n: { dmg: 6 } },
     lv_whale: { id: 'lv_whale', type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'lever', whale: true, kw: [], n: { dmg: 22 } },
-    lv_long: { id: 'lv_long', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'lever', kw: [], n: { dmg: 14 } },
-    lv_stop: { id: 'lv_stop', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'lever', kw: [], n: { block: 4 } },
+    lv_long: { id: 'lv_long', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'lever', kw: [], n: { dmg: 14, draw: 1 } },
+    lv_stop: { id: 'lv_stop', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'lever', kw: [], n: { block: 9 } },
+    lv_margin: { id: 'lv_margin', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'lever', kw: [], n: { hp: 3, en: 2 } },
     st_cold: { id: 'st_cold', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'stake', pick: true, kw: [], n: { block: 8 } },
     st_halving: { id: 'st_halving', type: 'skill', target: 'enemy', cost: 2, rarity: 'epic', school: 'stake', kw: ['exhaust'], n: { max: 50 } },
+    lq_add: { id: 'lq_add', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'pool', kw: ['exhaust'], n: { liq: 2 } },
+    lq_arb: { id: 'lq_arb', type: 'attack', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'pool', kw: [], n: { dmg: 4, draw: 1 } },
+    lq_flash: { id: 'lq_flash', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'pool', kw: ['exhaust'], n: { en: 3, hurt: 8 } },
     lq_swap: { id: 'lq_swap', type: 'skill', target: 'self', cost: 0, rarity: 'common', school: 'pool', pick: true, kw: [], n: { draw: 1 } },
     lq_burn: { id: 'lq_burn', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'pool', pick: true, kw: [], n: { liq: 2 } },
     fn_key: { id: 'fn_key', type: 'skill', target: 'self', cost: 1, rarity: 'fake', school: 'fake', fake: true, kw: ['exhaust'], n: {} },
@@ -1007,7 +1013,9 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     tr_dump: { id: 'tr_dump', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { pct: 6 } },
     tr_squeeze: { id: 'tr_squeeze', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 5, pct: 7 } },
     tr_take: { id: 'tr_take', type: 'skill', target: 'self', cost: 0, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { pct: 30 } },
-    tr_ice: { id: 'tr_ice', type: 'skill', target: 'self', cost: 0, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 6 } },
+    tr_iceberg: { id: 'tr_iceberg', type: 'skill', target: 'self', cost: 0, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 9 } },
+    tr_pure: { id: 'tr_pure', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 5 } },
+    tr_halt: { id: 'tr_halt', type: 'skill', target: 'self', cost: 2, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 4 } },
   };
 
   class AutoBattleEngine {
@@ -3049,7 +3057,134 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(autoApi.getBattleHint(), null, 'Dash real-time battle waits cleanly while bv.live.walking is true');
   abv.live = null; ab.rule = {}; ab.ch3 = false; ab.playedThisTurn = 0;
 
-  console.log('  [PASS] all 344 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z14) Deep Chapter 3 Auto Battle & Alameda hardening:
+  ab.turn++;
+  ab.ch3 = true; ab.levers = 0; ab.lever = 0; ab.flags = {}; ab.player.hp = 60; ab.player.block = 0; ab.player.st = {}; ab.relics = new Set();
+
+  //   1) Active `lever = 1` + `margin = 1`: plays 1E `lv_long` FIRST to consume 2x lever instead of `lv_stop` eating the 2x multiplier!
+  ab.enemies = [{ i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.lever = 1; ab.player.st = { margin: 1 }; ab.energy = 2;
+  ab.hand = [{ uid: 530, id: 'lv_stop' }, { uid: 531, id: 'lv_long' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'lv_long', 'consumes 2x lever with lv_long FIRST instead of letting lv_stop waste 2x on block');
+  ab.lever = 0; ab.player.st = {};
+
+  //   2) `liquid` (`call`): refuses lever even with `whitepaper` when unblocked (`flags.levered` still doubles `liquid` hits!);
+  //      `st.perp = 1` at `0E` (no playable cards) still pulls lever (`LEVER DRAW`) when safe!
+  ab.enemies = [{ i: 0, id: 'liquid', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'call', move: { dmg: 9, times: 1 }, def: {} }];
+  ab.relics = new Set(['whitepaper']); ab.levers = 1; ab.energy = 2;
+  ab.hand = [{ uid: 532, id: 'lv_long' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'play', 'refuses lever vs liquid call even with whitepaper because flags.levered still doubles hits');
+  ab.relics = new Set();
+
+  ab.enemies = [{ i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'idle', move: { block: 5 }, def: {} }];
+  ab.player.st = { perp: 1 }; ab.energy = 0; ab.levers = 1;
+  ab.hand = [{ uid: 533, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'lever', 'pulls lever at 0E when st.perp > 0 for free +1E +1 draw');
+  assert.equal(hint.reason, 'LEVER DRAW', 'labels 0E perp lever pull as LEVER DRAW');
+  ab.player.st = {}; ab.levers = 0;
+
+  //   3) `lq_flash` skips when extra energy isn't needed; plays when hand needs energy (`lv_whale` 2E at 1E)!
+  ab.energy = 2;
+  ab.hand = [{ uid: 534, id: 'lq_flash' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'skips lq_flash when hand has no cards needing extra energy');
+  ab.energy = 1;
+  ab.hand = [{ uid: 534, id: 'lq_flash' }, { uid: 535, id: 'lv_whale' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'lq_flash', 'plays lq_flash when needed to afford 2E lv_whale');
+
+  //   4) `expert` (`anon: 1`) & `chief` (`flags.front = 'claw'`): debunks with `fc_chain` FIRST instead of holding for `fc_image`!
+  ab.enemies = [{ i: 0, id: 'expert', hp: 60, maxHp: 60, block: 0, alive: true, st: { anon: 1 }, key: 'talk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 536, id: 'fc_chain' }, { uid: 537, id: 'fc_image' }, { uid: 538, id: 'fn_key' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fc_chain', 'debunks FIRST against anon expert (3x dmg swing) instead of hitting 50% fc_image');
+
+  ab.enemies = [{ i: 0, id: 'chief', hp: 200, maxHp: 200, block: 0, alive: true, st: { front: 1 }, key: 'column', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.flags = { front: 'claw' };
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fc_chain', 'debunks FIRST to clear chief claw headline before playing fc_image');
+  ab.flags = {};
+
+  //   5) `fc_report` plays BEFORE heavy `lv_whale` to apply Vuln 2 first!
+  ab.enemies = [{ i: 0, id: 'e0', hp: 100, maxHp: 100, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} }];
+  ab.energy = 3;
+  ab.hand = [{ uid: 539, id: 'lv_whale' }, { uid: 540, id: 'fc_report' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fc_report', 'plays fc_report FIRST before 2E lv_whale to apply 1.5x vuln');
+
+  //   6) `feed` (`+4 block` per consecutive skill): skips 0-net unupgraded `drop` (`per: 4`) clone loop, STILL loops with `drop+` (`per: 6`)!
+  ab.enemies = [{ i: 0, id: 'feed', hp: 70, maxHp: 70, block: 0, alive: true, st: {}, key: 'swipe', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.energy = 1; ab.exhaust = [];
+  autoCards.drop.up = { per: 6 };
+  ab.hand = [{ uid: 541, id: 'clone' }, { uid: 542, id: 'clone' }, { uid: 543, id: 'drop' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.reason, 'CLONE LOOP', 'refuses 0-net unupgraded drop (+4/play vs feed +4 block/skill) clone loop');
+  ab.hand = [{ uid: 541, id: 'clone' }, { uid: 542, id: 'clone' }, { uid: 543, id: 'drop', up: true }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'CLONE LOOP', 'allows upgraded drop+ (+6/play > feed +4 block/skill) clone loop');
+  delete autoCards.drop.up;
+
+  //   7) `lq_add` plays BEFORE 0E `lq_arb` when `liq === 0` so `lq_arb` triggers its free draw!
+  ab.enemies = [{ i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} }];
+  ab.player.st = {}; ab.energy = 2;
+  ab.hand = [{ uid: 544, id: 'lq_arb' }, { uid: 545, id: 'lq_add' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'lq_add', 'plays lq_add BEFORE 0E lq_arb at liq=0 so lq_arb draws a card');
+
+  //   8) `st_node` passive end-of-turn block (`node: 10`) covers 10 incoming dmg -> attacks instead of over-blocking!
+  ab.enemies = [{ i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.player.block = 0; ab.player.st = { node: 10 }; ab.energy = 1;
+  ab.hand = [{ uid: 546, id: 'borrowck' }, { uid: 547, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'println', 'attacks with println when st_node (10 passive end-of-turn block) already covers 10 dmg');
+  ab.player.st = {};
+
+  //   9) `lv_margin` + `x_blame` (`st.blame = 3`): spots 9-dmg raw AoE lethal through 40 block! And `fc_bait` skips vs `melon` when unprotected!
+  ab.enemies = [{ i: 0, id: 'e0', hp: 9, maxHp: 50, block: 40, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} }];
+  ab.player.hp = 40; ab.player.st = { blame: 3 }; ab.energy = 0;
+  ab.hand = [{ uid: 548, id: 'lv_margin' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'lv_margin', 'fires lv_margin at 0E when x_blame reflection (3*3=9 raw AoE) kills enemy');
+  assert.equal(hint.reason, 'KILL ALL', 'spots lv_margin + x_blame raw AoE KILL ALL');
+  ab.player.st = {};
+
+  ab.enemies = [{ i: 0, id: 'melon', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'watch', move: { block: 0 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 549, id: 'fc_bait' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'skips unprotected fc_bait when melon foe would heal + gain pride on panic sell');
+
+  //  10) Alameda `tr_pure` exact `trail` check, `tr_halt` squeeze guard, `tr_iceberg` hunt priority, & `pinbot` targeting!
+  ab.energy = 2;
+  ab.enemies = [
+    { i: 0, id: 'copybot', hp: 28, maxHp: 28, block: 0, alive: true, st: {}, key: 'copy', move: { dmg: 7, times: 1 }, def: { minion: true } },
+    { i: 1, id: 'pinbot', hp: 28, maxHp: 28, block: 0, alive: true, st: {}, key: 'pin', move: { dmg: 16, times: 1 }, def: { minion: true } },
+  ];
+  ab.live = {
+    p: 99,
+    her: { side: -1, liq: 106, left: 10 },
+    bets: [{ side: 1, entry: 100, left: 4, cash: 40, hurt: 12 }],
+    trail: Array(120).fill(97), // 5s ago price (97) is WORSE for our UP bet AND further from Alameda short liq (106)!
+    mode: { key: 'make', dir: 1 },
+    fx: { ice: 0, stop: 0, squeeze: 3, spoof: 0, halt: 0 },
+    ahead(bt) { return (this.p - bt.entry) * bt.side > 0; },
+  };
+  ab.hand = [{ uid: 550, id: 'tr_pure' }, { uid: 551, id: 'tr_halt' }, { uid: 552, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'println', 'skips harmful tr_pure (trail=97 worse for bet & liq) and tr_halt (during active squeeze)');
+  assert.equal(hint.targetIdx, 1, 'focuses disruptive pinbot ahead of copybot in Alameda live battle');
+
+  ab.live.trail = Array(120).fill(107); // 5s ago price (107 >= her.liq 106) IMMEDIATELY liquidates Alameda short!
+  ab.hand = [{ uid: 550, id: 'tr_pure' }, { uid: 552, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'tr_pure', 'fires tr_pure immediately when 5s-ago trail price liquidates Alameda');
+  ab.live = null; ab.ch3 = false;
+
+  console.log('  [PASS] all 363 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -5179,6 +5314,36 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   const tankRm = coopApi.evaluatePicks('remove', [{ id: 'println' }, { id: 'borrowck' }]);
   assert.equal(tankRm.best.id, 'println', 'recommends Tank removes basic println over borrowck');
 
+  // 7q. Co-op Chapter 3 `RemoteBattle` sync (`liq` outgoing dmg, `landing` spcx revive, `front` claw headline, `check` facts)
+  remoteB.turn = 11;
+  remoteBv.run.ch = 3;
+  remoteBv.run.cls = 'priest';
+  remoteBv._chaFront = null;
+  remoteBv._chaFacts = 0;
+  remoteB.enemies = [{ i: 0, id: 'spcx', def: { revive: () => 20 }, alive: true, hp: 10, landed: false }];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 11,
+    energy: 1,
+    lev: { n: 1, on: 0, ok: true },
+    player: { hp: 60, maxHp: 62, block: 20, st: { liq: 4 } },
+    seats: [{ hp: 60, maxHp: 62, block: 20, st: { liq: 4 }, down: false, ended: false, out: false }],
+    enemies: [{ i: 0, id: 'spcx', hp: 10, maxHp: 70, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 101, id: 'println', cost: 1, playable: true }],
+  };
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'KILL ALL', 'un-landed Co-op spcx revives via booster so 1st kill is not KILL ALL');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'landing', i: 0 });
+  assert.equal(remoteB.enemies[0].landed, true, 'landing event marks Co-op spcx landed=true');
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.reason, 'KILL ALL', 'Co-op remote.js adds player.st.liq (+4 -> 6+4=10) to spot 10-HP spcx KILL ALL');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'front', key: 'claw' });
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'KILL ALL', 'Co-op front=claw headline halves attack base dmg (6->3, +4 liq = 7 < 10)');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'front', key: null });
+  remoteBv.run.ch = 1;
+  remoteB.base.lev = null;
+
   // Leaving co-op restores solo mode cleanly
   onlineState.room = null;
   coopState.run = { hp: 62, maxHp: 62, gold: 40, deck: [], relics: [] };
@@ -5187,7 +5352,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 170 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 174 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

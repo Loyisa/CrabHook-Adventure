@@ -278,6 +278,16 @@ export function installHooks(H, S) {
       foe.rose = true;
       foe.revived = true;
       foe.again = true;
+    } else if (ev.type === 'landing' && foes?.[ev.i]) {
+      foes[ev.i].landed = true;
+    } else if (ev.type === 'front') {
+      bv._chaFront = ev.key || null;
+    } else if (ev.type === 'check') {
+      bv._chaFacts = (bv._chaFacts || 0) + 1;
+    } else if (ev.type === 'lever' && isMe) {
+      bv._chaLeveredTurn = snapTurn;
+    } else if (ev.type === 'guard' && isMe) {
+      bv._chaGuarded = true;
     } else if (ev.type === 'crack' && foes?.[ev.i]) {
       const foe = foes[ev.i];
       if (foe.id === 'wrapper' || foe.id === 'zb_wrapper') foe.naked = true;

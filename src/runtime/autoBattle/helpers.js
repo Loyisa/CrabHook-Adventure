@@ -249,6 +249,7 @@ export function createAutoHelpers(H, S) {
         d.kw?.includes('unsafe') ||
         (d.pic || d.id) === 'unwrap' ||
         d.id === 'nightly' ||
+        d.id === 'lv_margin' ||
         c.bugs?.includes('blood') ||
         c.bugs?.includes('token')
     );
@@ -338,6 +339,7 @@ export function createAutoHelpers(H, S) {
         if (painterFanRed > 0) hit = Math.max(0, hit - painterFanRed);
         if (k8sHalf < 1) hit = Math.ceil(hit * k8sHalf);
         if (agentHalf < 1) hit = Math.ceil(hit * agentHalf);
+        if (ch3Half < 1) hit = Math.ceil(hit * ch3Half);
         if (slimLeft) { hit = Math.min(hit, 1); slimLeft = false; }
         sum += hit;
         r = Math.floor(r / 2);
@@ -574,6 +576,13 @@ export function createAutoHelpers(H, S) {
         if (attackers.length) return attackers.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), attackers[0]).i;
       }
       if (!taunters.length) {
+        if (b.live) {
+          // In Alameda live battle: eliminate `pinbot` (16 dmg + random price spike) > `debtbot` (steals 1E) > `copybot`!
+          const pin = basePool.find(e => e.id === 'pinbot');
+          if (pin) return pin.i;
+          const debtb = basePool.find(e => e.id === 'debtbot');
+          if (debtb) return debtb.i;
+        }
         const fleeingPaper = basePool.find(e => e.id === 'paperhand' && (e.key === 'run' || (e.st?.loot || 0) > 0));
         if (fleeingPaper) return fleeingPaper.i;
         const braker = basePool.find(e => e.id === 'tsla' && (e.st?.brakes || 0) > 0 && !canMissTarget(def, e));
@@ -718,6 +727,9 @@ export function createAutoHelpers(H, S) {
     if (d.id === 't_anchor' && b.player?.st?.coverall) return -1;
     if (d.id === 't_freeze' && (b.player?.st?.half || (needBlock === 0 && !mateNeedsBlock))) return -1;
     if (d.id === 'p_shared' && b.player?.st?.bond) return -1;
+    if (d.id === 'st_diamond' && b.player?.st?.diamond) return -1;
+    if (d.id === 'fc_retract' && ctx && ctx.fakeInAllPiles <= 0) return -1;
+    if (d.id === 'lq_51' && ctx && ctx.totalEnemyPride <= 0) return -1;
     if (d.id === 'martyr' && !hasAnyRiirSource(b)) return -1;
     if (d.id === 'own_system' && !hasDeckCard(b, (_hc, hd) => hd.kw?.includes('move'))) return -1;
     if (d.id === 'arcmutex' && !hasDeckCard(b, (_hc, hd) => hd.kw?.includes('borrow'))) return -1;
@@ -729,7 +741,8 @@ export function createAutoHelpers(H, S) {
     if (d.id === 'ds_price' && !(ctx?.hasCostlyCardInHand)) return -1;
     if (d.id === 'x_reset') return -1;
     if ((d.id === 't_slam' || d.id === 't_switch' || d.id === 't_double') && curBlock <= 0) return -1;
-    if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
+    if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'lv_margin' || c.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
+    if (!isCheatEnabled(H, S, 'godMode') && c.id === 'lq_flash' && ctx && !ctx.needsMoreEnergy) return -1;
 
     // `fork_upstream` (only reachable when `clone` copies it, since `fork_fork.pickOf` excludes `fork_upstream`):
     if (d.id === 'fork_upstream') {

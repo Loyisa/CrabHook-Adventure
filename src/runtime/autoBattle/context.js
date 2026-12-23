@@ -19,9 +19,12 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const playerMaxHp = b.player?.maxHp || 75;
   const playerGold = STATE?.run?.gold ?? b.run?.gold ?? 0;
   const curBlock = b.player?.block || 0;
-  // `firewall` relic grants 6 free block at endTurn when player has 0 block — don't waste energy blocking <= 6 dmg!
-  const firewallCovers = !!(b.has?.('firewall') && curBlock === 0 && incomingDmg > 0 && incomingDmg <= 6);
-  const rawNeedBlock = H.cfg.godMode || firewallCovers ? 0 : Math.max(0, incomingDmg - curBlock);
+  // `firewall` (+6 when 0 block) and Ch3 `st_node` (`st.node`) grant guaranteed free block at endTurn -> subtract from `rawNeedBlock`!
+  const passiveNodeBlock = b.player?.st?.node || 0;
+  const firewallBlock = b.has?.('firewall') && curBlock === 0 && incomingDmg > 0 ? 6 : 0;
+  const endTurnPassiveBlock = passiveNodeBlock + firewallBlock;
+  const firewallCovers = !!(firewallBlock > 0 && incomingDmg <= endTurnPassiveBlock);
+  const rawNeedBlock = H.cfg.godMode ? 0 : Math.max(0, incomingDmg - curBlock - endTurnPassiveBlock);
   const hasThornsFoeEarly = alive.some(e => (e.st?.thorns || 0) > 0);
   // In Co-op, if a Tank teammate has active `cover`/`coverall` with surplus shield covering both their own hits
   // and all other non-covering mates' unblocked damage, subtract that guaranteed cover surplus from our `needBlock`!
@@ -53,20 +56,24 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const conflictCount = b.hand.filter(c => c.id === 'conflict').length;
   const leakInHand = b.has?.('bucket') ? 0 : b.hand.filter(c => c.id === 'leakmem').length;
   const debtInHand = b.hand.filter(c => c.id === 'debt').length;
-  const endTurnSelfDmg = leakInHand * 2 + debtInHand * 3 + (b.player?.st?.nightly ? 2 : 0);
+  const sunburnDmg = (b.player?.st?.sunburn || 0) > 0 ? 4 : 0;
+  const unpaidFlashDmg = Math.max(0, (b.player?.st?.flash || 0) - b.energy) * 8;
+  const endTurnSelfDmg = leakInHand * 2 + debtInHand * 3 + (b.player?.st?.nightly ? 2 : 0) + sunburnDmg + unpaidFlashDmg;
   const hpReserve = H.cfg.godMode ? 0 : (endTurnSelfDmg + Math.min(needBlock, 12) + 4);
 
-  // Check whether extra energy from self-damaging `leak` can actually be spent this turn
+  // Check whether extra energy from self-damaging `leak`/`lv_margin` or `lq_flash` can actually be spent this turn
   let otherPlayableCost = 0;
   let hasOtherDraw = false;
   for (const c of b.hand) {
     const d = CARDS[c.id];
-    if (!d || d.id === 'leak' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.kw?.includes('unplayable') || c.neg) continue;
+    if (!d || d.id === 'leak' || d.id === 'lv_margin' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.kw?.includes('unplayable') || c.neg) continue;
     if (helpers.isCardLocked(b, c)) continue; // Locked by `deadlock` (local idx or co-op boolean) -> unplayable this turn
     const cst = b.cost(c);
     if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
     else otherPlayableCost += Number(cst) || 0;
-    if (d.n?.draw) hasOtherDraw = true;
+    if (d.n?.draw && d.id !== 'lq_arb' && d.id !== 'lv_long') hasOtherDraw = true;
+    else if (d.id === 'lq_arb' && (b.player?.st?.liq || 0) > 0) hasOtherDraw = true;
+    else if (d.id === 'lv_long' && b.flags?.levered) hasOtherDraw = true;
   }
   const needsMoreEnergy = otherPlayableCost > b.energy || hasOtherDraw;
 
@@ -157,7 +164,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     return hb ? (getCardStats(b, hb, CARDS.dk_highbeam).light || 4) : 4;
   })();
   const isVulnMakerId = id =>
-    id === 'dk_strobe' || id === 'dk_torch' || id === 'ds_roar' || id === 'x_mock' || id === 'dk_smack' || id === 'ds_kick' || id === 'deprecated' || id === 'k_deprecated' || id === 'inj_tokens' || id === 'p_light';
+    id === 'dk_strobe' || id === 'dk_torch' || id === 'ds_roar' || id === 'x_mock' || id === 'dk_smack' || id === 'ds_kick' || id === 'deprecated' || id === 'k_deprecated' || id === 'inj_tokens' || id === 'p_light' || id === 'fc_report';
   const hasPlayablePureVulnMaker = b.hand.some(
     c => (c.id === 'dk_strobe' || c.id === 'dk_torch' || c.id === 'ds_roar' || c.id === 'x_mock') && !c.neg && b.canPlay(c)
   );
@@ -499,7 +506,9 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     alive.every(e => e.id === 'shitcoin' || getEnemyThreat(b, e) <= 0);
   const daoQuorumFoe = alive.find(e => e.id === 'dao' && (e.st?.quorum || 0) > 0 && getEnemyThreat(b, e) > 0) || null;
   const feedFoe = alive.find(e => e.id === 'feed') || null;
+  const hasFeedFoe = Boolean(feedFoe);
   const feedLastType = feedFoe?.like ? (Object.values(feedFoe.like)[0] || '') : '';
+  const hasBearFoe = alive.some(e => e.id === 'bear');
   const sandwichFirstAtk = alive.some(e => e.id === 'sandwich' && (!e.fed || !Object.values(e.fed).some(Boolean)));
   const hasQuantHft = alive.some(e => e.id === 'quant' && e.key === 'hft');
   const hasTinfoilFoe = alive.some(e => e.id === 'tinfoil');
@@ -517,6 +526,9 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasPlayableFakeConsumer = Boolean(
     hasPlayableDebunk ||
     b.hand.some(c => !c.neg && b.canPlay(c) && (c.id === 'lq_swap' || c.id === 'lq_burn' || c.id === 'fc_seen'))
+  );
+  const hasPlayableLiqMaker = b.hand.some(
+    c => !c.neg && b.canPlay(c) && (c.id === 'lq_add' || c.id === 'lq_drain' || c.id === 'lq_burn' || (c.id === 'lq_51' && totalEnemyPride > 0))
   );
 
   // 0-cost `clone` <-> `clone` AND `clone` + `fork_fork+` (2 copies!) infinite loop engines
@@ -570,11 +582,12 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       if (d.id === 'gc' && junkCount <= 0) return false;
       if (d.id === 'x_ship' && handJunkCount <= 0) return false;
       if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
-      // Each Super-Loop cycle plays 3 skills (+6 block on `gradient`/`zb_gradient`): require > 6 damage (or block strip) to beat `gradient`!
-      if (hasGradientFoe && tankiestFoe && !helpers.stripsBlock(d.id)) {
+      // Each Super-Loop cycle plays 3 skills (+6 block on `gradient`/`zb_gradient`, +12 block on `feed`): require net-positive damage!
+      if ((hasGradientFoe || hasFeedFoe) && tankiestFoe && !helpers.stripsBlock(d.id)) {
         const evalFoe = tankiestFoe.slim ? { ...tankiestFoe, slim: false } : tankiestFoe;
         const dmg = helpers.estimateCardDamage(b, c, d, st, evalFoe, junkCount, b.cost(c), handJunkCount);
-        if (dmg <= 6) return false;
+        const minPerCycle = (hasGradientFoe ? 6 : 0) + (hasFeedFoe ? 12 : 0);
+        if (dmg <= minPerCycle) return false;
       }
       return true;
     }
@@ -585,6 +598,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasSuperLoopPayload =
     hasSuperLoopOffensivePayload ||
     (!hasGradientFoe &&
+      !hasFeedFoe &&
       b.hand.some(c => {
         if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'fork_upstream' || c.id === 'transmute') return false;
         const d = CARDS[c.id];
@@ -648,6 +662,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const maxPumpPlays = b.far ? 18 : 34;
   const remPumpPlays = Math.max(0, maxPumpPlays - autoPlaysThisTurn);
   const tankiestIsGradient = Boolean(tankiestFoe && enemyKind(tankiestFoe) === 'gradient');
+  const tankiestIsFeed = Boolean(tankiestFoe && tankiestFoe.id === 'feed');
   // Note: Even at 0 energy (or 1E with 2x 1E `clone`), after looping `clone` to stack exhaust/plays/GPL block,
   // the FINAL `0E temp clone` copies `drop` / `raii` / `fork_army` / `t_slam` / `t_switch` into a FREE 0E finisher!
   let bsodPumpCanKill = false;
@@ -656,12 +671,14 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     b.hand.some(c => {
       if (c.neg || helpers.isCardLocked(b, c)) return false;
       const isBlockFin = hasGplRelic && (c.id === 't_slam' || c.id === 't_switch');
-      // Against `gradient`/`zb_gradient` (+2 block per skill), `gpl` (+2 block) on `t_slam`/`t_switch` yields 0 net gain!
-      if (isBlockFin && tankiestIsGradient) return false;
+      // Against `gradient`/`zb_gradient` (+2 block/skill) or `feed` (+4 block/consec skill), `gpl` (+2 block) yields <=0 net gain!
+      if (isBlockFin && (tankiestIsGradient || tankiestIsFeed)) return false;
       const isFin = c.id === 'drop' || c.id === 'fork_army' || isBlockFin;
       if (!isFin) return false;
       const d = CARDS[c.id];
       const st = d ? getCardStats(b, c, d) : {};
+      // Against `feed` (+4 block per consecutive skill), unupgraded `drop` (+4/play) and low-dmg `fork_army` (<=4/hit) yield <=0 net gain!
+      if (tankiestIsFeed && c.id === 'drop' && (st.per || 4) <= 4) return false;
       // Against `e404` (`dodge: true`), 50% miss doesn't improve by over-stacking beyond 1x lethal HP ->
       // evaluate real on-hit damage without `dodge` halving so we stop at 1x HP and clone multiple rolls!
       const hitFoe =
@@ -673,8 +690,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       const unslimmedDmg = d
         ? helpers.estimateCardDamage(b, c, d, st, unslimmedFoe, junkCount, b.cost(c), handJunkCount)
         : 0;
-      // Against `painter` fan armor reducing `fork_army` to 0 dmg/hit, pumping `times` deals 0 forever -> don't stall!
-      if (c.id === 'fork_army' && unslimmedDmg <= 0) return false;
+      // Against `painter` fan armor reducing `fork_army` to 0 dmg/hit (or `feed` +4 block/skill >= per-hit dmg), don't stall!
+      if (c.id === 'fork_army' && (unslimmedDmg <= 0 || (tankiestIsFeed && unslimmedDmg / Math.max(1, st.times || 1) <= 4))) return false;
       // Check if remaining pumps can actually finish `bsod` before BSOD's 36-dmg nuke kills an unblocked player
       if (bsodFoe && remPumpPlays > 0) {
         const bsodCur = helpers.estimateCardDamage(b, c, d, st, bsodFoe, junkCount, b.cost(c), handJunkCount);
@@ -741,6 +758,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     cloneLoopAvailable &&
     !canPay1IgniteCloneLoop &&
     !hasGradientFoe &&
+    !hasFeedFoe &&
     !hasReactActive &&
     !hasBsodAlive &&
     !hasQuantHft &&
@@ -773,7 +791,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     H.cfg.godMode ||
     (conflictCount === 0 && !hasRuleSkill && !hasRuleMany && reactSafeForLoop && bsodSafeForLoop);
   const cloneLoopBeatsGradient =
-    !hasGradientFoe || cloneLoopDirectKill || cloneLoopPumpKill || (hasGplRelic && cloneLoopDefense);
+    (!hasGradientFoe && !hasFeedFoe) || cloneLoopDirectKill || cloneLoopPumpKill || (hasGplRelic && cloneLoopDefense);
   const cloneLoopActive = Boolean(
     !cloneForkSuperActive &&
     cloneLoopAvailable &&
@@ -820,6 +838,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     playerMaxHp,
     playerGold,
     curBlock,
+    endTurnPassiveBlock,
     firewallCovers,
     needBlock,
     totalEnemyHp,
@@ -941,7 +960,9 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasShitcoinRug,
     shitcoinRugOnlyAttacker,
     daoQuorumFoe,
+    hasFeedFoe,
     feedLastType,
+    hasBearFoe,
     sandwichFirstAtk,
     hasQuantHft,
     hasTinfoilFoe,
@@ -956,6 +977,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     lvStopCost,
     ch3DebunkUrgent,
     hasPlayableFakeConsumer,
+    hasPlayableLiqMaker,
     cloneLoopAvailable,
     cloneLoopReady,
     canPay1IgniteCloneLoop,

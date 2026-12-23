@@ -3,14 +3,17 @@ export const CFG_KEY = 'crabhook-adv-cfg-v1';
 export const PROTECT_KEYS = new Set([
   'crab-save',
   'crab-save-2',
+  'crab-save-3',
   'crab-loop',
   'crab-hard',
   'crab-dark',
   'crab-dark-ng',
   'crab-meta',
+  'crab-cloud',
   'crab-settings',
   'crab-tape',
   'crab-room',
+  'fishing-crab-master-v1',
 ]);
 
 export const DEFAULT_CFG = {

@@ -11,16 +11,20 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     RELICS,
     RELIC_TEXT,
     RELIC_TEXT2,
+    RELIC_TEXT3,
     CODEX_LIST,
     CODEX_LIST2,
+    CODEX_LIST3,
     ACH_MAP,
     ACH_MAP2,
+    ACH_MAP3,
     GATES,
     STATE,
     META,
     ENGINE,
     KEY_SAVE,
     KEY_SAVE2,
+    KEY_SAVE3,
     KEY_LOOP,
     KEY_HARD,
     KEY_DARK,
@@ -41,6 +45,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     fightFoe,
     fightFinalBoss,
     CH2,
+    CH3,
     DARK,
   } = S;
 
@@ -83,9 +88,11 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
               ? (KEY_DARK_NG || 'crab-dark-ng')
               : mode === 'dark'
                 ? (KEY_DARK || 'crab-dark')
-                : mode === 'ch2'
-                  ? (KEY_SAVE2 || 'crab-save-2')
-                  : (KEY_SAVE || 'crab-save');
+                : mode === 'ch3'
+                  ? (KEY_SAVE3 || 'crab-save-3')
+                  : mode === 'ch2'
+                    ? (KEY_SAVE2 || 'crab-save-2')
+                    : (KEY_SAVE || 'crab-save');
       let saved = null;
       try { saved = JSON.parse(store?.getItem(key) || 'null'); } catch {}
       if (!saved?.run || !saved?.world || !adopt || !openMap) {
@@ -94,6 +101,9 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       try { audioUnlock?.(); } catch {}
       if ((mode === 'dark' || mode === 'dark-ng') && DARK?.resume) {
         return DARK.resume(saved);
+      }
+      if (mode === 'ch3' && CH3?.resume) {
+        return CH3.resume(saved);
       }
       if (mode === 'ch2' && CH2?.resume) {
         return CH2.resume(saved);
@@ -141,9 +151,12 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         depth: r?.loop?.depth ?? 0,
         darkLight: r?.dark && !r.dark.slay ? Math.round(r.dark.light ?? 0) : null,
         codexCount: META?.seen?.length ?? 0,
-        codexTotal: (CODEX_LIST?.length ?? 0) + (CODEX_LIST2?.length ?? 0),
+        codexTotal: (CODEX_LIST?.length ?? 0) + (CODEX_LIST2?.length ?? 0) + (CODEX_LIST3?.length ?? 0),
         achCount: META?.achieved?.length ?? 0,
-        achTotal: (ACH_MAP ? Object.keys(ACH_MAP).length : 0) + (ACH_MAP2 ? Object.keys(ACH_MAP2).length : 0),
+        achTotal:
+          (ACH_MAP ? Object.keys(ACH_MAP).length : 0) +
+          (ACH_MAP2 ? Object.keys(ACH_MAP2).length : 0) +
+          (ACH_MAP3 ? Object.keys(ACH_MAP3).length : 0),
       };
     },
 
@@ -163,7 +176,11 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       RELICS
         ? Object.keys(RELICS).map(id => ({
             id,
-            name: (RELIC_TEXT?.[id] && RELIC_TEXT[id][0]) || (RELIC_TEXT2?.[id] && RELIC_TEXT2[id][0]) || id,
+            name:
+              (RELIC_TEXT?.[id] && RELIC_TEXT[id][0]) ||
+              (RELIC_TEXT2?.[id] && RELIC_TEXT2[id][0]) ||
+              (RELIC_TEXT3?.[id] && RELIC_TEXT3[id][0]) ||
+              id,
             rarity: RELICS[id].rarity || 'common',
           }))
         : [],
@@ -180,6 +197,11 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       if (cheater) {
         b.crash('overflow');
         bv.pump();
+        return true;
+      }
+      if (b.live && typeof b.live.win === 'function') {
+        b.live.win();
+        bv.pump?.();
         return true;
       }
       if (b.flags?.val) {
@@ -239,9 +261,11 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       if (!STATE?.bv?.b) return false;
       const b = STATE.bv.b;
       b.popupCount = 0;
-      for (const k of ['weak', 'vuln', 'rule_atk', 'rule_skill', 'rule_many', 'rule_save', 'notab']) {
+      for (const k of ['weak', 'vuln', 'rule_atk', 'rule_skill', 'rule_many', 'rule_save', 'notab', 'margin', 'sunburn', 'flash']) {
         delete b.player.st[k];
       }
+      if ((b.player.st.liq || 0) < 0) b.player.st.liq = 0;
+      if (b.flags?.front) b.flags.front = null;
       for (const pile of [b.hand, b.draw_, b.discard, b.exhaust]) {
         if (!pile) continue;
         for (const c of pile) delete c.lock;
@@ -436,8 +460,15 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
 
     unlockGates() {
       if (isOnlineMode(S)) return false;
-      if (!STATE?.world || !GATES) return false;
-      for (const g of GATES) STATE.world.s.gates[g.id] = 1;
+      if (!STATE?.world) return false;
+      if (GATES) {
+        for (const g of GATES) STATE.world.s.gates[g.id] = 1;
+      }
+      if (STATE.run?.ch === 3 || STATE.world?.map?.ch === 3) {
+        for (const id of ['tsla', 'clawd', 'hall', 'hotlist', 'deepfake', 'chief']) {
+          STATE.world.s.gates[id] = 1;
+        }
+      }
       STATE.wv?.sync(true);
       saveRun?.();
       return true;
@@ -491,6 +522,20 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         controller.hooks({}).battle({ foe, opening: 'normal' });
         return true;
       }
+      if (['tsla', 'clawd', 'hotlist', 'deepfake', 'chief'].includes(bossId)) {
+        if (!CH3?.hooks) return false;
+        const defaultIds = bossId === 'tsla' ? ['tsla', 'spcx'] : [bossId];
+        let foe = STATE.world?.s?.foes?.find(f => f.id === bossId);
+        if (foe) {
+          foe.dead = false;
+          if (!foe.ids) foe.ids = defaultIds;
+          foe.ai = 'boss';
+        } else {
+          foe = { id: bossId, ids: defaultIds, ai: 'boss', x: STATE.world?.s?.x ?? 20, z: STATE.world?.s?.z ?? 20, dead: false };
+        }
+        CH3.hooks({}).battle({ foe, opening: 'normal' });
+        return true;
+      }
       if (['indie', 'viberust', 'agent'].includes(bossId)) {
         if (!CH2?.hooks) return false;
         let foe = STATE.world?.s?.foes?.find(f => f.id === bossId);
@@ -519,7 +564,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     unlockCodex() {
       if (isOnlineMode(S)) return 0;
       if (!META || !CODEX_LIST) return 0;
-      for (const id of [...CODEX_LIST, ...(CODEX_LIST2 || [])]) {
+      for (const id of [...CODEX_LIST, ...(CODEX_LIST2 || []), ...(CODEX_LIST3 || [])]) {
         if (!META.seen.includes(id)) META.seen.push(id);
       }
       saveMeta?.();
@@ -530,7 +575,11 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     unlockAchievements() {
       if (isOnlineMode(S)) return 0;
       if (!META || !ACH_MAP) return 0;
-      for (const id of [...Object.keys(ACH_MAP), ...(ACH_MAP2 ? Object.keys(ACH_MAP2) : [])]) {
+      for (const id of [
+        ...Object.keys(ACH_MAP),
+        ...(ACH_MAP2 ? Object.keys(ACH_MAP2) : []),
+        ...(ACH_MAP3 ? Object.keys(ACH_MAP3) : []),
+      ]) {
         if (!META.achieved.includes(id)) META.achieved.push(id);
       }
       saveMeta?.();
@@ -543,6 +592,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       META.wins = Math.max(1, META.wins || 0);
       if (!META.loop) META.loop = { best: 0, runs: 0 };
       META.ch2 = { ...(META.ch2 || {}), wins: Math.max(1, META.ch2?.wins || 0) };
+      META.ch3 = { ...(META.ch3 || {}), wins: Math.max(1, META.ch3?.wins || 0) };
       META.dark = { ...(META.dark || {}), wins: Math.max(1, META.dark?.wins || 0), harness: true };
       saveMeta?.();
     },
@@ -552,6 +602,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       try {
         store?.removeItem(KEY_SAVE || 'crab-save');
         store?.removeItem(KEY_SAVE2 || 'crab-save-2');
+        store?.removeItem(KEY_SAVE3 || 'crab-save-3');
         store?.removeItem(KEY_LOOP || 'crab-loop');
         store?.removeItem(KEY_HARD || 'crab-hard');
         store?.removeItem(KEY_DARK || 'crab-dark');
@@ -569,6 +620,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         delete META.loop;
         delete META.hard;
         delete META.ch2;
+        delete META.ch3;
         delete META.dark;
       }
       try { store?.removeItem(KEY_META || 'crab-meta'); } catch {}

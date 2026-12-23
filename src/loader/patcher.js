@@ -114,6 +114,9 @@ export function extractGameSymbols(code) {
   const codexList2 = codexList
     ? pick(new RegExp(`\\b${esc(codexList)}=Object\\.keys\\([A-Za-z0-9_$]+\\),([A-Za-z0-9_$]+)=Object\\.keys\\(`))
     : null;
+  const codexList3 = codexList2
+    ? pick(new RegExp(`\\b${esc(codexList2)}=Object\\.keys\\([A-Za-z0-9_$]+\\),([A-Za-z0-9_$]+)=Object\\.keys\\(`))
+    : null;
 
   return {
     BattleEngine: pick(/([A-Za-z0-9_$]+)=class\{constructor\(\{run:\w+,ids:\w+/),
@@ -131,12 +134,15 @@ export function extractGameSymbols(code) {
     RELICS: pick(/([A-Za-z0-9_$]+)=\{bodhi:\{/),
     RELIC_TEXT: pick(/([A-Za-z0-9_$]+)=\{bodhi:\[/),
     RELIC_TEXT2: pick(/([A-Za-z0-9_$]+)=\{legacy:\[/),
+    RELIC_TEXT3: pick(/([A-Za-z0-9_$]+)=\{oracle:\[/),
     CODEX_LIST: codexList,
     CODEX_LIST2: codexList2,
+    CODEX_LIST3: codexList3,
     codexCheck: codexM?.[1] || null,
     META: meta,
     ACH_MAP: pick(/([A-Za-z0-9_$]+)=\{react:\[/),
     ACH_MAP2: pick(/([A-Za-z0-9_$]+)=\{ch2:\[/),
+    ACH_MAP3: pick(/([A-Za-z0-9_$]+)=\{ch3:\[/),
     GATES:
       pick(/\bGATES:\(\)=>([A-Za-z0-9_$]+)\b/) ||
       pick(/([A-Za-z0-9_$]+)\.forEach\(\w+=>\{\w+\.name=[A-Za-z0-9_$]+\.gates\[\w+\.id\]/),
@@ -146,6 +152,7 @@ export function extractGameSymbols(code) {
     ENGINE: pick(/([A-Za-z0-9_$]+)\.loop\(\),await/),
     KEY_SAVE: pick(/([A-Za-z0-9_$]+)=`crab-save`/),
     KEY_SAVE2: pick(/([A-Za-z0-9_$]+)=`crab-save-2`/),
+    KEY_SAVE3: pick(/([A-Za-z0-9_$]+)=`crab-save-3`/),
     KEY_LOOP: pick(/([A-Za-z0-9_$]+)=`crab-loop`/),
     KEY_HARD: pick(/([A-Za-z0-9_$]+)=`crab-hard`/),
     KEY_DARK: pick(/([A-Za-z0-9_$]+)=`crab-dark`/),
@@ -166,7 +173,8 @@ export function extractGameSymbols(code) {
     fightFinalBoss:
       pick(/\.omega_before[\s\S]{0,220}?\}\),([A-Za-z0-9_$]+)\(\w+\)\}async function \1\b/) ||
       pick(/async function ([A-Za-z0-9_$]+)\(\w+\)\{let \w+=\w+;for\(;;\)\{let \w+=[A-Za-z0-9_$]+\.run\.flags\.omega===2/),
-    CH2: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,2\)/),
+    CH2: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:let \w+=\(\)=>[^;]+;)?async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,2\)/),
+    CH3: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,300}?async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,3\)/),
     DARK: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{let \w+=\w+=>[A-Za-z0-9_$]+\([A-Za-z0-9_$]+\.saved,\{where:[A-Za-z0-9_$]+\.region\[/),
   };
 }

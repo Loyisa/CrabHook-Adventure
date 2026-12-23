@@ -80,9 +80,38 @@ const v5IndexPath = bundleDir ? path.join(bundleDir, 'index-v5.js') : '';
 const v5GamePath = bundleDir ? path.join(bundleDir, 'game-v5.js') : '';
 const v6IndexPath = bundleDir ? path.join(bundleDir, 'index-v6.js') : '';
 const v6GamePath = bundleDir ? path.join(bundleDir, 'game-v6.js') : '';
+const v8IndexPath = bundleDir ? path.join(bundleDir, 'index-CEbsHY_z.js') : '';
+const v8GamePath = bundleDir ? path.join(bundleDir, 'game-v8.js') : '';
 const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2', 'RELIC_TEXT2', 'citySky']);
+const CH3_ONLY_SYMS = new Set(['KEY_SAVE3', 'CODEX_LIST3', 'ACH_MAP3', 'CH3', 'RELIC_TEXT3']);
 const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'DARK', 'setSceneDark']);
 const ONLINE_ONLY_SYMS = new Set(['ONLINE_STATE']);
+
+if (v8IndexPath && fs.existsSync(v8IndexPath) && fs.existsSync(v8GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-CEbsHY_z.js';
+  const entryCode = fs.readFileSync(v8IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v8 index-CEbsHY_z.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-MQie0JhV.js', 'resolved v8 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-D5lS31n8.css'],
+    'resolved v8 split CSS URL'
+  );
+
+  const rawV8 = fs.readFileSync(v8GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV8, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v8 game-MQie0JhV.js (missing: ${missing})`);
+  assert.ok(symbols.CH2 && symbols.CH3, 'v8 extracted both CH2 and CH3 modules');
+  assert.ok(symbols.KEY_SAVE3 && symbols.RELIC_TEXT3 && symbols.CODEX_LIST3 && symbols.ACH_MAP3, 'v8 extracted all Ch3 metadata symbols');
+  assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v8 WebSocket routed through tagged isolation wrapper');
+  assert.ok(patched.includes('window.__CHA__._removeItem('), 'v8 localStorage.removeItem routed through tagged isolation wrapper');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v8');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v8.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v8 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V8 game-MQie0JhV.js (Chapter 3): 51/51 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v6IndexPath && fs.existsSync(v6IndexPath) && fs.existsSync(v6GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-CjAm8h5p.js';
@@ -98,7 +127,7 @@ if (v6IndexPath && fs.existsSync(v6IndexPath) && fs.existsSync(v6GamePath)) {
 
   const rawV6 = fs.readFileSync(v6GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV6, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH3_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 46 symbols extracted cleanly from v6 game-DVgVeXps.js (missing: ${missing})`);
   assert.equal(symbols.ONLINE_STATE, 'Us');
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v6 WebSocket routed through tagged isolation wrapper');
@@ -123,7 +152,7 @@ if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
 
   const rawV5 = fs.readFileSync(v5GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV5, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 45 symbols extracted cleanly from v5 game-CBVAkQ8b.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'Rl');
   assert.equal(symbols.WorldView, 'nH');
@@ -159,7 +188,7 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
 
   const rawV4 = fs.readFileSync(v4GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV4, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 41 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, '_W');
   assert.equal(symbols.BattleView, 'V_');
@@ -189,7 +218,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
 
   const rawV3 = fs.readFileSync(v3GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV3, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 35 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'EI');
   assert.equal(symbols.BattleView, 'Ql');
@@ -223,7 +252,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const rawGame = fs.readFileSync(newGamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawGame, 'https://cubk.cn/rust-adventure/js/');
 
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'dI');
   assert.equal(symbols.BattleView, 'Jc');
@@ -267,7 +296,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
   assert.equal(resolveSplitEntry(entryUrl, rawOld), null, 'monolithic bundle returns null from resolveSplitEntry');
 
   const { code: patched, symbols } = patchGameCode(rawOld, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'tI');
   assert.equal(symbols.BattleView, 'zc');
@@ -304,18 +333,23 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   const CARDS = {
     println: { name: 'println!', cost: 1, rarity: 'common', school: 'neutral', up: { dmg: 9 } },
     leakmem: { name: 'Memory Leak', cost: 0, rarity: 'junk', school: 'junk', type: 'junk', up: null },
+    fn_key: { name: 'Fake Key', cost: 1, rarity: 'fake', school: 'fake', type: 'skill', fake: true, up: null },
   };
   const RELICS = {
     bodhi: { rarity: 'gift' },
     plush: { rarity: 'common', gain: r => { r.maxHp += 10; r.hp += 10; } },
     ds_harness: { rarity: 'secret' },
+    whitepaper: { rarity: 'rare' },
   };
   const RELIC_TEXT = { bodhi: ['Bodhi'], plush: ['Plush'] };
   const RELIC_TEXT2 = { ds_harness: ['DeepSeek Harness'] };
+  const RELIC_TEXT3 = { whitepaper: ['Whitepaper'] };
   const CODEX_LIST = ['ferris', 'react', 'cplusplus', 'unsafe'];
   const CODEX_LIST2 = ['wrapper', 'indie', 'agent', 'ultraman'];
+  const CODEX_LIST3 = ['tsla', 'alameda', 'chief'];
   const ACH_MAP = { react: ['a', 'b'], end: ['c', 'd'] };
   const ACH_MAP2 = { ch2: ['e', 'f'], unplug: ['g', 'h'] };
+  const ACH_MAP3 = { ch3: ['i', 'j'], nolever: ['k', 'l'] };
   const GATES = [{ id: 'g1' }, { id: 'g2' }];
   const SPEEDS = [1, 1.8];
   const META = { seen: ['ferris'], achieved: [], wins: 0 };
@@ -325,7 +359,8 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
       this.energy = 3; this.maxEnergy = 3; this.turn = 1; this.over = null; this.paused = null;
       this.flags = {}; this.popupCount = 2; this.relics = new Set(); this.debtsAdded = 0; this.sankPct = 0;
       this.babbled = 0; this.unmasked = 0; this.waves = []; this.rule = {}; this.rescuedCalls = 0;
-      this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2, rule_atk: 1, notab: 1 } };
+      this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2, rule_atk: 1, notab: 1, margin: 1, sunburn: 1, flash: 1, liq: -3 } };
+      this.flags = { front: { who: 'mev' } };
       this.enemies = [{ id: 'react', hp: 100, maxHp: 100, alive: true, def: {} }];
       this.hand = [{ uid: 1, id: 'println', up: false, lock: 0 }];
       this.draw_ = [{ uid: 2, id: 'leakmem', up: false }];
@@ -371,13 +406,14 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   class WorldView {
     constructor(run, w) {
       this.run = run; this.w = w; this.dark = true; this.slay = false; this.zone = 4;
-      this.loop = { ch: 2, dark: true }; this.touches = 0;
+      this.loop = { ch: 2, dark: true }; this.touches = 0; this.shocks = 0;
       this.stage = { scene: { environmentIntensity: 0.05, background: null } };
     }
     sync() {}
     minimap() {}
     stop() {}
     touch() { this.touches++; }
+    shock() { this.shocks++; return true; }
     lightAt() { return 0; }
     nightEnv() { return 0.05; }
     async mount() {}
@@ -435,10 +471,13 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     RELICS,
     RELIC_TEXT,
     RELIC_TEXT2,
+    RELIC_TEXT3,
     CODEX_LIST,
     CODEX_LIST2,
+    CODEX_LIST3,
     ACH_MAP,
     ACH_MAP2,
+    ACH_MAP3,
     GATES,
     SPEEDS,
     STATE,
@@ -446,6 +485,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     ENGINE,
     KEY_SAVE: 'crab-save',
     KEY_SAVE2: 'crab-save-2',
+    KEY_SAVE3: 'crab-save-3',
     KEY_LOOP: 'crab-loop',
     KEY_HARD: 'crab-hard',
     KEY_DARK: 'crab-dark',
@@ -468,6 +508,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     CH2: {
       resume: async s => resumedSteps.push(['ch2.resume', s.run.hp, s.world.x]),
       hooks: () => ({ battle: ({ foe }) => resumedSteps.push(['ch2.battle', foe.id]) }),
+    },
+    CH3: {
+      resume: async s => resumedSteps.push(['ch3.resume', s.run.hp, s.world.x]),
+      hooks: () => ({ battle: ({ foe }) => resumedSteps.push(['ch3.battle', foe.id, foe.ids]) }),
     },
     DARK: {
       resume: async s => resumedSteps.push(['dark.resume', s.run.hp, s.world.x]),
@@ -501,6 +545,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(battle.popupCount, 2, 'noPopups blocks new popups');
   battle.add('leakmem');
   assert.equal(battle.hand.length, 1, 'noJunk blocks adding junk');
+  battle.add('fn_key');
+  assert.equal(battle.hand.length, 1, 'noJunk blocks adding Ch3 fake news cards');
+  assert.equal(wv.shock(), undefined, 'godMode blocks Ch3 map Tesla Coil shock');
+  assert.equal(wv.shocks, 0, 'original WorldView.prototype.shock suppressed under godMode');
   battle.add('println', 'hand', 1, { temp: true });
   assert.equal(battle.hand.at(-1).temp, true, 'bp.add hook forwards 4th argument { temp: true } for Chapter 2 star_tok/contrib');
   battle.hand.pop();
@@ -522,12 +570,18 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(battle.popupCount, 0, 'clearPopups');
   assert.equal(battle.player.st.weak, undefined, 'clearDebuffs');
   assert.equal(battle.player.st.rule_atk, undefined, 'clearDebuffs clears Chapter 2 cite rules');
+  assert.equal(battle.player.st.margin, undefined, 'clearDebuffs clears Ch3 margin');
+  assert.equal(battle.player.st.sunburn, undefined, 'clearDebuffs clears Ch3 sunburn');
+  assert.equal(battle.player.st.flash, undefined, 'clearDebuffs clears Ch3 flash loan');
+  assert.equal(battle.player.st.liq, 0, 'clearDebuffs resets negative Ch3 liq to 0');
+  assert.equal(battle.flags.front, null, 'clearDebuffs clears Ch3 MEV front-run lock');
   assert.equal(battle.hand[0].lock, undefined, 'clearDebuffs unlocks deadlock-locked cards');
   assert.equal(battle.unmasked, 1, 'clearDebuffs calls b.unmask() for MadIndie masks & dk_slop');
   assert.equal(boundApi.upgradeAllDeck(), 1, 'upgradeAllDeck');
   assert.equal(boundApi.purgeJunk(), 2, 'purgeJunk removes deck + draw pile junk');
   assert.equal(boundApi.getRelics().find(r => r.id === 'ds_harness')?.name, 'DeepSeek Harness', 'getRelics resolves RELIC_TEXT2 names');
-  assert.equal(boundApi.unlockAllRelics(), 3, 'unlockAllRelics');
+  assert.equal(boundApi.getRelics().find(r => r.id === 'whitepaper')?.name, 'Whitepaper', 'getRelics resolves RELIC_TEXT3 names');
+  assert.equal(boundApi.unlockAllRelics(), 4, 'unlockAllRelics');
   assert.equal(runObj.maxHp, 85, 'plush relic gain applied');
   runObj.dark = { light: 12 };
   boundApi.fullHeal();
@@ -539,12 +593,25 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   delete runObj.dark;
   boundApi.unlockGates();
   assert.equal(world.s.gates.g2, 1, 'unlockGates');
+  runObj.ch = 3;
+  boundApi.unlockGates();
+  assert.equal(world.s.gates.chief, 1, 'unlockGates unlocks Ch3 chief gate');
+  assert.equal(world.s.gates.tsla, 1, 'unlockGates unlocks Ch3 tsla gate');
+  runObj.ch = 1;
   boundApi.unlockCodex();
-  assert.equal(META.seen.length, 8, 'unlockCodex unlocks both Chapter 1 and Chapter 2 codex');
+  assert.equal(META.seen.length, 11, 'unlockCodex unlocks Chapter 1, Chapter 2 and Chapter 3 codex');
   boundApi.unlockAchievements();
-  assert.equal(META.achieved.length, 4, 'unlockAchievements unlocks both Chapter 1 and Chapter 2 achievements');
+  assert.equal(META.achieved.length, 6, 'unlockAchievements unlocks Chapter 1, Chapter 2 and Chapter 3 achievements');
   boundApi.unlockEndless();
-  assert.ok(META.wins >= 1 && META.loop && META.ch2?.wins >= 1 && META.dark?.harness, 'unlockEndless unlocks Ch2, Endless, Hard, Dark & NG+');
+  assert.ok(META.wins >= 1 && META.loop && META.ch2?.wins >= 1 && META.ch3?.wins >= 1 && META.dark?.harness, 'unlockEndless unlocks Ch2, Ch3, Endless, Hard, Dark & NG+');
+  // Test Chapter 3 Alameda live battle instantWin
+  let liveWon = 0;
+  battle.live = { win() { liveWon++; battle.over = 'win'; } };
+  assert.equal(boundApi.instantWin(), true, 'instantWin handles Chapter 3 Alameda live battle');
+  assert.equal(liveWon, 1, 'Alameda b.live.win() triggered cleanly');
+  assert.equal(battle.over, 'win', 'Alameda live battle marked win');
+  battle.live = null;
+  battle.over = null;
   // Test Dark Mode multi-wave evacuation rescue instantWin
   battle.waves = [['zb_wrapper'], ['zb_cite']];
   battle.rule = { rescue: 0.25, horde: true };
@@ -559,7 +626,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(boundApi.instantWin(), true, 'instantWin handles Chapter 2 ultraman valuation bankruptcy');
   assert.equal(battle.flags.val.v, 0, 'ultraman valuation crashed to 0');
   assert.equal(battle.over, 'win', 'battle marked win');
-  assert.equal(bv.pumps, 2, 'bv.pump() triggered');
+  assert.equal(bv.pumps, 3, 'bv.pump() triggered');
 
   // Check Dark Mode Infinite Flashlight (`infLight`) & Fullbright (`noDarkness`) live toggle + hooks
   runObj.dark = { light: 0 };
@@ -605,12 +672,14 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   mockH.cfg.infLight = false;
   delete runObj.dark;
 
-  // Check Dark Mode boss trigger routing
+  // Check Dark Mode & Chapter 3 boss trigger routing
   STATE.bv = null;
   runObj.dark = { light: 80 };
   assert.equal(boundApi.fightBoss('madindie'), true, 'fightBoss launches Dark Mode boss via DARK.hooks');
   assert.deepEqual(resumedSteps.at(-1), ['dark.battle', 'madindie'], 'DARK.hooks.battle invoked for madindie');
   delete runObj.dark;
+  assert.equal(boundApi.fightBoss('tsla'), true, 'fightBoss launches Chapter 3 boss via CH3.hooks');
+  assert.deepEqual(resumedSteps.at(-1), ['ch3.battle', 'tsla', ['tsla', 'spcx']], 'CH3.hooks.battle invoked for tsla+spcx');
   STATE.bv = bv;
   resumedSteps = [];
 
@@ -639,6 +708,14 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     'resumeRun supports Chapter 2 crab-save-2 seamlessly via CH2.resume'
   );
   resumedSteps = [];
+  env.storage.setItem('crab-save-3', JSON.stringify({ run: { ch: 3, hp: 74, flags: {} }, world: { x: 11 } }));
+  await boundApi.resumeRun('ch3');
+  assert.deepEqual(
+    resumedSteps,
+    [['audioUnlock'], ['ch3.resume', 74, 11]],
+    'resumeRun supports Chapter 3 crab-save-3 seamlessly via CH3.resume'
+  );
+  resumedSteps = [];
   env.storage.setItem('crab-dark', JSON.stringify({ run: { dark: { light: 65 }, hp: 58, flags: {} }, world: { x: 4 } }));
   await boundApi.resumeRun('dark');
   assert.deepEqual(
@@ -655,7 +732,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     'resumeRun supports Dark Mode NG+ crab-dark-ng seamlessly via DARK.resume'
   );
 
-  console.log('  [PASS] all 65 functional bridge, Dark Mode lighting & auto-resume assertions passed!');
+  console.log('  [PASS] all 87 functional bridge, Dark Mode lighting, Ch3 & auto-resume assertions passed!');
 }
 
 // 4. Direct unit test of installIsolation (rAF, localStorage, Web Audio, HTMLAudio -> zero double BGM!)
@@ -773,6 +850,12 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   assert.equal(written.has('crab-hard'), false, 'old module blocked from overwriting protected save key');
   fakeLocalStore.setItem('crab-save-2', 'corrupt');
   assert.equal(written.has('crab-save-2'), false, 'old module blocked from overwriting Chapter 2 save key');
+  fakeLocalStore.setItem('crab-save-3', 'corrupt');
+  assert.equal(written.has('crab-save-3'), false, 'old module blocked from overwriting Chapter 3 save key');
+  fakeLocalStore.setItem('crab-cloud', 'corrupt');
+  assert.equal(written.has('crab-cloud'), false, 'old module blocked from overwriting cloud save key');
+  fakeLocalStore.setItem('fishing-crab-master-v1', 'corrupt');
+  assert.equal(written.has('fishing-crab-master-v1'), false, 'old module blocked from overwriting fishing minigame key');
   fakeLocalStore.setItem('crab-dark', 'corrupt');
   assert.equal(written.has('crab-dark'), false, 'old module blocked from overwriting Dark Mode save key');
   fakeLocalStore.setItem('crab-dark-ng', 'corrupt');
@@ -786,7 +869,7 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   assert.equal(written.has('crab-room'), false, 'safeRemoveItem removes protected key when called by patched module');
   iso.restore();
 
-  console.log('  [PASS] all 22 audio, rAF & storage isolation assertions passed!');
+  console.log('  [PASS] all 29 audio, rAF & storage isolation assertions passed!');
 }
 
 // 5. Smart Auto Battle AI Verification
@@ -906,6 +989,25 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     ds_slam: { id: 'ds_slam', type: 'attack', target: 'all', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 32 } },
     t_check: { id: 't_check', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'tank', kw: [], n: { draw: 2, block: 4 } },
     coffee: { id: 'coffee', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'neutral', kw: ['move'], n: { en: 1, draw: 1 }, up: { en: 2, draw: 1 } },
+    fc_chain: { id: 'fc_chain', type: 'skill', target: 'self', cost: 0, rarity: 'common', school: 'check', kw: [], n: { block: 6, debunk: 1 } },
+    fc_image: { id: 'fc_image', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'check', kw: [], n: { dmg: 10 } },
+    fc_unplug: { id: 'fc_unplug', type: 'skill', target: 'enemy', cost: 1, rarity: 'rare', school: 'check', kw: [], n: { dmg: 6 } },
+    lv_whale: { id: 'lv_whale', type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'lever', whale: true, kw: [], n: { dmg: 22 } },
+    lv_long: { id: 'lv_long', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'lever', kw: [], n: { dmg: 14 } },
+    lv_stop: { id: 'lv_stop', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'lever', kw: [], n: { block: 4 } },
+    st_cold: { id: 'st_cold', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'stake', pick: true, kw: [], n: { block: 8 } },
+    st_halving: { id: 'st_halving', type: 'skill', target: 'enemy', cost: 2, rarity: 'epic', school: 'stake', kw: ['exhaust'], n: { max: 50 } },
+    lq_swap: { id: 'lq_swap', type: 'skill', target: 'self', cost: 0, rarity: 'common', school: 'pool', pick: true, kw: [], n: { draw: 1 } },
+    lq_burn: { id: 'lq_burn', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'pool', pick: true, kw: [], n: { liq: 2 } },
+    fn_key: { id: 'fn_key', type: 'skill', target: 'self', cost: 1, rarity: 'fake', school: 'fake', fake: true, kw: ['exhaust'], n: {} },
+    fn_pnp: { id: 'fn_pnp', type: 'skill', target: 'self', cost: 0, rarity: 'fake', school: 'fake', fake: true, kw: ['unplayable'], n: {} },
+    tr_up: { id: 'tr_up', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 8, cash: 40, hurt: 12 } },
+    tr_down: { id: 'tr_down', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 8, cash: 40, hurt: 12 } },
+    tr_pump: { id: 'tr_pump', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { pct: 6 } },
+    tr_dump: { id: 'tr_dump', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { pct: 6 } },
+    tr_squeeze: { id: 'tr_squeeze', type: 'skill', target: 'self', cost: 1, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 5, pct: 7 } },
+    tr_take: { id: 'tr_take', type: 'skill', target: 'self', cost: 0, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { pct: 30 } },
+    tr_ice: { id: 'tr_ice', type: 'skill', target: 'self', cost: 0, rarity: 'token', school: 'trade', trade: true, kw: ['exhaust'], n: { s: 6 } },
   };
 
   class AutoBattleEngine {
@@ -913,6 +1015,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       this.turn = 1; this.energy = 2; this.maxEnergy = 3; this.over = null; this.paused = null;
       this.flags = {}; this.popupCount = 0; this.inspector = null; this.relics = new Set();
       this.ch2 = false; this.tabs = 0; this.last = null; this.gen = false; this.recent = []; this.playedThisTurn = 0;
+      this.ch3 = false; this.levers = 0; this.lever = 0; this.live = null; this.rule = {};
       this.run = { dark: null };
       this.player = { hp: 40, maxHp: 75, block: 0, st: {} };
       this.enemies = [
@@ -927,10 +1030,13 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       this.played = [];
       this.tabbed = [];
       this.generated = [];
+      this.pulledLevers = 0;
     }
     canTab() { return !!(this.ch2 && this.tabs > 0 && !this.player.st.notab && (this.gen ? this.recent.length : this.last)); }
     tab() { if (!this.canTab()) return false; this.tabs--; this.tabbed.push(this.last.id); return true; }
     generate(idx = 0) { if (!this.canTab() || !this.recent[idx]) return false; this.tabs--; this.generated.push(this.recent[idx].id); return true; }
+    canLever() { return !!(this.ch3 && !this.over && !this.paused && this.levers > 0); }
+    pullLever() { if (!this.canLever()) return false; this.levers--; this.lever++; this.pulledLevers++; this.flags.levered = true; return true; }
     has(id) { return this.relics.has(id); }
     alive() { return this.enemies.filter(e => e.alive); }
     anyAttack() { return this.alive().some(e => e.move?.dmg != null); }
@@ -2790,7 +2896,160 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.reason, 'CLONE LOOP', 'allows t_zero + gpl clone loop against react since +4 block & +10 dmg outscales useEffect');
   ab.player.st = {}; ab.relics = new Set();
 
-  console.log('  [PASS] all 308 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z13) Chapter 3 Auto Battle & Play Advisor: Fake News/Debunk, Ch3 Bosses (`deepfake`, `uturn`, `dao`, `shitcoin`), Leverage (`Tab`), Secondary Pickers, Alameda Live & Dash!
+  ab.turn++;
+  ab.ch3 = true; ab.levers = 0; ab.lever = 0; ab.flags = {}; ab.player.hp = 60; ab.player.block = 0; ab.player.st = {};
+  ab.enemies = [{ i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+
+  //   1) `fc_image` fires BEFORE `fc_chain` debunks the sole fake card in hand (2x dmg while fake still in hand)!
+  ab.energy = 2;
+  ab.hand = [{ uid: 501, id: 'fc_chain' }, { uid: 502, id: 'fc_image' }, { uid: 503, id: 'fn_key' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fc_image', 'plays fc_image BEFORE fc_chain so 2x fake-in-hand bonus triggers before debunking');
+
+  //   2) Debunk prioritizes `fc_chain` (`DEBUNK FAKE`); without debunk, exhausts unprotected `fn_key` (`CLEAR FAKE`); skips `fn_key` when `flags.seen` or `ledger` protects!
+  ab.hand = [{ uid: 501, id: 'fc_chain' }, { uid: 503, id: 'fn_key' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fc_chain', 'debunks fn_key with fc_chain instead of spending energy on fake directly');
+  assert.equal(hint.reason, 'DEBUNK', 'labels debunking fake news as DEBUNK');
+
+  ab.hand = [{ uid: 503, id: 'fn_key' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fn_key', 'exhausts unprotected fn_key to avoid end-of-turn Panic Sell');
+  assert.equal(hint.reason, 'CLEAR FAKE', 'labels exhausting unprotected fake news as CLEAR FAKE');
+
+  ab.flags = { seen: true };
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'skips fn_key when fc_seen (flags.seen) already protects from Panic Sell');
+  ab.flags = {};
+  ab.relics = new Set(['ledger']);
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'skips fn_key when ledger relic protects from Panic Sell');
+  ab.relics = new Set();
+
+  //   3) `deepfake` vs `deepfake_x`: ALWAYS aims at real `deepfake`, NEVER wastes attack on decoy `deepfake_x`!
+  ab.enemies = [
+    { i: 0, id: 'deepfake_x', hp: 10, maxHp: 10, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 20, times: 1 }, def: {} },
+    { i: 1, id: 'deepfake', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 8, times: 1 }, def: {} },
+  ];
+  ab.energy = 1;
+  ab.hand = [{ uid: 504, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'targets real deepfake instead of 10-HP decoy deepfake_x');
+
+  //   4) Flipped `uturn` (`st.flip: 1`): skips attacking sole flipped `uturn` (would heal it), while `st_halving` still cuts raw HP!
+  ab.enemies = [{ i: 0, id: 'uturn', hp: 60, maxHp: 60, block: 0, alive: true, st: { flip: 1 }, key: 'atk', move: { dmg: 8, times: 1 }, def: {} }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 505, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'refuses to attack sole flipped uturn (would heal it)');
+  ab.hand = [{ uid: 506, id: 'st_halving' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'st_halving', 'still plays raw-HP-halving st_halving against flipped uturn');
+
+  //   5) `dao` (`st.quorum: 1`): plays non-attack skill to `VETO FOE`!
+  ab.enemies = [{ i: 0, id: 'dao', hp: 80, maxHp: 80, block: 0, alive: true, st: { quorum: 1 }, key: 'vote', move: { dmg: 20, times: 1 }, def: {} }];
+  ab.player.block = 30; ab.energy = 1;
+  ab.hand = [{ uid: 507, id: 'println' }, { uid: 508, id: 'borrowck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'borrowck', 'plays non-attack skill to veto dao quorum instead of attacking');
+  assert.equal(hint.reason, 'VETO FOE', 'labels dao quorum skill veto as VETO FOE');
+
+  //   6) `shitcoin` (`key: 'rug'`): skips pure block when `shitcoin` is sole attacker, prioritizes `fc_unplug` (`CANCEL FOE`)!
+  ab.enemies = [{ i: 0, id: 'shitcoin', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'rug', move: { dmg: 16, times: 1 }, def: {} }];
+  ab.player.block = 0; ab.energy = 1;
+  ab.hand = [{ uid: 509, id: 'borrowck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'skips pure block card when shitcoin rug would strip all block');
+  ab.hand = [{ uid: 509, id: 'borrowck' }, { uid: 510, id: 'fc_unplug' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fc_unplug', 'uses fc_unplug to cancel shitcoin rug');
+  assert.equal(hint.reason, 'CANCEL FOE', 'labels fc_unplug interrupt as CANCEL FOE');
+
+  //   7) Chapter 3 Leverage (`Tab` -> `b.pullLever()`): `FREE LEVER` with `whitepaper` or `lv_whale`, `LEVER LETHAL` on 2x kill, refuses unsafe lever!
+  ab.enemies = [{ i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 14, times: 1 }, def: {} }];
+  ab.levers = 1; ab.lever = 0; ab.energy = 2; ab.flags = {};
+  ab.hand = [{ uid: 511, id: 'lv_long' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'play', 'refuses unsafe lever pull when incomingDmg > 0 without protection');
+
+  ab.enemies[0].hp = 26;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'lever', 'pulls lever when 2x lv_long (28 >= 26) kills sole enemy');
+  assert.equal(hint.reason, 'LEVER LETHAL', 'labels killing lever pull as LEVER LETHAL');
+
+  ab.enemies[0].hp = 80;
+  ab.relics = new Set(['whitepaper']);
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'lever', 'pulls lever freely with whitepaper relic active');
+  assert.equal(hint.reason, 'FREE LEVER', 'labels whitepaper lever pull as FREE LEVER');
+  autoH.cfg.autoBattle = true;
+  assert.equal(autoApi.stepAutoBattle(), true, 'Auto Battle executes pullLever() action');
+  assert.equal(ab.pulledLevers, 1, 'pullLever() called cleanly by Auto Battle');
+  autoH.cfg.autoBattle = false;
+  ab.relics = new Set(); ab.levers = 0; ab.lever = 0;
+
+  //   8) Ch3 Secondary Pickers: `st_cold` picks expensive `lv_whale`; `lq_swap`/`lq_burn` dump `fn_pnp` first; `lq_burn` skips when only rare+ non-junk cards remain!
+  ab.energy = 1; ab.player.block = 0;
+  ab.hand = [{ uid: 512, id: 'st_cold' }, { uid: 513, id: 'println' }, { uid: 514, id: 'lv_whale' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'st_cold', 'plays st_cold to block and freeze expensive card');
+  assert.equal(hint.pickUid, 514, 'st_cold selects 2E lv_whale over 1E println');
+
+  ab.hand = [{ uid: 515, id: 'lq_swap' }, { uid: 516, id: 'lv_whale' }, { uid: 517, id: 'fn_pnp' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'lq_swap', 'plays 0E lq_swap to cycle junk');
+  assert.equal(hint.pickUid, 517, 'lq_swap discards unplayable fn_pnp over lv_whale');
+
+  ab.hand = [{ uid: 518, id: 'lq_burn' }, { uid: 519, id: 'lv_whale' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'lq_burn skips rather than exhausting legendary lv_whale');
+  ab.hand = [{ uid: 518, id: 'lq_burn' }, { uid: 519, id: 'lv_whale' }, { uid: 520, id: 'fn_pnp' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'lq_burn', 'lq_burn plays when fn_pnp junk is available to burn');
+  assert.equal(hint.pickUid, 520, 'lq_burn exhausts fn_pnp over lv_whale');
+
+  //   9) Alameda Real-Time Battle (`b.live`): `tr_take` takes profit, `tr_squeeze`/`tr_dump` liquidate `her.side === 1`, works with `alive.length === 0`, returns `null` (NOT `end`), ignores 25-play turn cap!
+  ab.enemies = [];
+  ab.playedThisTurn = 40;
+  ab.energy = 2;
+  ab.live = {
+    p: 105,
+    her: { side: 1, liq: 98, left: 10 },
+    bets: [{ side: 1, entry: 100, left: 4, cash: 40, hurt: 12 }],
+    mode: { key: 'make', dir: 1 },
+    fx: { ice: 0, stop: 0, squeeze: 0, spoof: 0 },
+    ahead(bt) { return (this.p - bt.entry) * bt.side > 0; },
+  };
+  ab.hand = [{ uid: 521, id: 'tr_dump' }, { uid: 522, id: 'tr_take' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'tr_take', 'Alameda live AI fires tr_take immediately when a bet is ahead (ignores 40 playsThisTurn & 0 enemies)');
+  assert.equal(hint.reason, 'TAKE PROFIT', 'labels winning Alameda bet cashout as TAKE PROFIT');
+
+  ab.live.bets = [];
+  ab.hand = [{ uid: 521, id: 'tr_dump' }, { uid: 523, id: 'tr_squeeze' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'tr_squeeze', 'Alameda live AI prioritizes tr_squeeze against Alameda long position');
+  assert.equal(hint.reason, 'LIQUIDATE', 'labels Alameda squeeze attack as LIQUIDATE');
+
+  ab.energy = 0;
+  ab.hand = [{ uid: 521, id: 'tr_dump' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint, null, 'Alameda real-time battle returns null (waits for energy) instead of non-existent End Turn');
+  ab.live = null;
+
+  //  10) Dash Real-Time Battle (`b.rule.dash`): returns `null` (NOT `end`) when out of energy and pauses while `bv.live.walking`!
+  ab.rule = { dash: true };
+  ab.enemies = [{ i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.energy = 0;
+  ab.hand = [{ uid: 524, id: 'println' }];
+  assert.equal(autoApi.getBattleHint(), null, 'Dash real-time battle returns null instead of End Turn when out of energy');
+  ab.energy = 2;
+  abv.live = { on: true, walking: true };
+  assert.equal(autoApi.getBattleHint(), null, 'Dash real-time battle waits cleanly while bv.live.walking is true');
+  abv.live = null; ab.rule = {}; ab.ch3 = false; ab.playedThisTurn = 0;
+
+  console.log('  [PASS] all 344 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -2841,6 +3100,16 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     fork_upstream: { id: 'fork_upstream', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: [], n: { copies: 3 }, up: { cost: 0 } },
     drop: { id: 'drop', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'own', kw: [], n: { dmg: 5, per: 4 }, up: { per: 6 } },
     coffee: { id: 'coffee', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'neutral', kw: ['move'], n: { en: 1, draw: 1 }, up: { en: 2, draw: 1 } },
+    fc_chain: { id: 'fc_chain', type: 'skill', target: 'self', cost: 0, rarity: 'common', school: 'check', kw: [], n: { block: 6, debunk: 1 }, up: { block: 9 } },
+    fc_paper: { id: 'fc_paper', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'check', kw: [], n: { block: 5 }, up: { block: 9 } },
+    fc_proof: { id: 'fc_proof', type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'check', kw: [], n: { dmg: 14, per: 5 }, up: { dmg: 18, per: 7 } },
+    lv_stop: { id: 'lv_stop', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'lever', kw: [], n: { block: 4 }, up: { block: 7 } },
+    lv_margin: { id: 'lv_margin', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'lever', kw: [], n: { hp: 5, en: 2 }, up: { hp: 3 } },
+    st_hodl: { id: 'st_hodl', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'stake', kw: ['stay'], n: { dmg: 8, grow: 4 }, up: { grow: 6 } },
+    st_airdrop: { id: 'st_airdrop', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'stake', kw: ['exhaust'], n: { cards: 2 }, up: { cards: 3 } },
+    lq_add: { id: 'lq_add', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'pool', kw: [], n: { block: 6, liq: 2 }, up: { liq: 3 } },
+    lq_51: { id: 'lq_51', type: 'power', target: 'self', cost: 2, rarity: 'epic', school: 'pool', kw: [], n: { liq: 3 }, up: { cost: 1 } },
+    lq_run: { id: 'lq_run', type: 'attack', target: 'all', cost: 1, rarity: 'rare', school: 'pool', kw: [], n: { dmg: 5 }, up: { dmg: 8 } },
   };
   const advRelics = {
     ssd: { rarity: 'rare' },
@@ -2855,6 +3124,17 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     weekly: { rarity: 'common' },
     gpl: { rarity: 'ch2' },
     thermal: { rarity: 'endless' },
+    oracle: { rarity: 'rare' },
+    jvm: { rarity: 'rare' },
+    ledger: { rarity: 'rare' },
+    whitepaper: { rarity: 'epic' },
+    explorer: { rarity: 'rare' },
+    crawler: { rarity: 'uncommon' },
+    adblock: { rarity: 'rare' },
+    foil: { rarity: 'uncommon' },
+    stamp: { rarity: 'uncommon' },
+    seed: { rarity: 'rare' },
+    pizza: { rarity: 'common' },
   };
   const advState = {
     run: { hp: 70, maxHp: 75, gold: 90, ch: 1, relics: [], deck: [], beaten: [] },
@@ -3509,7 +3789,75 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   r = advApi.evaluatePicks('card', [{ id: 'fork_upstream' }, { id: 'println' }]);
   assert.ok(r.results[0].reasons.includes('Clone Upstream'), 'AGI credits Clone Upstream synergy when clone is in deck');
 
-  console.log('  [PASS] all 127 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // 6v. Chapter 3 AGI: Ch3 card synergies (Debunk, Liq, Ch3-only Lever), all Ch3 relics, Ch3 upgrades, and Ch3 opening boons / campfires!
+  advState.run = {
+    hp: 68, maxHp: 75, gold: 80, ch: 3, relics: [], beaten: [],
+    deck: [{ id: 'fc_chain' }, { id: 'fc_paper' }, { id: 'println' }, { id: 'borrowck' }],
+  };
+  advState.world.s.foes = [{ id: 'hotlist', ids: ['hotlist'], dead: false }, { id: 'chief', ids: ['chief'], ai: 'boss', dead: false }];
+  r = advApi.evaluatePicks('card', [{ id: 'fc_proof' }, { id: 'lq_run' }]);
+  assert.equal(r.best.id, 'fc_proof', 'AGI boosts Debunk engine fc_proof over unprimed lq_run when deck has debunkers');
+  assert.ok(r.results[0].reasons.includes('Debunk Payoff'), 'labels fc_proof with Debunk Payoff synergy');
+
+  advState.run.deck = [{ id: 'lq_add' }, { id: 'lq_51' }, { id: 'println' }, { id: 'borrowck' }];
+  r = advApi.evaluatePicks('card', [{ id: 'lq_run' }, { id: 'fc_proof' }]);
+  assert.equal(r.best.id, 'lq_run', 'AGI boosts Liq payoff lq_run when deck has liq generators');
+  assert.ok(r.results[0].reasons.includes('Liq Payoff'), 'labels lq_run with Liq Payoff synergy');
+
+  const stopCh3 = advApi.evaluatePicks('card', [{ id: 'lv_stop' }]).results[0].score;
+  advState.run.ch = 1;
+  const stopCh1 = advApi.evaluatePicks('card', [{ id: 'lv_stop' }]).results[0].score;
+  assert.ok(stopCh3 > stopCh1 + 15, 'AGI values Ch3-only lv_stop much higher in Ch3 than outside Ch3');
+  advState.run.ch = 3;
+
+  // Ch3 Relics (`whitepaper`, `adblock`, `ledger`, `explorer`, `seed`, `crawler`, `stamp`)
+  r = advApi.evaluatePicks('relic', ['whitepaper', 'pizza']);
+  assert.equal(r.best.id, 'whitepaper', 'AGI ranks Ch3 whitepaper (Free 2x Lever) ahead of pizza in Ch3');
+  assert.ok(r.results[0].reasons.includes('Free Lever'), 'labels whitepaper as Free Lever in Ch3');
+  r = advApi.evaluatePicks('relic', ['adblock', 'ledger', 'explorer', 'seed']);
+  assert.ok(r.results.every(x => x.score >= 60), 'AGI gives strong Ch3 scores to adblock, ledger, explorer & seed');
+
+  // Ch3 Upgrades (`st_airdrop` +1 Copy, `lq_add` +1 Liq, `st_hodl` +2/Turn, `lv_margin` -2 Self HP)
+  r = advApi.evaluatePicks('upgrade', [{ id: 'st_airdrop' }, { id: 'lq_add' }, { id: 'st_hodl' }, { id: 'lv_margin' }]);
+  assert.ok(r.results[0].tag.includes('Copy'), 'recognizes st_airdrop +cards upgrade');
+  assert.ok(r.results[1].tag.includes('Liq'), 'recognizes lq_add +liq upgrade');
+  assert.ok(r.results[2].tag.includes('/Turn'), 'recognizes st_hodl +grow upgrade');
+  assert.ok(r.results[3].tag.includes('Self HP'), 'recognizes lv_margin -hp upgrade');
+
+  // Ch3 Opening Boon (`一包没拆的卡`) & Ch3 Campfire (`删一张牌` -> `camp_remove`, `升级一张牌 挑一张牌升级` -> `camp_up`) DOM scanning!
+  const mkChoiceModal = texts => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === '.choices > button'
+        ? texts.map(t => ({ textContent: t, disabled: false, classList: mkClassList('') }))
+        : [],
+  });
+  const ch3BoonScan = scanActiveChoices(
+    mkDoc([mkChoiceModal(['《形式化验证入门》 升级 2 张初始牌', '一枚没卖的币 获得 90 金币', '一包没拆的卡 从三张史诗或传说牌里挑一张'])]),
+    new Map()
+  );
+  assert.deepEqual(
+    ch3BoonScan?.entries.map(x => x.id),
+    ['boon_book', 'boon_fund', 'boon_pack'],
+    'scanActiveChoices recognizes all Ch3 opening boon choices'
+  );
+  const ch3CampScan = scanActiveChoices(
+    mkDoc([mkChoiceModal(['睡一觉 回复一半生命', '升级一张牌 挑一张牌升级', '删一张牌 从牌库里删掉一张牌', '扩容 最大生命增加 8 点'])]),
+    new Map()
+  );
+  assert.deepEqual(
+    ch3CampScan?.entries.map(x => x.id),
+    ['camp_heal', 'camp_up', 'camp_remove', 'camp_max'],
+    'scanActiveChoices recognizes all 4 Ch3 campfire choices including camp_remove'
+  );
+  advState.run.deck = [{ id: 'debt' }, { id: 'println' }, { id: 'borrowck' }];
+  r = advApi.evaluatePicks('choice', [{ id: 'camp_remove' }, { id: 'camp_heal' }]);
+  assert.equal(r.best.id, 'camp_remove', 'Ch3 campfire recommends camp_remove to remove junk at high HP');
+
+  console.log('  [PASS] all 142 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

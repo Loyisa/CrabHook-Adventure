@@ -5,7 +5,7 @@ import { isOnlineMode, isCheatEnabled } from './online.js';
 
 export function isJunkCard(CARDS, id) {
   const def = CARDS?.[id];
-  return !!(def && (def.school === 'junk' || def.rarity === 'junk' || def.type === 'junk'));
+  return !!(def && (def.fake || def.school === 'junk' || def.rarity === 'junk' || def.type === 'junk'));
 }
 
 export function installHooks(H, S) {
@@ -396,6 +396,13 @@ export function installHooks(H, S) {
 
   if (WorldView?.prototype) {
     const wvp = WorldView.prototype;
+    if (wvp.shock) {
+      const origShock = wvp.shock;
+      wvp.shock = function (...args) {
+        if (isCheatEnabled(H, S, 'godMode')) return;
+        return origShock.apply(this, args);
+      };
+    }
     if (wvp.lightAt) {
       const origLightAt = wvp.lightAt;
       wvp.lightAt = function (...args) {

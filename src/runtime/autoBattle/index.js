@@ -50,7 +50,7 @@ export function createAutoBattle(H, S, env = {}) {
           .filter(Boolean)
           .join(',')
       : '';
-    return `${b.turn}|${b.energy}|${b.popupCount || 0}|${b.canTab?.() ? 1 : 0}|${handSig}|${stSig}|${foeSig}|${seatSig}`;
+    return `${b.turn}|${b.energy}|${b.popupCount || 0}|${b.canTab?.() ? 1 : 0}|${b.canLever?.() ? 1 : 0}:${b.lever || 0}|${handSig}|${stSig}|${foeSig}|${seatSig}`;
   };
 
   const getEffH = () =>
@@ -113,6 +113,7 @@ export function createAutoBattle(H, S, env = {}) {
     //   `p_review`/`p_canary`, cleansed via `p_undo`, or unlocked a `deadlock` card) so we can
     //   un-end ("反悔") and spend the newly available resources!
     if (rawB.far && (!bv.live || bv.down || bv.timeup)) return null;
+    if (!rawB.far && bv.live?.walking) return null;
     const isEndedHolding = Boolean(rawB.far && bv.ended);
     if (isEndedHolding && bv.endBtn?.disabled) return null;
 
@@ -245,13 +246,16 @@ export function createAutoBattle(H, S, env = {}) {
     }
 
     const alive = b.alive();
-    if (!alive.length) return null;
+    const isRealtimeBattle = Boolean(b.live || b.rule?.dash || bv.dash);
+    if (!alive.length && !b.live) return null;
 
     const endReason = () => (bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'END TURN');
 
     // Hard Mode `halt` bug immediately ends remaining plays for this turn
     if (b.flags?.halt) {
-      return finalizeAction({ type: 'end', reason: bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'HALTED' });
+      return isRealtimeBattle
+        ? null
+        : finalizeAction({ type: 'end', reason: bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'HALTED' });
     }
 
     // 3. Omega Phase 1 (`flags.compile`): feed any cheapest playable card until phase transition
@@ -294,7 +298,7 @@ export function createAutoBattle(H, S, env = {}) {
       : hadCloneLoopThisTurn
         ? (b.far ? 36 : 56)
         : MAX_PLAYS_PER_TURN;
-    if (playsThisTurn >= maxPlaysLimit) {
+    if (!isRealtimeBattle && playsThisTurn >= maxPlaysLimit) {
       return finalizeAction({ type: 'end', reason: endReason() });
     }
 
@@ -550,6 +554,56 @@ export function createAutoBattle(H, S, env = {}) {
       }
     }
 
+    // 4c. Chapter 3 Leverage (`Tab` -> `b.pullLever()`):
+    // Pulls 2x damage/block lever BEFORE high-impact cards whenever safe (no incoming dmg, `whitepaper`, `lv_whale`,
+    // affordable `lv_stop`, already `margin`, `godMode`, or levered attack immediately kills all enemies!).
+    const decideLeverAction = () => {
+      if (!b.ch3 || isRealtimeBattle || typeof b.canLever !== 'function' || !b.canLever() || !best) return null;
+      if (best.reason === 'KILL ALL' || best.reason === 'CLEAR WAVE') return null;
+      const bd = CARDS[best.card.id];
+      if (!bd) return null;
+      const bst = helpers.getCardStats(b, best.card, bd);
+      const usesLever = Boolean((bd.type === 'attack' || bd.type === 'skill') && (bst.dmg != null || bst.block != null));
+      const worthLever = Boolean(
+        (b.player?.st?.perp || 0) > 0 ||
+        (usesLever && (bd.whale || bd.id === 'lv_hedge' || bd.id === 'lv_long' || (bst.dmg || 0) >= 12 || (bst.block || 0) >= 10))
+      );
+      if (!worthLever) return null;
+      const freeWhitepaper = Boolean(b.has?.('whitepaper') && !b.flags?.paper);
+      const bestCost = Number(b.cost(best.card)) || 0;
+      const canStopAfter = Boolean(bd.id !== 'lv_stop' && b.energy >= bestCost + ctx.lvStopCost);
+      // Estimate whether doubling `best`'s attack damage clears all remaining enemies right now!
+      let leverKillsAll = false;
+      if (!ctx.hasMoreWaves && bd.type === 'attack' && bst.dmg && alive.length > 0 && !alive.some(e => e.def?.ultra || helpers.willEnemyRevive(b, e))) {
+        const doubledSt = { ...bst, dmg: Math.round(bst.dmg * ((b.lever || 0) + 2) / ((b.lever || 0) + 1)) };
+        if (bd.target === 'all') {
+          leverKillsAll = alive.every(
+            e => helpers.estimateCardDamage(b, best.card, bd, doubledSt, e, ctx.junkCount, b.cost(best.card), ctx.handJunkCount) >= e.hp + (e.block || 0) + (e.st?.shell || 0)
+          );
+        } else if (alive.length === 1 && best.targetIdx >= 0 && b.enemies[best.targetIdx] === alive[0]) {
+          const e = alive[0];
+          leverKillsAll =
+            !helpers.canMissTarget(bd, e) &&
+            helpers.estimateCardDamage(b, best.card, bd, doubledSt, e, ctx.junkCount, b.cost(best.card), ctx.handJunkCount) >= e.hp + (e.block || 0) + (e.st?.shell || 0);
+        }
+      }
+      const liquidPunish = alive.some(e => e.id === 'liquid' && e.key === 'call') && !b.flags?.levered && !leverKillsAll && !effH.cfg.godMode && ctx.incomingDmg > 0;
+      const leverSafe = Boolean(
+        effH.cfg.godMode ||
+        ctx.incomingDmg === 0 ||
+        freeWhitepaper ||
+        bd.whale ||
+        canStopAfter ||
+        leverKillsAll ||
+        (b.player?.st?.margin || 0) > 0
+      );
+      if (!leverSafe || (liquidPunish && !freeWhitepaper && !bd.whale)) return null;
+      return {
+        type: 'lever',
+        reason: leverKillsAll ? 'LEVER LETHAL' : (freeWhitepaper || bd.whale ? 'FREE LEVER' : '2X LEVER'),
+      };
+    };
+
     const locksOutTab = ctx.craft === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
     const canGenIgniteLoopNow = Boolean(
       ctx.genIgniteCloneIdx >= 0 && best?.reason !== 'KILL ALL' && best?.reason !== 'CLEAR WAVE'
@@ -558,6 +612,9 @@ export function createAutoBattle(H, S, env = {}) {
       const tabAct = decideTabAction(!best || locksOutTab);
       if (tabAct) return finalizeAction(tabAct);
     }
+
+    const leverAct = decideLeverAction();
+    if (leverAct) return finalizeAction(leverAct);
 
     if (best) {
       if (!isEndedHolding && best.pickUid != null) {
@@ -607,6 +664,9 @@ export function createAutoBattle(H, S, env = {}) {
         dragging: false,
       });
     }
+
+    // In real-time Alameda / Dash battles (`b.live` / `b.rule.dash`), there is no End Turn button -> wait cleanly for energy/cards!
+    if (isRealtimeBattle) return null;
 
     // No beneficial playable card left -> end turn (also handles Vim `quit3` 3-click end)
     return finalizeAction({ type: 'end', reason: endReason() });
@@ -763,6 +823,19 @@ export function createAutoBattle(H, S, env = {}) {
       return false;
     }
 
+    if (action.type === 'lever') {
+      if (rawB.far) {
+        rawB.pullLever?.();
+        markRemoteSent();
+        return true;
+      }
+      if (rawB.pullLever?.()) {
+        bv.pump();
+        return true;
+      }
+      return false;
+    }
+
     if (action.type === 'play') {
       if (rawB.far) {
         // Always set or clear `rawB.to` so manual V7 drag-to-ally state never leaks into Auto Battle plays!
@@ -774,7 +847,7 @@ export function createAutoBattle(H, S, env = {}) {
       const playedOk = rawB.play(action.uid, action.targetIdx, action.pickUid);
       if (rawB.far) rawB.to = undefined;
       if (playedOk) {
-        autoPlaysThisTurn++;
+        if (!rawB.live && !rawB.rule?.dash && !bv.dash) autoPlaysThisTurn++;
         if (!rawB.far) {
           if (bv.run?.stats) bv.run.stats.cards++;
           bv.pump();
@@ -783,7 +856,7 @@ export function createAutoBattle(H, S, env = {}) {
         return true;
       }
       // Fallback: if play failed unexpectedly, still try ending turn if no other card works
-      if (!rawB.far || !bv.ended) {
+      if (!rawB.live && !rawB.rule?.dash && !bv.dash && (!rawB.far || !bv.ended)) {
         bv.end?.();
         markRemoteSent();
       }

@@ -85,12 +85,13 @@ const ROUTE_PERKS = [
 
 // Gameplay `.modal .choices` option matchers (strict whitelist so overwrite/mode/NG+ prompts never trigger!)
 const CHOICE_MATCHERS = [
-  ['boon_book', /从入门到放弃|升级\s*2\s*张初始牌/],
-  ['boon_fund', /众筹款|获得\s*90\s*金币/],
-  ['boon_pack', /神秘的史诗卡包/],
-  ['boon_bless', /村民的祝福|最大生命增加\s*12\s*点/],
+  ['boon_book', /从入门到放弃|形式化验证入门|升级\s*2\s*张初始牌/],
+  ['boon_fund', /众筹款|一枚没卖的币|获得\s*90\s*金币/],
+  ['boon_pack', /神秘的史诗卡包|一包没拆的卡|三张史诗或传说牌/],
+  ['boon_bless', /村民的祝福|通宵泡面|最大生命增加\s*12\s*点/],
   ['boon_random', /随机依赖包|不看源码就装上/],
   ['camp_purge', /清理技术债|删掉所有隐性\s*Bug/],
+  ['camp_remove', /删一张牌|从牌库里删掉一张牌/],
   ['camp_heal', /VACUUM|睡一觉|回复\s*50%\s*的最大生命|回复一半生命/],
   ['camp_max', /ALTER TABLE|扩容.*最大生命增加/],
   ['camp_skip', /ROLLBACK|先不用，等会儿再来/],
@@ -646,10 +647,15 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       if (pickRect) {
         pushRectPill(pickRect, { cls: 'pick', title: 'PICK #1', sub: hint.reason || 'BEST PICK' });
       }
-    } else if (hint.type === 'tab') {
+    } else if (hint.type === 'tab' || hint.type === 'lever') {
       const tabRect = readRect(document.querySelector('#tabkey'));
       if (tabRect) {
-        pushRectPill(tabRect, { cls: 'best', title: 'USE TAB', sub: hint.reason || 'REPLAY', maxW: 136 });
+        pushRectPill(tabRect, {
+          cls: 'best',
+          title: hint.type === 'lever' ? 'PULL LEVER' : 'USE TAB',
+          sub: hint.reason || (hint.type === 'lever' ? '2X NEXT' : 'REPLAY'),
+          maxW: 136,
+        });
       }
     } else if (hint.type === 'generate') {
       const genBtns = [...document.querySelectorAll('#genpick .row > button')];

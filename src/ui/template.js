@@ -112,6 +112,13 @@ export function renderOverlayHtml(styleCss) {
               <option value="ultraman">[Ch2] Ultraman</option>
               <option value="painter">[Ch2/Dark] Painter</option>
             </optgroup>
+            <optgroup label="Chapter 3">
+              <option value="tsla">[Ch3] TSLA &amp; SPCX</option>
+              <option value="clawd">[Ch3] Clawd (400p)</option>
+              <option value="hotlist">[Ch3] Hotlist</option>
+              <option value="deepfake">[Ch3] Deepfake</option>
+              <option value="chief">[Ch3] Chief Editor</option>
+            </optgroup>
             <optgroup label="Dark Mode">
               <option value="madindie">[Dark] Mad Indie</option>
             </optgroup>

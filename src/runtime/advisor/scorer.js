@@ -169,9 +169,59 @@ const CARD_POWER_DELTA = {
   p_degrade: 9,
   p_ward: 8,
   p_patch: 7,
+  // Chapter 3 (`fc_*` check, `lv_*` lever, `st_*` stake, `lq_*` pool) staples
+  st_genesis: 22,
+  fc_debunk: 18,
+  fc_retract: 17,
+  fc_proof: 16,
+  st_diamond: 16,
+  st_halving: 15,
+  lv_perp: 16,
+  lv_whale: 15,
+  lv_100x: 13,
+  lq_51: 14,
+  lq_farm: 14,
+  lq_run: 14,
+  fc_unplug: 14,
+  fc_audit: 14,
+  fc_chain: 14,
+  fc_note: 13,
+  fc_archive: 13,
+  fc_live: 12,
+  fc_source: 11,
+  fc_paper: 11,
+  fc_seen: 10,
+  fc_report: 11,
+  fc_image: 10,
+  fc_time: 10,
+  fc_bait: 9,
+  fc_mute: 9,
+  lv_force: 12,
+  lv_margin: 12,
+  lv_stop: 11,
+  lv_hedge: 10,
+  lv_long: 10,
+  lv_short: 10,
+  lv_ape: 10,
+  lq_flash: 12,
+  lq_add: 12,
+  lq_amm: 11,
+  lq_drain: 11,
+  lq_burn: 11,
+  lq_swap: 11,
+  lq_arb: 10,
+  st_airdrop: 13,
+  st_multisig: 12,
+  st_node: 12,
+  st_mine: 11,
+  st_cold: 11,
+  st_stake: 10,
+  st_hodl: 10,
+  st_dip: 8,
+  bankrupt: 12,
 };
 
-const NON_STACK_POWERS = new Set(['static_life', 'x_runs', 'hand_artisan', 't_anchor', 'p_shared']);
+const NON_STACK_POWERS = new Set(['static_life', 'x_runs', 'hand_artisan', 't_anchor', 'p_shared', 'st_diamond']);
 const BASIC_FILLERS = new Set(['println', 'borrowck', 'dk_baidu', 'dk_water', 'x_hit', 'x_def']);
 
 function createReasonTracker() {
@@ -358,6 +408,46 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (def.rarity === 'short' && id !== 's_plug') {
     if (profile.hasUltra) add(20, 'Ultra Counter');
     else add(-35, 'Ultra Only');
+  }
+
+  // Chapter 3 (`check` / `lever` / `stake` / `pool`) synergies
+  if (def.school === 'check') {
+    if (id === 'fc_paper' || id === 'fc_chain' || id === 'fc_source' || id === 'fc_retract' || id === 'fc_note') {
+      if (profile.hasCh3FakeMakers || profile.hasCh3DebunkBoss) {
+        add(profile.debunks < 3 ? 16 : 8, profile.hasCh3DebunkBoss ? 'Counters Boss' : 'Debunks Fake');
+      }
+      if (profile.relics.has('explorer') || profile.relics.has('stamp')) add(8, 'Debunk Relic');
+    } else if (id === 'fc_live' || id === 'fc_proof' || id === 'fc_time' || id === 'fc_archive' || id === 'fc_debunk') {
+      if (profile.debunks >= 2 || profile.checkCards >= 3) add(15, 'Debunk Payoff');
+      else if (profile.debunks === 0 && !profile.isCh3) add(-14, 'No Debunk');
+    } else if (id === 'fc_seen' && profile.hasCh3FakeMakers) {
+      add(10, 'Stops Panic');
+    }
+  }
+  if (def.school === 'lever') {
+    if (profile.isCh3) {
+      if (id === 'lv_stop' || id === 'lv_whale' || id === 'lv_perp' || id === 'lv_100x') {
+        add(profile.leverCards >= 2 || profile.relics.has('whitepaper') ? 12 : 6, 'Lever Engine');
+      } else if (profile.leverCards >= 2 || profile.relics.has('whitepaper')) {
+        add(8, 'Lever Synergy');
+      }
+    } else if (id === 'lv_stop' || id === 'lv_100x' || id === 'lv_perp') {
+      add(-28, 'Ch3 Lever Only');
+    }
+  }
+  if (def.school === 'pool') {
+    if (id === 'lq_run' || id === 'lq_arb') {
+      if (profile.liqSources >= 2) add(14, 'Liq Payoff');
+      else if (profile.liqSources === 0) add(-8, 'Low Liquidity');
+    } else if (id === 'lq_add' || id === 'lq_farm' || id === 'lq_drain' || id === 'lq_51' || id === 'lq_burn') {
+      if (profile.poolCards >= 2 || profile.multiHits >= 2) add(12, 'Liq Scaling');
+      else add(6, '+Liquidity');
+    }
+  }
+  if (def.school === 'stake') {
+    if (id === 'st_diamond' && (profile.idCounts.has('st_hodl') || profile.highCost >= 3)) add(14, 'Retains Hand');
+    if (id === 'st_hodl' && profile.idCounts.has('st_diamond')) add(12, 'Diamond HODL');
+    if (id === 'st_halving' && profile.aliveBossCount >= 1) add(14, 'Boss Half-HP');
   }
 
   // Dark Mode `dk_*` & DeepSeek NG+ `ds_*` synergies
@@ -741,6 +831,18 @@ const RELIC_BASE = {
   jailbook: 70,
   copilot: 70,
   ds_harness: 60,
+  // Chapter 3 relics
+  oracle: 80,
+  jvm: 78,
+  ledger: 80,
+  whitepaper: 78,
+  explorer: 82,
+  crawler: 76,
+  adblock: 74,
+  foil: 64,
+  stamp: 74,
+  seed: 82,
+  pizza: 70,
   fish: 62,
   star: 5,
 };
@@ -940,6 +1042,40 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
     case 'ds_harness':
       add(profile.isDarkSlay ? 8 : 2, 'DeepSeek Core');
       break;
+    // Chapter 3 relics
+    case 'oracle':
+      add(profile.isCh3 ? 12 : 4, 'Free 0E Debunk');
+      break;
+    case 'jvm':
+      add(profile.hasCh3FakeMakers ? 12 : 2, 'Cleanses Fakes');
+      break;
+    case 'ledger':
+      add(profile.hasCh3FakeMakers ? 12 : -18, profile.hasCh3FakeMakers ? 'Blocks Panic' : 'Ch3 Only');
+      break;
+    case 'whitepaper':
+      add(profile.isCh3 ? (profile.leverCards >= 2 ? 16 : 10) : -24, profile.isCh3 ? 'Free Lever' : 'Ch3 Only');
+      break;
+    case 'explorer':
+      add(profile.debunks >= 2 ? 16 : (profile.isCh3 ? 10 : -20), profile.debunks >= 2 ? 'Debunk -> Draw' : (profile.isCh3 ? 'Check Draw' : 'Ch3 Only'));
+      break;
+    case 'crawler':
+      add(profile.isCh3 ? (profile.relics.has('stamp') ? 16 : 10) : 6, 'T1 0E 14 Dmg');
+      break;
+    case 'adblock':
+      add(profile.hasCh3FakeMakers && !profile.noJunk ? 12 : -18, profile.hasCh3FakeMakers ? 'Blocks 1st Fake' : 'No Fakes');
+      break;
+    case 'foil':
+      add(profile.hasCh3FakeMakers && !profile.godMode ? 8 : -20, profile.hasCh3FakeMakers ? 'Half Panic Dmg' : 'No Panic');
+      break;
+    case 'stamp':
+      add(profile.debunks >= 2 || profile.relics.has('crawler') ? 16 : (profile.isCh3 ? 8 : -22), '+5 Fact Dmg');
+      break;
+    case 'seed':
+      add(profile.multiHits >= 2 || profile.poolCards >= 2 ? 14 : 8, '+1 Start Liq');
+      break;
+    case 'pizza':
+      add(profile.godMode ? -20 : 8, '+10 MaxHP');
+      break;
     case 'star':
       add(0, 'Flavor Only');
       break;
@@ -1015,8 +1151,18 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   const enGain = ((n1.en || 0) + (n1.e || 0) + (n1.me || 0)) - ((n0.en || 0) + (n0.e || 0) + (n0.me || 0));
   if (enGain > 0) add(enGain * 20, `+${enGain} Energy`);
 
-  const copyGain = ((n1.n || 0) + (n1.copies || 0)) - ((n0.n || 0) + (n0.copies || 0));
+  const copyGain = ((n1.n || 0) + (n1.copies || 0) + (n1.cards || 0)) - ((n0.n || 0) + (n0.copies || 0) + (n0.cards || 0));
   if (copyGain > 0) add(copyGain * 24, `+${copyGain} Copy`);
+
+  const liqGain = (n1.liq || 0) - (n0.liq || 0);
+  if (liqGain > 0) add(liqGain * 20, `+${liqGain} Liq`);
+
+  const growGain = (n1.grow || 0) - (n0.grow || 0);
+  if (growGain > 0) add(growGain * 9, `+${growGain}/Turn`);
+
+  if (n0.hp != null && n1.hp != null && n1.hp < n0.hp && !profile.godMode) {
+    add((n0.hp - n1.hp) * 7, `-${n0.hp - n1.hp} Self HP`);
+  }
 
   const mulGain = (n1.mul || 0) - (n0.mul || 0);
   if (mulGain > 0) {
@@ -1479,6 +1625,11 @@ export function scoreEventChoice(choiceInput, profile, S) {
       else if (debtCount === 1) set(86, 'Purge Debt+1');
       else if (profile.junks >= 1 || profile.deckSize >= 14) set(76, 'Thin Deck');
       else set(60, 'Remove Card');
+      break;
+    case 'camp_remove':
+      if (profile.junks >= 1) set(86, 'Remove Junk');
+      else if (profile.deckSize >= 14) set(78, 'Thin Deck');
+      else set(66, 'Remove Starter');
       break;
     case 'camp_heal':
       if (god || profile.isDarkSlay) set(18, god ? 'God Mode' : 'Full Heal Mode');

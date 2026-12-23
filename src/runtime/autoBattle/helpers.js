@@ -16,7 +16,7 @@ export function createAutoHelpers(H, S) {
   };
   const enemyKind = e => ZOMBIE_BASE[e?.id] || e?.id;
   // `strip(e)` removes ONLY `e.block`; ONLY `fork_alt` also calls `crackShell(e)` to remove `e.st.shell`!
-  const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge' || id === 'd_important';
+  const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge' || id === 'd_important' || id === 'fc_audit';
   const cracksShellInstant = id => id === 'fork_alt';
 
   const isCardLocked = (b, c) =>
@@ -53,7 +53,19 @@ export function createAutoHelpers(H, S) {
       try { return b.nums(card); } catch {}
     }
     const base = card.up && def.up ? { ...(def.n || {}), ...def.up } : { ...(def.n || {}) };
-    return def.dyn ? { ...base, ...def.dyn(b, base) } : base;
+    const out = def.dyn ? { ...base, ...def.dyn(b, base, card) } : base;
+    if (b.ch3 && (def.type === 'attack' || def.type === 'skill')) {
+      if (b.lever > 0) {
+        if (out.dmg != null) out.dmg *= 1 + b.lever;
+        if (out.block != null) out.block *= 1 + b.lever;
+      }
+      if (out.block && b.player?.st?.liq) {
+        out.block = Math.max(0, out.block + b.player.st.liq);
+      }
+      if (b.flags?.front === 'shield' && out.block) out.block = Math.ceil(out.block / 2);
+      if (b.flags?.front === 'claw' && out.dmg && def.type === 'attack') out.dmg = Math.ceil(out.dmg / 2);
+    }
+    return out;
   };
 
   const getEnemyThreat = (b, foe) => {
@@ -74,7 +86,7 @@ export function createAutoHelpers(H, S) {
       const rawDmg = typeof mv.dmg === 'function' ? mv.dmg(b, foe) : mv.dmg;
       const rawTimes = typeof mv.times === 'function' ? mv.times(b, foe) : (mv.times || 1);
       const effTimes = Math.max(0, Math.max(1, rawTimes) - confuse);
-      const perHit = typeof b.incoming === 'function' ? b.incoming(foe, rawDmg) : rawDmg;
+      const perHit = (typeof b.incoming === 'function' ? b.incoming(foe, rawDmg) : rawDmg) * (foe.def?.hype || 1);
       return adjHit(Math.max(0, perHit)) * effTimes;
     }
     // Co-op server-authoritative hidden intents (`nolog` Endless rule, `javascript`, or Dark Mode `light <= 0`):
@@ -183,6 +195,8 @@ export function createAutoHelpers(H, S) {
     if (e.def?.zombie) {
       return !!(b?.run?.dark && !b.run.dark.slay && !e.rose && !e.st?.vuln);
     }
+    if (e.id === 'spcx') return !e.landed;
+    if (e.id === 'stale') return !e.revived;
     return !!(e.def?.revive && !e.revived && !e.again);
   };
 
@@ -257,14 +271,22 @@ export function createAutoHelpers(H, S) {
   const estimateCardDamage = (b, card, def, stats, target, junkCount = 0, rawCost = null, handJunk = 0) => {
     if (card?.bugs?.includes('json')) return 0; // Delayed to next turn; deals 0 damage right now
     if (target?.def?.ultra) return 0; // Sam Altman (`ultraman`) is immune to normal HP attacks
+    if (target?.id === 'deepfake_x') return 0; // Fake Deepfake twin takes 0 real boss HP dmg and spawns `fn_face` on death!
+    if (def.id === 'st_halving') {
+      // Raw HP halving (`min(max, floor(hp / 2))`) bypasses block & damage modifiers (works through `pages`/`anon`/`peg`/`flip`!)
+      return target ? Math.min(stats.max || 50, Math.floor((target.hp || 0) / 2)) : 0;
+    }
+    if (target?.id === 'uturn' && (target.st?.flip || 0) > 0) return 0; // Flipped `uturn` heals on hit instead of taking damage!
     if (def.id === 'dk_highbeam' && !target?.st?.vuln) return 0; // `dk_highbeam` hits ONLY vulnerable enemies
     const id = def.pic || def.id;
     const k8sHalf =
       target?.id === 'kubernetes' && b.alive().some(e => e.id === 'pod') ? 0.5 : 1;
     const agentHalf = target?.id === 'agent' && !target?.st?.inject ? 0.5 : 1;
+    const ch3Half = (target?.id === 'clawd' && (target.st?.pages || 0) > 0) || (target?.id === 'expert' && (target.st?.anon || 0) > 0) ? 0.5 : 1;
     const painterFanRed = target?.id === 'painter' ? b.alive().filter(e => e.def?.fan).length : 0;
     const nakedMul = target?.naked ? 1.5 : 1;
     const dodgeFactor = canMissTarget(def, target) ? 0.5 : 1;
+    const pegStacks = target?.id === 'stable' ? (target.st?.peg || 0) : 0;
     const applyTargetMods = (perHit, totalHits) => {
       if (totalHits <= 0 || perHit <= 0) return 0;
       let hit = perHit;
@@ -272,8 +294,18 @@ export function createAutoHelpers(H, S) {
       if (painterFanRed > 0) hit = Math.max(0, hit - painterFanRed);
       if (k8sHalf < 1) hit = Math.ceil(hit * k8sHalf);
       if (agentHalf < 1) hit = Math.ceil(hit * agentHalf);
+      if (ch3Half < 1) hit = Math.ceil(hit * ch3Half);
       if (hit <= 0) return 0;
-      let sum = target?.slim ? 1 + hit * (totalHits - 1) : hit * totalHits;
+      let sum = 0;
+      if (target?.slim) {
+        sum = 1 + hit * (totalHits - 1);
+      } else if (pegStacks > 0) {
+        const cappedHits = Math.min(pegStacks, totalHits);
+        const freeHits = totalHits - cappedHits;
+        sum = cappedHits * Math.min(hit, 8) + freeHits * hit;
+      } else {
+        sum = hit * totalHits;
+      }
       if (dodgeFactor < 1) sum = Math.floor(sum * dodgeFactor);
       return sum;
     };
@@ -320,12 +352,17 @@ export function createAutoHelpers(H, S) {
     const baseDmg = id === 'x_idle' && target?.move?.dmg == null ? stats.dmg * 3 : stats.dmg;
     let perHit = b.outgoing(baseDmg);
     if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
+    const hasFakeInHand = (b.hand || []).some(h => CARDS?.[h.id]?.fake);
     const baseTimes =
       id === 'inj_jail' && target?.st?.confuse
         ? 2
         : def.id === 'p_suite' && (target?.st?.weak || target?.st?.vuln)
           ? 2
-          : (stats.times || 1);
+          : (def.id === 'fc_source' || def.id === 'fc_image') && hasFakeInHand
+            ? 2
+            : def.id === 'lv_force' && target && target.hp * 2 <= (target.maxHp || target.hp)
+              ? 2
+              : (stats.times || 1);
     const times = def.cost === 'X' ? (rawCost === 'X' ? Math.max(0, b.energy) : 0) : baseTimes;
     if (times <= 0) return 0;
     const totalHits = times * (def.type === 'attack' && b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
@@ -337,8 +374,22 @@ export function createAutoHelpers(H, S) {
     if (def.target !== 'enemy') return -1;
     const id = def.pic || def.id;
 
-    if (id === 'd_quit' || id === 'inj_roleplay' || id === 'clippy' || id === 't_breaker') {
-      return alive.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), alive[0]).i;
+    if (id === 'd_quit' || id === 'inj_roleplay' || id === 'clippy' || id === 't_breaker' || id === 'fc_unplug') {
+      const pool = alive.filter(e => e.id !== 'deepfake_x');
+      const list = pool.length ? pool : alive;
+      const cancelScore = e => {
+        const th = getEnemyThreat(b, e);
+        const rugBonus = e.id === 'shitcoin' && e.key === 'rug' ? 40 : 0;
+        const boomBonus = e.id === 'hotlist' && e.key === 'boom' ? 35 : 0;
+        const launchBonus = e.id === 'spcx' && e.key === 'launch' ? 30 : 0;
+        return th + rugBonus + boomBonus + launchBonus;
+      };
+      return list.reduce((best, e) => (cancelScore(e) > cancelScore(best) ? e : best), list[0]).i;
+    }
+    if (id === 'st_halving') {
+      const pool = alive.filter(e => !e.def?.ultra && e.id !== 'deepfake_x');
+      const list = pool.length ? pool : alive;
+      return list.reduce((best, e) => (e.hp > best.hp ? e : best), list[0]).i;
     }
     if (id === 'inj_system') {
       const ag = alive.find(e => e.id === 'agent' && !e.st?.inject);
@@ -385,10 +436,12 @@ export function createAutoHelpers(H, S) {
       return alive.reduce((best, e) => (rfcVal(e) > rfcVal(best) ? e : best), alive[0]).i;
     }
 
-    // For attacks: single-target attacks are forcibly redirected to `taunt` enemies (`trial`) by BattleEngine!
+    // For attacks: single-target attacks are forcibly redirected to `taunt` enemies (`trial`, `starlink`) by BattleEngine!
     if (def.type === 'attack' || stats.dmg != null) {
       const taunters = def.type === 'attack' ? alive.filter(e => e.def?.taunt) : [];
-      const nonUltra = alive.filter(e => !e.def?.ultra);
+      const validFoes = alive.filter(e => !e.def?.ultra && e.id !== 'deepfake_x' && !(e.id === 'uturn' && (e.st?.flip || 0) > 0));
+      const nonFake = alive.filter(e => !e.def?.ultra && e.id !== 'deepfake_x');
+      const nonUltra = validFoes.length ? validFoes : nonFake;
       const basePool = taunters.length ? taunters : (nonUltra.length ? nonUltra : alive);
 
       const hasNonMinionBoss = basePool.some(e => !e.def?.minion && !e.def?.ultra);
@@ -488,16 +541,45 @@ export function createAutoHelpers(H, S) {
         }
       }
 
-      // Next: prefer cracking `indie` (stuns & cancels attack!) or `wrapper`/`zb_wrapper` (1.5x vuln & -3 pride!) shell right now!
+      // Next: prefer cracking `indie` (stuns & cancels attack!), `spcx` (aborts launch + vuln 2!), or `wrapper`/`zb_wrapper` shell right now!
       if (!taunters.length && !canMissTarget(def, basePool[0])) {
         const crackable = basePool.find(e => {
           const kind = enemyKind(e);
-          if (!(e.st?.shell > 0) || (kind !== 'indie' && kind !== 'wrapper')) return false;
+          if (!(e.st?.shell > 0) || (kind !== 'indie' && kind !== 'wrapper' && kind !== 'spcx')) return false;
           const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
           const preShellBlock = stripsBlock(def.id) ? 0 : (e.block || 0);
           return dmg >= preShellBlock + e.st.shell;
         });
         if (crackable) return crackable.i;
+      }
+
+      // Chapter 3 priority targets: `fc_audit` (strip block + pride), `lq_drain` (steal pride), `lv_force` (2x on <=50% HP),
+      // `lv_short` (weak on attacking foe), `paperhand` (about to flee with stolen gold!), `tsla` (`brakes` stun!), `auntie` (team heal/buff)!
+      if (def.id === 'fc_audit' && !taunters.length) {
+        const audited = basePool.filter(e => (e.block || 0) >= 6 || (e.st?.pride || 0) >= 2);
+        if (audited.length) {
+          return audited.reduce((best, e) => ((e.block || 0) + (e.st?.pride || 0) * 5 > (best.block || 0) + (best.st?.pride || 0) * 5 ? e : best), audited[0]).i;
+        }
+      }
+      if (def.id === 'lq_drain' && !taunters.length) {
+        const proud = basePool.filter(e => (e.st?.pride || 0) > 0);
+        if (proud.length) return proud.reduce((best, e) => ((e.st?.pride || 0) > (best.st?.pride || 0) ? e : best), proud[0]).i;
+      }
+      if (def.id === 'lv_force' && !taunters.length) {
+        const halfHp = basePool.filter(e => e.hp * 2 <= (e.maxHp || e.hp));
+        if (halfHp.length) return halfHp.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), halfHp[0]).i;
+      }
+      if (def.id === 'lv_short' && !taunters.length) {
+        const attackers = basePool.filter(e => e.move?.dmg != null && !(e.st?.weak > 0));
+        if (attackers.length) return attackers.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), attackers[0]).i;
+      }
+      if (!taunters.length) {
+        const fleeingPaper = basePool.find(e => e.id === 'paperhand' && (e.key === 'run' || (e.st?.loot || 0) > 0));
+        if (fleeingPaper) return fleeingPaper.i;
+        const braker = basePool.find(e => e.id === 'tsla' && (e.st?.brakes || 0) > 0 && !canMissTarget(def, e));
+        if (braker) return braker.i;
+        const aunt = basePool.find(e => e.id === 'auntie');
+        if (aunt && basePool.length >= 2) return aunt.i;
       }
 
       // Next: prevent `clonecrab`/`zb_clone` split if a single hit drops it below 6 HP (`hp - dmg < 6`)!
@@ -744,6 +826,18 @@ export function createAutoHelpers(H, S) {
     if (d.id === 'ds_r1' && !b.player?.st?.focus) val += 120;
     if (d.id === 'tab_accept') val += 85;
     if (d.id === 'x_paste' && b.hand.some(h => CARDS?.[h.id]?.type === 'attack' && (Number(b.cost(h)) || 0) >= 2)) val += 115;
+    // Chapter 3 high-value copy targets
+    if (d.id === 'st_halving') {
+      const maxHpFoe = Math.max(0, ...alive.filter(e => !e.def?.ultra && e.id !== 'deepfake_x').map(e => e.hp || 0));
+      val += Math.min(st.max || 50, Math.floor(maxHpFoe / 2)) * 2.4;
+    }
+    if (d.id === 'fc_unplug' && (ctx?.incomingDmg || 0) > 0) val += 140;
+    if (d.id === 'fc_retract' && (ctx?.fakeInAllPiles || 0) > 0) val += 100 + Math.min(4, ctx.fakeInAllPiles) * 30;
+    if (d.id === 'lq_add') val += (st.liq || 2) * 35;
+    if (d.id === 'lq_51' && (ctx?.totalEnemyPride || 0) >= 2) val += Math.min(5, ctx.totalEnemyPride) * 35;
+    if (d.id === 'st_airdrop' && freeHandSlots >= 2) val += (st.cards || 2) * 45;
+    if (d.id === 'bankrupt' && playerHp < playerMaxHp * 0.7) val += (playerMaxHp - playerHp) * 4;
+    if (d.id === 'st_genesis' || d.id === 'st_diamond' || d.id === 'fc_debunk' || d.id === 'fc_archive' || d.id === 'lq_farm' || d.id === 'lv_perp' || d.id === 'lv_100x') val += 55;
 
     const rarityTie =
       d.rarity === 'legendary' ? 12 :
@@ -827,6 +921,41 @@ export function createAutoHelpers(H, S) {
           (Number(!!a.up) - Number(!!c.up))
       );
       return candidates[0].uid;
+    }
+    if (def.id === 'st_cold') {
+      // Cold-wallet retain with -1 cost next turn: prefer expensive bombs, unplayable cards, or growing `st_hodl`!
+      const coldVal = c => {
+        const d = CARDS?.[c.id];
+        if (!d || d.type === 'junk' || c.neg || c.temp) return -100;
+        const curC = Number(b.cost(c)) || 0;
+        const unplayableBonus = !b.canPlay(c) ? 60 : 0;
+        const val = Math.max(0, evalCopyTargetValue(b, c, ctx));
+        return curC * 45 + unplayableBonus + val * 0.5 + (d.id === 'st_hodl' ? 40 : 0);
+      };
+      const sorted = others.slice().sort((a, c) => coldVal(c) - coldVal(a));
+      return sorted[0].uid;
+    }
+    if (def.id === 'lq_swap' || def.id === 'lq_burn') {
+      // Discard (`lq_swap`) or permanently exhaust (`lq_burn`) worst card in hand:
+      // Fake news (`fn_pnp` first!) > junk / `ap_drop` > negated cards > full-HP `bankrupt` > weak starters!
+      const dumpRank = c => {
+        const d = CARDS?.[c.id];
+        if (!d) return 50;
+        if (c.id === 'fn_pnp') return 0; // Unplayable fake news -> top dump/burn target!
+        if (d.fake) return 1;            // Avoids panic sell AND burns fake news for +1 liq + draw!
+        if (c.neg) return 2;
+        if (c.id === 'ap_drop') return 3;
+        if (isJunkCard(CARDS, c.id)) return 4;
+        if (c.id === 'bankrupt' && (b.player?.hp || 0) >= (b.player?.maxHp || 75) * 0.85) return 5;
+        if (c.id === 'println' || c.id === 'borrowck' || c.id === 'x_hit' || c.id === 'x_def') return 10;
+        if (d.rarity === 'common') return 20;
+        if (d.rarity === 'uncommon') return 30;
+        return 60 + Math.max(0, evalCopyTargetValue(b, c, ctx));
+      };
+      const sorted = others.slice().sort((a, c) => dumpRank(a) - dumpRank(c) || (Number(!!a.up) - Number(!!c.up)));
+      // Never burn (`lq_burn`) an epic/legendary/rare core card just for +1 liq when hand has nothing disposable!
+      if (def.id === 'lq_burn' && dumpRank(sorted[0]) >= 60) return null;
+      return sorted[0].uid;
     }
     return others[0].uid;
   };

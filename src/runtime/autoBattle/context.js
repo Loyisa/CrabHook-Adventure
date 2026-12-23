@@ -472,10 +472,52 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     return Boolean(
       d.kw?.includes('unsafe') ||
       (d.pic || d.id) === 'unwrap' ||
+      d.id === 'lv_margin' ||
       c.bugs?.includes('blood') ||
       (c.bugs?.includes('token') && playerGold < 3)
     );
   });
+
+  // Chapter 3 context: fake news / debunk / panic sell, leverage, liquidity, special enemies, and Alameda live battle
+  const isCh3 = Boolean(b.ch3);
+  const isLiveBattle = Boolean(b.live || b.rule?.dash);
+  const fakeCardsInHand = b.hand.filter(c => CARDS[c.id]?.fake);
+  const fakeInHand = fakeCardsInHand.length;
+  const unplayableFakeInHand = fakeCardsInHand.filter(c => CARDS[c.id]?.kw?.includes('unplayable')).length;
+  const fakeInAllPiles = fakeInHand +
+    (b.draw_ || []).filter(c => CARDS[c.id]?.fake).length +
+    (b.discard || []).filter(c => CARDS[c.id]?.fake).length;
+  const hasPlayableDebunk = b.hand.some(
+    c => !c.neg && b.canPlay(c) && (c.id === 'fc_paper' || c.id === 'fc_chain' || c.id === 'fc_source' || c.id === 'fc_retract')
+  );
+  const hasPlayableFakeImage = b.hand.some(c => c.id === 'fc_image' && !c.neg && b.canPlay(c));
+  const ledgerGuardsOne = Boolean(b.has?.('ledger') && !b.flags?.guarded);
+  const panicSellProtected = Boolean(b.flags?.seen || (ledgerGuardsOne && fakeInHand <= 1));
+  const hasShitcoinRug = alive.some(e => e.id === 'shitcoin' && e.key === 'rug');
+  const shitcoinRugOnlyAttacker =
+    hasShitcoinRug &&
+    alive.every(e => e.id === 'shitcoin' || getEnemyThreat(b, e) <= 0);
+  const daoQuorumFoe = alive.find(e => e.id === 'dao' && (e.st?.quorum || 0) > 0 && getEnemyThreat(b, e) > 0) || null;
+  const feedFoe = alive.find(e => e.id === 'feed') || null;
+  const feedLastType = feedFoe?.like ? (Object.values(feedFoe.like)[0] || '') : '';
+  const sandwichFirstAtk = alive.some(e => e.id === 'sandwich' && (!e.fed || !Object.values(e.fed).some(Boolean)));
+  const hasQuantHft = alive.some(e => e.id === 'quant' && e.key === 'hft');
+  const hasTinfoilFoe = alive.some(e => e.id === 'tinfoil');
+  const hasMelonFoe = alive.some(e => e.id === 'melon');
+  const hasCh3Front = Boolean(b.flags?.front);
+  const hasClawdPages = alive.some(e => e.id === 'clawd' && (e.st?.pages || 0) > 0);
+  const hasExpertAnon = alive.some(e => e.id === 'expert' && (e.st?.anon || 0) > 0);
+  const hasHotlistUrgent = alive.some(e => e.id === 'hotlist' && (e.st?.rank || 5) <= 2);
+  const totalEnemyPride = alive.reduce((sum, e) => sum + Math.max(0, e.st?.pride || 0), 0);
+  const flashLoanDebt = H.cfg.godMode ? 0 : (b.player?.st?.flash || 0);
+  const ch3LeverActive = (b.lever || 0) > 0;
+  const hasLvStopCard = b.hand.find(c => c.id === 'lv_stop' && !c.neg && b.canPlay(c)) || null;
+  const lvStopCost = hasLvStopCard ? (Number(b.cost(hasLvStopCard)) || 0) : Infinity;
+  const ch3DebunkUrgent = Boolean(hasCh3Front || hasClawdPages || hasExpertAnon || hasHotlistUrgent);
+  const hasPlayableFakeConsumer = Boolean(
+    hasPlayableDebunk ||
+    b.hand.some(c => !c.neg && b.canPlay(c) && (c.id === 'lq_swap' || c.id === 'lq_burn' || c.id === 'fc_seen'))
+  );
 
   // 0-cost `clone` <-> `clone` AND `clone` + `fork_fork+` (2 copies!) infinite loop engines
   // (both gated on live runtime `pickOf` probes so any future game patch auto-disables cleanly!):
@@ -701,6 +743,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     !hasGradientFoe &&
     !hasReactActive &&
     !hasBsodAlive &&
+    !hasQuantHft &&
     exhaustTotal < (b.far ? 6 : 8) &&
     autoPlaysThisTurn < (b.far ? 8 : 10) &&
     !b.hand.some(c => c.id === 'drop' || c.id === 'raii') &&
@@ -887,6 +930,32 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasForgetActive,
     forgetThreatensBlock,
     hasPlayableSelfDmg,
+    isCh3,
+    isLiveBattle,
+    fakeInHand,
+    unplayableFakeInHand,
+    fakeInAllPiles,
+    hasPlayableDebunk,
+    hasPlayableFakeImage,
+    panicSellProtected,
+    hasShitcoinRug,
+    shitcoinRugOnlyAttacker,
+    daoQuorumFoe,
+    feedLastType,
+    sandwichFirstAtk,
+    hasQuantHft,
+    hasTinfoilFoe,
+    hasMelonFoe,
+    hasCh3Front,
+    hasClawdPages,
+    hasExpertAnon,
+    hasHotlistUrgent,
+    totalEnemyPride,
+    flashLoanDebt,
+    ch3LeverActive,
+    lvStopCost,
+    ch3DebunkUrgent,
+    hasPlayableFakeConsumer,
     cloneLoopAvailable,
     cloneLoopReady,
     canPay1IgniteCloneLoop,

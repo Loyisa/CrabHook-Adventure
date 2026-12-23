@@ -16,19 +16,25 @@ const MULTI_HIT_FOES = new Set([
   'react', 'cplusplus', 'indie', 'viberust', 'agent', 'painter', 'archlinux',
   'loopagent', 'zb_loop', 'deadlock', 'zb_deadlock', 'wrapper', 'zb_wrapper',
   'cite', 'zb_cite', 'clonecrab', 'zb_clone', 'fan_torch', 'madindie', 'ultraman',
+  'marketing', 'sandwich', 'quant', 'bear', 'stable', 'phish', 'nft', 'liquid',
+  'dao', 'tsla', 'spcx', 'clawd', 'title', 'melon', 'crop', 'hotlist', 'spin',
+  'auntie', 'aigc', 'stale', 'deepfake', 'feed', 'pr', 'mute', 'tinfoil', 'uturn', 'chief',
 ]);
 
 const SWARM_OR_ADDS_FOES = new Set([
   'kubernetes', 'archlinux', 'docker', 'painter', 'indie', 'agent', 'ultraman', 'deadlock', 'zb_deadlock',
+  'tsla', 'spcx', 'troll', 'auntie', 'deepfake', 'chief',
 ]);
 
 const JUNK_MAKER_FOES = new Set([
   'viberust', 'madindie', 'javascript', 'nodejs', 'cplusplus',
+  'marketing', 'bear', 'tsla', 'clawd', 'title', 'hotlist', 'spin', 'expert', 'auntie', 'stale', 'deepfake', 'feed', 'tinfoil', 'chief',
 ]);
 
 const BOSS_IDS = new Set([
   'react', 'kubernetes', 'archlinux', 'cplusplus', 'unsafe',
   'indie', 'viberust', 'agent', 'ultraman', 'painter', 'madindie',
+  'tsla', 'spcx', 'clawd', 'hotlist', 'deepfake', 'chief',
 ]);
 
 export function analyzeRunProfile(H, S) {
@@ -76,6 +82,12 @@ export function analyzeRunProfile(H, S) {
   let cloneCount = 0;
   let cloneUpCount = 0;
   let forkForkCount = 0;
+  let checkCards = 0;
+  let debunks = 0;
+  let leverCards = 0;
+  let stakeCards = 0;
+  let poolCards = 0;
+  let liqSources = 0;
 
   for (const c of deck) {
     idCounts.set(c.id, (idCounts.get(c.id) || 0) + 1);
@@ -106,14 +118,14 @@ export function analyzeRunProfile(H, S) {
       blocks++;
       if (n.wear == null) nonWearBlocks++;
     }
-    if ((n.draw || 0) > 0 || (n.td || 0) > 0 || d.id === 'p_deploy' || d.id === 'ds_open' || d.id === 'ds_distill') draws++;
-    if ((n.en || 0) > 0 || (n.e || 0) > 0 || (n.me || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly' || d.id === 'p_merge' || d.id === 'ds_price') energies++;
+    if ((n.draw || 0) > 0 || (n.td || 0) > 0 || d.id === 'p_deploy' || d.id === 'ds_open' || d.id === 'ds_distill' || d.id === 'st_genesis' || d.id === 'st_stake' || d.id === 'st_airdrop') draws++;
+    if ((n.en || 0) > 0 || (n.e || 0) > 0 || (n.me || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly' || d.id === 'p_merge' || d.id === 'ds_price' || d.id === 'st_genesis' || d.id === 'lv_perp') energies++;
     if ((d.target === 'all' && (n.dmg != null || baseId === 'gc')) || d.id === 'ds_throw') aoes++;
     if ((n.vuln || 0) > 0 || d.id === 'x_mock') vulns++;
     if (Array.isArray(c.bugs) && c.bugs.includes('blood')) bloodBugs++;
     if ((n.weak || 0) > 0) weaks++;
-    if ((n.heal || 0) > 0 || (n.th || 0) > 0) heals++;
-    if (d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge') strips++;
+    if ((n.heal || 0) > 0 || (n.th || 0) > 0 || d.id === 'bankrupt') heals++;
+    if (d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge' || d.id === 'fc_audit') strips++;
     if (kw.includes('sure') || d.target === 'all' || d.id === 'bench' || baseId === 'turbofish') sures++;
     if (n.wear != null) wearCards++;
 
@@ -134,15 +146,29 @@ export function analyzeRunProfile(H, S) {
     if ((n.confuse || 0) > 0 || d.id === 'inj_chain') confuseSources++;
     if (d.school === 'tab') tab++;
     if (d.school === 'short' || d.rarity === 'short') short++;
+    if (d.school === 'check') {
+      checkCards++;
+      if (d.id === 'fc_paper' || d.id === 'fc_chain' || d.id === 'fc_source' || d.id === 'fc_retract' || d.id === 'fc_note') debunks++;
+    }
+    if (d.school === 'lever') leverCards++;
+    if (d.school === 'stake') stakeCards++;
+    if (d.school === 'pool') {
+      poolCards++;
+      if (d.id === 'lq_add' || d.id === 'lq_drain' || d.id === 'lq_farm' || d.id === 'lq_51' || d.id === 'lq_burn') liqSources++;
+    }
   }
 
   if (relics.has('manifesto')) riir += 2;
   if (relics.has('offline_doc')) hand += 2;
   if (relics.has('jailbook')) { inject += 2; confuseSources += 2; }
+  if (relics.has('oracle')) { checkCards++; debunks++; }
+  if (relics.has('seed')) liqSources++;
+  if (relics.has('crawler')) checkCards++;
 
   const isDark = !!(run?.dark && !run.dark.slay);
   const isDarkSlay = !!run?.dark?.slay;
   const isCh2 = run?.ch === 2 && !run?.dark;
+  const isCh3 = run?.ch === 3 && !run?.dark;
   const isHard = !!run?.hard;
   const isLoop = !!run?.loop;
   const loopDepth = run?.loop?.depth || 0;
@@ -178,6 +204,9 @@ export function analyzeRunProfile(H, S) {
   let hasAgent = false;
   let hasUltra = false;
   let hasIndie = false;
+  let hasCh3FakeMakers = isCh3;
+  let hasCh3DebunkBoss = false;
+  let hasCh3Spcx = false;
 
   for (const f of aliveFoes) {
     const ids = Array.isArray(f.ids) && f.ids.length ? f.ids : [f.id];
@@ -193,10 +222,10 @@ export function analyzeRunProfile(H, S) {
       if (rawId.startsWith('zb_')) hasZombies = true;
       if (base === 'e404') hasDodge = true;
       if (base === 'corro') hasThorns = true;
-      if (base === 'wrapper' || base === 'indie') hasShell = true;
+      if (base === 'wrapper' || base === 'indie' || base === 'spcx') hasShell = true;
       if (base === 'clonecrab') hasClone = true;
       if (base === 'gradient') { hasGradient = true; hasWeakMakers = true; }
-      if (base === 'deadlock') hasDeadlock = true;
+      if (base === 'deadlock' || base === 'pr') hasDeadlock = true;
       if (base === 'cite') hasCite = true;
       if (base === 'loopagent') hasLoopAgent = true;
       if (MULTI_HIT_FOES.has(rawId) || MULTI_HIT_FOES.has(base)) hasMultiHitFoes = true;
@@ -208,6 +237,8 @@ export function analyzeRunProfile(H, S) {
       if (rawId === 'agent') hasAgent = true;
       if (rawId === 'ultraman') hasUltra = true;
       if (rawId === 'indie') hasIndie = true;
+      if (rawId === 'clawd' || rawId === 'chief' || rawId === 'hotlist' || rawId === 'expert') hasCh3DebunkBoss = true;
+      if (rawId === 'spcx') hasCh3Spcx = true;
     }
   }
 
@@ -221,6 +252,12 @@ export function analyzeRunProfile(H, S) {
     } else if (isDarkSlay) {
       hasMultiHitFoes = true;
       hasSwarmOrBossAdds = true;
+    } else if (isCh3) {
+      hasCh3FakeMakers = true;
+      hasCh3DebunkBoss = true;
+      hasMultiHitFoes = true;
+      hasSwarmOrBossAdds = true;
+      hasJunkMakers = true;
     }
   }
 
@@ -278,6 +315,7 @@ export function analyzeRunProfile(H, S) {
     beatenCount,
     earlyGame,
     isCh2,
+    isCh3,
     isDark,
     isDarkSlay,
     isHard,
@@ -332,6 +370,15 @@ export function analyzeRunProfile(H, S) {
     forkCloneLegal,
     hasCloneLoopEngine,
     hasCloneLoopPayoff,
+    checkCards,
+    debunks,
+    leverCards,
+    stakeCards,
+    poolCards,
+    liqSources,
+    hasCh3FakeMakers,
+    hasCh3DebunkBoss,
+    hasCh3Spcx,
     // Map threats
     aliveFoePacks,
     aliveBossCount,

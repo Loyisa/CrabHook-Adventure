@@ -134,6 +134,31 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasForgetActive,
     forgetThreatensBlock,
     hasPlayableSelfDmg,
+    isCh3,
+    isLiveBattle,
+    fakeInHand,
+    unplayableFakeInHand,
+    fakeInAllPiles,
+    hasPlayableDebunk,
+    hasPlayableFakeImage,
+    panicSellProtected,
+    hasShitcoinRug,
+    shitcoinRugOnlyAttacker,
+    daoQuorumFoe,
+    feedLastType,
+    sandwichFirstAtk,
+    hasQuantHft,
+    hasTinfoilFoe,
+    hasMelonFoe,
+    hasCh3Front,
+    hasClawdPages,
+    hasExpertAnon,
+    hasHotlistUrgent,
+    totalEnemyPride,
+    flashLoanDebt,
+    ch3LeverActive,
+    ch3DebunkUrgent,
+    hasPlayableFakeConsumer,
     cloneLoopAvailable,
     cloneLoopReady,
     canPay1IgniteCloneLoop,
@@ -191,6 +216,33 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   // Chapter 2 conditional skips: shorting cards outside Ultraman fight, s_report with 0 hype, fork_upstream with 0 eligible discard
   if (def.rarity === 'short' && def.id !== 's_plug' && !hasUltraFoe) return null;
   if (def.id === 's_report' && !(ultraFoe?.st?.hype > 0)) return null;
+  // Chapter 3 conditional skips:
+  if (def.trade && !b.live) return null;
+  if (def.id === 'bankrupt' && playerHp >= playerMaxHp * 0.9 && !H.cfg.infEnergy) return null;
+  if (def.id === 'st_hodl' && needBlock === 0 && !daoQuorumFoe && !isLiveBattle) return null; // Hold `st_hodl` (`stay`) so its block grows!
+  if (def.id === 'st_diamond' && b.player?.st?.diamond) return null;
+  if (def.id === 'lq_51' && totalEnemyPride <= 0) return null;
+  if (def.id === 'fc_retract' && fakeInAllPiles <= 0) return null;
+  if (def.id === 'fc_unplug' && incomingDmg <= 0 && !alive.some(e => e.id === 'auntie' || e.id === 'paperhand' || e.id === 'marketing' || e.id === 'chief')) return null;
+  if (def.id === 'fc_mute' && incomingDmg <= 0) return null;
+  if (def.id === 'st_airdrop' && Math.max(0, 10 - (b.hand.length - 1)) < 1) return null;
+  if (def.fake) {
+    // Fake news (`fn_*`): ONLY play manually to exhaust it when no debunk/swap/burn is playable AND panic sell is unprotected!
+    if (H.cfg.godMode || panicSellProtected || hasPlayableFakeConsumer) return null;
+  }
+  if (def.id === 'ap_drop') {
+    // `ap_drop` gives `phish` +1 hit on `sweep`: skip when `phish` is actively sweeping unless we have godMode or lethal!
+    const phishSweeping = alive.some(e => e.id === 'phish' && e.key === 'sweep');
+    if (phishSweeping && !H.cfg.godMode && playerHp + curBlock <= incomingDmg + 12) return null;
+  }
+  // Never attack a flipped `uturn` (`st.flip > 0`) as the sole target (damaging it heals it instead!)
+  if (def.type === 'attack' && def.target === 'enemy' && def.id !== 'st_halving' && alive.every(e => e.id === 'uturn' && (e.st?.flip || 0) > 0)) {
+    return null;
+  }
+  if (def.id === 'st_halving') {
+    const validTargets = alive.filter(e => !e.def?.ultra && e.id !== 'deepfake_x');
+    if (!validTargets.length || Math.max(...validTargets.map(e => e.hp || 0)) < 12) return null;
+  }
 
   const stats = getCardStats(b, card, def);
   const wearSkillHelpsTeam = Boolean(
@@ -249,7 +301,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const hasJsonBug = bugs.includes('json');
   const hasHaltBug = bugs.includes('halt');
   const conflictPenalty = def.id === 'conflict' ? 0 : conflictCount;
-  const preDamageSelfHp = conflictPenalty + (def.kw?.includes('unsafe') ? (stats.hp || 0) : 0);
+  const preDamageSelfHp = conflictPenalty + (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0);
   const citeRuleSelfHp =
     (hasRuleAtk && def.type === 'attack' ? 2 : 0) +
     (hasRuleSkill && def.type === 'skill' ? 2 : 0) +
@@ -272,9 +324,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     alive.length > 0 &&
     alive.every(e => !e.def?.ultra && !willEnemyRevive(b, e) && blameRawAoeDmg >= e.hp);
 
-  // Never play pointless or dangerous self-bleed buffs (`leak`, `nightly`, `transmute`) when !godMode
+  // Never play pointless or dangerous self-bleed buffs (`leak`, `lv_margin`, `nightly`, `transmute`) when !godMode
   if (!H.cfg.godMode) {
-    if (def.id === 'leak' && !blameKillsAllNow && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
+    if ((def.id === 'leak' || def.id === 'lv_margin') && !blameKillsAllNow && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
     if (
       def.id === 'nightly' &&
       (H.cfg.infEnergy ||
@@ -525,7 +577,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           breaksLungeCombo = true;
         }
         const preShellBlock = stripsBlock(def.id) ? 0 : (targetObj.block || 0);
-        if (targetKind === 'indie' && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
+        if ((targetKind === 'indie' || targetKind === 'spcx') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
           cracksIndieShell = true;
           killedThreatDmg += getEnemyThreat(b, targetObj);
         }
@@ -584,25 +636,32 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
   }
 
-  // Compute exact end-of-turn HP survival including thorns eating Block before enemy attacks land!
+  // Compute exact end-of-turn HP survival including thorns & `sandwich` counter-hit eating Block before enemy attacks land!
   const reactRaw = reactTriggerNext && !killsAll ? 2 : 0;
-  const flatBlockableRecoil = recoilRaw + deathBlastRaw + reactRaw;
+  const sandwichRaw = sandwichFirstAtk && def.type === 'attack' && !killsAll ? 3 : 0;
+  const flatBlockableRecoil = recoilRaw + deathBlastRaw + reactRaw + sandwichRaw;
   const passiveCardBlock =
     (def.kw?.includes('move') ? (b.player?.st?.own_system || 0) : 0) +
     (card.temp && b.has?.('gpl') ? 2 : 0) +
     (b.has?.('lambda') && costNum >= 2 ? 4 : 0) +
-    (b.has?.('dongle') && b.playedThisTurn === 2 ? 5 : 0);
+    (b.has?.('dongle') && b.playedThisTurn === 2 ? 5 : 0) +
+    ((b.player?.st?.sig || 0) > 0 && b.playedThisTurn === 2 ? b.player.st.sig : 0);
   const tCheckBlock = def.id === 't_check' ? (curBlock < 10 ? (stats.block || 0) : 0) : (stats.block || 0);
   const cardBlockNow =
     passiveCardBlock +
     (hasJsonBug
       ? 0
       : tCheckBlock +
+        (def.id === 'lv_hedge' && b.flags?.levered ? (stats.block || 0) : 0) +
         (stats.tb || 0) +
         (def.id === 't_double' ? curBlock : 0) +
         (baseId === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0) +
         (def.id === 'x_same' ? (targetObj?.block || 0) : 0));
-  const cardHealNow = hasJsonBug ? 0 : ((def.id === 'dk_frisk' ? 0 : (stats.heal || 0)) + (stats.th || 0));
+  const cardHealNow = hasJsonBug
+    ? 0
+    : def.id === 'bankrupt'
+      ? Math.max(0, playerMaxHp - playerHp)
+      : ((def.id === 'dk_frisk' ? 0 : (stats.heal || 0)) + (stats.th || 0));
   const totalBlockPool = playerBlock + cardBlockNow;
   const blockAfterRecoil = Math.max(0, totalBlockPool - flatBlockableRecoil);
   const overflowRecoilHp = Math.max(0, flatBlockableRecoil - totalBlockPool);
@@ -690,6 +749,57 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
   } else if (def.id === 'conflict') {
     score = H.cfg.godMode ? -10 : 800;
+  } else if (def.fake) {
+    // Unprotected fake news (`fn_*`): exhaust it BEFORE endTurn to avoid losing our most expensive card + HP + gold to panic sell!
+    const hurt = (stats.hurt || 4) * (b.flags?.front === 'panic' ? 2 : 1);
+    score = 320 + hurt * 15 + (stats.gold || 0) * 6 + (def.id === 'fn_viral' ? 80 : 0) + (hasMelonFoe ? 90 : 0);
+  } else if (def.trade && b.live) {
+    // Chapter 3 Alameda Real-Time K-Line Trading Boss (`tr_*` cards):
+    const live = b.live;
+    const her = live.her;
+    const fx = live.fx || {};
+    const bets = Array.isArray(live.bets) ? live.bets : [];
+    const hasWinningBet = bets.some(bt => typeof live.ahead === 'function' && live.ahead(bt));
+    const hasActiveBet = bets.length > 0;
+    const hpLow = playerHp < playerMaxHp * 0.7;
+    if (def.id === 'tr_take') {
+      score = hasWinningBet ? 1200 : -10;
+    } else if (def.id === 'tr_stop') {
+      score = hasActiveBet && !(fx.stop > 0) ? 650 : -10;
+    } else if (def.id === 'tr_iceberg') {
+      score = !(fx.ice > 0) ? 750 : -10;
+    } else if (def.id === 'tr_lazy') {
+      score = !(fx.lazy > 0) && (hpLow || alive.length > 0 || live.mode?.key === 'hunt') ? 700 : -10;
+    } else if (def.id === 'tr_squeeze') {
+      score = her ? 1100 : -10;
+    } else if (def.id === 'tr_spoof') {
+      score = her && !(fx.spoof > 0) ? 950 : -10;
+    } else if (def.id === 'tr_pump' || def.id === 'tr_dump') {
+      const pushDir = def.id === 'tr_pump' ? 1 : -1;
+      const liquidatesHer = Boolean(her && pushDir === -her.side);
+      const helpsBet = bets.some(bt => bt.side === pushDir);
+      score = liquidatesHer ? 880 : helpsBet ? 700 : -10;
+    } else if (def.id === 'tr_up' || def.id === 'tr_down') {
+      const betDir = def.id === 'tr_up' ? 1 : -1;
+      const trendDir = live.mode?.key === 'trend' ? live.mode.dir : 0;
+      const meanRevDir = live.anchor && live.p ? (live.p < live.anchor ? 1 : -1) : 0;
+      const hasSqueeze = b.hand.some(h => h.id === 'tr_squeeze' || (her && ((her.side === 1 && h.id === 'tr_dump') || (her.side === -1 && h.id === 'tr_pump'))));
+      const goodDir = (trendDir && betDir === trendDir) || (her && hasSqueeze && betDir === -her.side) || (!trendDir && betDir === meanRevDir);
+      score = goodDir ? 540 : 120;
+    } else if (def.id === 'tr_flash') {
+      score = b.energy <= 2 && b.hand.length >= 2 ? 800 : -10;
+    } else if (def.id === 'tr_halt') {
+      score = !(fx.halt > 0) && (hpLow || alive.length >= 2 || live.mode?.key === 'hunt') ? 620 : -10;
+    } else if (def.id === 'tr_npe') {
+      score = !(fx.npe > 0) ? 660 : -10;
+    } else if (def.id === 'tr_news') {
+      score = !(fx.news > 0) ? 460 : -10;
+    } else if (def.id === 'tr_pure') {
+      const losingBet = bets.some(bt => typeof live.ahead === 'function' && !live.ahead(bt));
+      score = losingBet ? 640 : -10;
+    } else if (def.id === 'tr_gc') {
+      score = alive.length > 0 ? 520 + alive.length * 160 : -10;
+    }
   } else if (def.id === 'ai_sorry') {
     score = 12; // Only reached when hand >= 7 and no x_ship/conflict: clears hand space for 0 energy
   } else {
@@ -929,6 +1039,134 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'hand_masterpiece' && craft >= 1 && !hasPlayableFlatCraftMaker) {
       // Doubles craft (e.g. 2 -> 4 unlocks `hand_kata` 3rd hit!)
       score += craft * 45 + (craft < 3 && craft * 2 >= 3 ? 160 : 0);
+    }
+
+    // Chapter 3 cards (`fc_*` Fact Check, `lv_*` Leverage, `st_*` Stake, `lq_*` Liquidity, `bankrupt`, `ap_drop`):
+    const isDebunkCard = def.id === 'fc_paper' || def.id === 'fc_chain' || def.id === 'fc_source' || def.id === 'fc_retract';
+    if (isDebunkCard) {
+      const targetsCount = def.id === 'fc_retract' ? fakeInAllPiles : fakeInHand;
+      if (targetsCount > 0) {
+        const debunkScale = def.id === 'fc_chain' || def.id === 'fc_retract' ? Math.min(4, targetsCount) : 1;
+        // Delay debunking the VERY LAST fake in hand behind `fc_image` (2x hits while fake is in hand!)
+        const holdForImage = fakeInHand === 1 && hasPlayableFakeImage && def.id !== 'fc_retract' && b.energy >= costNum + 1;
+        if (holdForImage) {
+          score = Math.max(1, score - 260);
+        } else {
+          const tinfoilPen = hasTinfoilFoe && !ch3DebunkUrgent && panicSellProtected ? 120 : 0;
+          score += Math.max(80, 290 + debunkScale * 130 + (ch3DebunkUrgent ? 260 : 0) + ((b.player?.st?.joint || 0) + (b.player?.st?.archive || 0)) * 20 - tinfoilPen);
+        }
+      } else if (def.id === 'fc_paper') {
+        score += 45; // Draws 1 card when hand has no fake news
+      }
+    }
+    if (def.id === 'fc_image' && fakeInHand > 0) {
+      score += hasPlayableDebunk && fakeInHand === 1 ? 260 : 90;
+    }
+    if (def.id === 'fc_seen') {
+      if (fakeInHand > 0 && !panicSellProtected) {
+        score += 420 + unplayableFakeInHand * 160 + (b.flags?.front === 'panic' ? 200 : 0) + (hasMelonFoe ? 120 : 0);
+      }
+    }
+    if (def.id === 'fc_bait') {
+      // 0E draw 2/3 that adds 1 fake news -> huge value when we can debunk/swap/burn/block it, cautious otherwise!
+      const canHandleFake = Boolean(hasPlayableFakeConsumer || (b.has?.('adblock') && !b.flags?.blocked) || H.cfg.noJunk || panicSellProtected);
+      if (!canHandleFake && b.energy <= 0 && !H.cfg.godMode) score -= 480;
+    }
+    if (def.id === 'fc_unplug') {
+      const maxTh = Math.max(0, ...alive.map(e => getEnemyThreat(b, e)));
+      score += 240 + maxTh * 10 + (hasShitcoinRug ? 260 : 0) + (hasHotlistUrgent ? 240 : 0);
+    }
+    if (def.id === 'fc_audit') {
+      const tgtBlk = targetObj?.block || 0;
+      const tgtPride = targetObj?.st?.pride || 0;
+      score += tgtBlk * 5 + tgtPride * 45;
+    }
+    if (def.id === 'fc_mute' && incomingDmg > 0) {
+      score += 120 + alive.filter(e => getEnemyThreat(b, e) > 0).length * 45;
+    }
+    if (def.id === 'lv_stop' && (b.player?.st?.margin || 0) > 0 && incomingDmg > 0 && !H.cfg.godMode) {
+      score += 420 + incomingDmg * 6;
+    }
+    if (def.id === 'lv_hedge' && b.flags?.levered && needBlock > 0) {
+      score += (stats.block || 8) * 5;
+    }
+    if (def.id === 'lv_long' && b.flags?.levered) {
+      score += 45;
+    }
+    if (def.id === 'lv_100x' || def.id === 'lv_perp' || def.id === 'lq_farm' || def.id === 'st_genesis' || def.id === 'st_diamond' || def.id === 'fc_note' || def.id === 'fc_archive' || def.id === 'fc_debunk') {
+      score += totalEnemyHp > 20 || hasMoreWaves ? 210 : 70;
+    }
+    if (def.id === 'lq_add') {
+      score += (stats.liq || 2) * 55 + (hasPlayableAttack || needBlock > 0 ? 180 : 40);
+    }
+    if (def.id === 'lq_51' && totalEnemyPride > 0) {
+      score += 180 + Math.min(5, totalEnemyPride) * 65 + (incomingDmg > 0 ? totalEnemyPride * 25 : 0);
+    }
+    if (def.id === 'lq_drain' && (targetObj?.st?.pride || 0) > 0) {
+      score += 95;
+    }
+    if (def.id === 'lq_swap' || def.id === 'lq_burn') {
+      const picked = pickUid != null ? b.hand.find(c => c.uid === pickUid) : null;
+      const dumpsFake = Boolean(picked && CARDS[picked.id]?.fake);
+      score += dumpsFake ? 420 : (def.id === 'lq_burn' ? 190 : 120);
+    }
+    if (def.id === 'lq_flash') {
+      // +3/4E for 0E; repay 1E at endTurn (or lose 8 HP)
+      score += needsMoreEnergy ? 540 : 15;
+    }
+    if (def.id === 'st_airdrop') {
+      score += freeHandSlots >= (stats.cards || 2) ? 520 : 210;
+    }
+    if (def.id === 'st_halving' && targetObj && targetObj.hp >= 24) {
+      score += Math.min(stats.max || 50, Math.floor(targetObj.hp / 2)) * 5;
+    }
+    if (def.id === 'st_stake' && needBlock === 0) {
+      score += 65; // Next-turn +2 draw is valuable even on quiet turns
+    }
+    if (def.id === 'st_cold' && pickUid != null) {
+      const picked = b.hand.find(c => c.uid === pickUid);
+      const pCost = picked ? Number(b.cost(picked)) || 0 : 0;
+      if (picked && (pCost >= 2 || picked.id === 'st_hodl')) {
+        score += 75 + Math.min(3, pCost) * 25;
+      }
+    }
+    if (def.id === 'bankrupt' && playerHp < playerMaxHp) {
+      const missing = playerMaxHp - playerHp;
+      score += (playerHp <= playerMaxHp * 0.55 || playerHp <= needBlock + 8 ? 560 : 140) + missing * 5;
+    }
+    if (def.id === 'ap_drop') {
+      score += 340;
+    }
+    // Chapter 3 enemy-specific tactical bonuses:
+    // 1) `dao` (`quorum > 0`): non-attack cards cast veto votes to cancel `dao`'s 18-dmg attack!
+    if (daoQuorumFoe && def.type !== 'attack' && !killsAll) {
+      score += daoQuorumFoe.st.quorum === 1 ? 380 : 180;
+    }
+    // 2) `shitcoin` `rug`: wipes ALL player block before hitting -> don't waste energy on pure block cards when `shitcoin` is the only attacker!
+    if (shitcoinRugOnlyAttacker && cardBlockNow > 0 && totalDmg === 0 && !killsAll && def.id !== 'fc_unplug' && def.id !== 'fc_mute' && !(b.player?.st?.zero > 0)) {
+      score -= 180;
+    }
+    // 3) `feed`: playing same card type back-to-back gives `feed` +4 block -> prefer alternating types!
+    if (feedLastType && def.type === feedLastType && !killsAll && !isCloneLoopPlay) {
+      score -= 35;
+    }
+    // 4) `tsla` (`brakes > 0`): breaking 30-dmg brakes stuns `tsla` and resets `speed` to 1!
+    if (targetObj?.id === 'tsla' && (targetObj.st?.brakes || 0) > 0 && primaryDmg >= targetObj.st.brakes && !killsAll) {
+      score += 260;
+    }
+    // 5) `hotlist` (`rank <= 2`): dealing >= 30 dmg pushes rank back up and prevents 38-dmg `boom`!
+    if (targetObj?.id === 'hotlist' && (targetObj.st?.rank || 5) <= 2 && primaryDmg >= Math.max(1, 30 - (targetObj.hurt || 0)) && !killsAll) {
+      score += 240;
+    }
+    // 6) `flash` loan debt (`st.flash > 0`): preserve 1E for end-of-turn repayment instead of spending our last 1E on a weak card and eating 8 HP!
+    if (flashLoanDebt > 0 && !killsAll && costNum > 0 && b.energy - costNum < flashLoanDebt && score < 240 && !H.cfg.godMode) {
+      score -= 220;
+    }
+    // 7) Active Chapter 3 `lever` (`b.lever > 0`): feed the 2x multiplier to a high-value attack/block card instead of a tiny filler!
+    if (ch3LeverActive && !killsAll && (def.type === 'attack' || def.type === 'skill') && (stats.dmg || stats.block)) {
+      const impact = Math.max(totalDmg, cardBlockNow);
+      if (impact >= 20) score += 220;
+      else if (impact <= 10 && hasBigAttackInHand && score > 0) score = Math.max(1, score - 180);
     }
     // Dynamic value-based scoring for `clone` & `fork_fork`:
     // 1) Infinite loop plays (`CLONE LOOP`) score 1500+ so they beat ordinary draw/energy fillers (while still yielding to `KILL ALL` & loop-enabler powers!).
@@ -1650,6 +1888,31 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (interruptsLunge || breaksLungeCombo) reason = 'INTERRUPT';
   else if (cracksIndieShell || cracksWrapperShell) reason = 'CRACK SHELL';
   else if (def.id === 'conflict') reason = 'CLEAR CURSE';
+  else if (def.fake) reason = 'CLEAR FAKE';
+  else if (def.trade && b.live) {
+    if (def.id === 'tr_take') reason = 'TAKE PROFIT';
+    else if (def.id === 'tr_squeeze' || def.id === 'tr_spoof') reason = 'LIQUIDATE';
+    else if (def.id === 'tr_pump' || def.id === 'tr_dump') reason = b.live.her && ((def.id === 'tr_pump' ? 1 : -1) === -b.live.her.side) ? 'LIQUIDATE' : 'PUSH BET';
+    else if (def.id === 'tr_up') reason = 'BET UP';
+    else if (def.id === 'tr_down') reason = 'BET DOWN';
+    else if (def.id === 'tr_stop') reason = 'STOP LOSS';
+    else if (def.id === 'tr_iceberg') reason = 'HIDE';
+    else if (def.id === 'tr_lazy') reason = 'NO DMG';
+    else if (def.id === 'tr_halt') reason = 'HALT';
+    else if (def.id === 'tr_npe') reason = 'GLITCH AI';
+    else if (def.id === 'tr_flash') reason = 'ENERGY';
+    else if (def.id === 'tr_pure') reason = 'REWIND';
+    else if (def.id === 'tr_news') reason = 'FORECAST';
+    else reason = 'CLEAR BOTS';
+  }
+  else if (def.id === 'fc_unplug') reason = 'CANCEL FOE';
+  else if ((def.id === 'fc_paper' || def.id === 'fc_chain' || def.id === 'fc_source' || def.id === 'fc_retract') && (fakeInHand > 0 || (def.id === 'fc_retract' && fakeInAllPiles > 0))) reason = 'DEBUNK';
+  else if (def.id === 'fc_seen' && fakeInHand > 0) reason = 'NO PANIC';
+  else if (def.id === 'lv_stop' && (b.player?.st?.margin || 0) > 0) reason = 'STOP LOSS';
+  else if (def.id === 'st_halving') reason = 'HALVE HP';
+  else if (def.id === 'lq_51') reason = 'STEAL PRIDE';
+  else if (def.id === 'bankrupt') reason = 'FULL HEAL';
+  else if (daoQuorumFoe && def.type !== 'attack' && daoQuorumFoe.st?.quorum === 1) reason = 'VETO FOE';
   else if (def.id === 'dk_frisk' && killsAny && playerHp < playerMaxHp) reason = 'KILL +HEAL';
   else if (def.id === 'ds_upper' && killsAny) reason = 'KILL +1E';
   else if (unlocksDeadlockCard) reason = 'UNLOCK';

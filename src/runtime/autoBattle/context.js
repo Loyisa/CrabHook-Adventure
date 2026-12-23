@@ -385,9 +385,25 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasN2AttackInHand = b.hand.some(
     c => !c.neg && !helpers.isCardLocked(b, c) && c.bugs?.includes('n2') && CARDS[c.id]?.type === 'attack'
   );
+  const isPreciousNginxDef = (c, d) =>
+    Boolean(
+      d &&
+      !c?.temp &&
+      (d.type === 'power' ||
+        d.kw?.includes('exhaust') ||
+        d.rarity === 'legendary' ||
+        d.rarity === 'epic' ||
+        d.id === 'clone' ||
+        d.id === 'fork_fork' ||
+        d.id === 'x_paste' ||
+        d.id === 'macro' ||
+        d.id === 'd_todo' ||
+        d.id === 'd_catch')
+    );
+  const hasPreciousNginxCard = hasNginxFirstCard && b.hand.some(c => !c.neg && b.canPlay(c) && isPreciousNginxDef(c, CARDS[c.id]));
   const hasCheapProbe = hasNginxFirstCard && b.hand.some(c => {
     const d = CARDS[c.id];
-    return d && d.type !== 'power' && !d.kw?.includes('exhaust') && d.rarity !== 'legendary' && d.rarity !== 'epic' && d.id !== 'd_todo' && d.id !== 'd_catch' && !c.neg && b.canPlay(c);
+    return d && !isPreciousNginxDef(c, d) && d.type !== 'junk' && !c.neg && b.canPlay(c);
   });
 
   // Co-op multiplayer party context (`b.seats`, `t_*` Tank & `p_*` Priest cards)
@@ -487,11 +503,20 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     b.hand.some(c => c.id === 'fork_fork' && !c.neg && b.canPlay(c));
   const cloneLoopAvailable = cloneLoopReady || canPay1IgniteCloneLoop || canForkIgniteLoop;
 
+  const nonUltraAlive = alive.filter(e => !e.def?.ultra);
+  const tankiestFoe = nonUltraAlive.length
+    ? nonUltraAlive.reduce(
+        (best, e) => (e.hp + (e.block || 0) + (e.st?.shell || 0) > best.hp + (best.block || 0) + (best.st?.shell || 0) ? e : best),
+        nonUltraAlive[0]
+      )
+    : null;
+  const tankiestEffHp = tankiestFoe ? tankiestFoe.hp + (tankiestFoe.block || 0) + (tankiestFoe.st?.shell || 0) : 0;
+
   // `clone` + `fork_fork+` Super-Infinite Engine (produces +1 net free copy of ANY useful card `X` in hand every cycle!):
   //   State C (C>=3, F>=1): play 0E `temp clone` -> copy payload `X` -> play free `X` -> State A (C=2, F=1)
   //   State A (C=2,  F>=1): play 0E `clone`      -> copy `fork_fork+`                 -> State B (C=1, F=2)
   //   State B (C>=1, F>=2): play 0E `fork_fork+` -> copy `clone` (spawns 2x 0E clone) -> State C (C=3, F=1)
-  const hasSuperLoopPayload = b.hand.some(c => {
+  const isSuperLoopOffensiveCard = c => {
     if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'fork_upstream' || c.id === 'transmute') return false;
     const d = CARDS[c.id];
     if (!d || d.type === 'power' || d.type === 'junk' || d.cost === 'X' || c.neg) return false;
@@ -503,14 +528,31 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       if (d.id === 'gc' && junkCount <= 0) return false;
       if (d.id === 'x_ship' && handJunkCount <= 0) return false;
       if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
+      // Each Super-Loop cycle plays 3 skills (+6 block on `gradient`/`zb_gradient`): require > 6 damage (or block strip) to beat `gradient`!
+      if (hasGradientFoe && tankiestFoe && !helpers.stripsBlock(d.id)) {
+        const evalFoe = tankiestFoe.slim ? { ...tankiestFoe, slim: false } : tankiestFoe;
+        const dmg = helpers.estimateCardDamage(b, c, d, st, evalFoe, junkCount, b.cost(c), handJunkCount);
+        if (dmg <= 6) return false;
+      }
       return true;
     }
-    if (d.id === 't_double' && curBlock >= 10) return true;
-    if ((st.block || 0) + (st.tb || 0) + (st.mb || 0) > 0 && (needBlock > 0 || tankSoakNeed > 0 || mateNeedsBlock)) return true;
-    if ((st.heal || 0) + (st.th || 0) > 0 && (playerHp < playerMaxHp || totalTeamMissingHp > 0)) return true;
     if (st.riir && !soloUltra) return true;
     return false;
-  });
+  };
+  const hasSuperLoopOffensivePayload = b.hand.some(isSuperLoopOffensiveCard);
+  const hasSuperLoopPayload =
+    hasSuperLoopOffensivePayload ||
+    (!hasGradientFoe &&
+      b.hand.some(c => {
+        if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'fork_upstream' || c.id === 'transmute') return false;
+        const d = CARDS[c.id];
+        if (!d || d.type === 'power' || d.type === 'junk' || d.cost === 'X' || c.neg) return false;
+        const st = getCardStats(b, c, d);
+        if (d.id === 't_double' && curBlock >= 10) return true;
+        if ((st.block || 0) + (st.tb || 0) + (st.mb || 0) > 0 && (needBlock > 0 || tankSoakNeed > 0 || mateNeedsBlock)) return true;
+        if ((st.heal || 0) + (st.th || 0) > 0 && (playerHp < playerMaxHp || totalTeamMissingHp > 0)) return true;
+        return false;
+      }));
   const hasReadyFreeSuperPayload = b.hand.some(c => {
     if (!c.temp || c.neg || c.id === 'clone' || c.id === 'fork_fork' || !b.canPlay(c)) return false;
     const d = CARDS[c.id];
@@ -540,15 +582,21 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
             : null;
 
   const hasReactActive = alive.some(e => e.id === 'react' && !e.st?.paused);
-  const hasBsodAlive = alive.some(e => e.id === 'bsod');
+  const bsodFoe = alive.find(e => e.id === 'bsod') || null;
+  const hasBsodAlive = Boolean(bsodFoe);
+  const bsodEffHp = bsodFoe ? bsodFoe.hp + (bsodFoe.block || 0) + (bsodFoe.st?.shell || 0) : 0;
   const hasEffectPower = (b.player?.st?.effect || 0) > 0;
   const hasGplRelic = Boolean(b.has?.('gpl'));
   const hasThermalRelic = Boolean(b.has?.('thermal'));
   const hasZeroPower = (b.player?.st?.zero || 0) > 0;
+  const igniteCost = canPay1IgniteCloneLoop ? Math.min(...playableClones.map(c => Number(b.cost(c)) || 0)) : 0;
+  // Never spend our last 1E on a loop-enabler power (`d_effect`/`t_zero`) if doing so bricks `canPay1IgniteCloneLoop`!
   const hasPlayableLoopEnablerPower =
     cloneLoopAvailable &&
     b.hand.some(c => {
       if (c.neg || !b.canPlay(c)) return false;
+      const pCost = Number(b.cost(c)) || 0;
+      if (b.energy < pCost + igniteCost) return false;
       if (c.id === 'd_effect' && !hasEffectPower) return true;
       if (c.id === 't_zero' && hasGplRelic && !hasZeroPower) return true;
       if (c.id === 'p_shared' && hasGplRelic && isCoopBattle && !b.player?.st?.bond) return true;
@@ -556,35 +604,49 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     });
 
   const maxPumpPlays = b.far ? 18 : 34;
-  const nonUltraAlive = alive.filter(e => !e.def?.ultra);
-  const tankiestFoe = nonUltraAlive.length
-    ? nonUltraAlive.reduce(
-        (best, e) => (e.hp + (e.block || 0) + (e.st?.shell || 0) > best.hp + (best.block || 0) + (best.st?.shell || 0) ? e : best),
-        nonUltraAlive[0]
-      )
-    : null;
-  const tankiestEffHp = tankiestFoe ? tankiestFoe.hp + (tankiestFoe.block || 0) + (tankiestFoe.st?.shell || 0) : 0;
-  const igniteCost = canPay1IgniteCloneLoop ? Math.min(...playableClones.map(c => Number(b.cost(c)) || 0)) : 0;
+  const remPumpPlays = Math.max(0, maxPumpPlays - autoPlaysThisTurn);
+  const tankiestIsGradient = Boolean(tankiestFoe && enemyKind(tankiestFoe) === 'gradient');
   // Note: Even at 0 energy (or 1E with 2x 1E `clone`), after looping `clone` to stack exhaust/plays/GPL block,
   // the FINAL `0E temp clone` copies `drop` / `raii` / `fork_army` / `t_slam` / `t_switch` into a FREE 0E finisher!
+  let bsodPumpCanKill = false;
   const hasFinisherCardInHand = Boolean(
     tankiestFoe &&
     b.hand.some(c => {
       if (c.neg || helpers.isCardLocked(b, c)) return false;
-      const isFin =
-        c.id === 'drop' ||
-        c.id === 'fork_army' ||
-        (hasGplRelic && (c.id === 't_slam' || c.id === 't_switch'));
+      const isBlockFin = hasGplRelic && (c.id === 't_slam' || c.id === 't_switch');
+      // Against `gradient`/`zb_gradient` (+2 block per skill), `gpl` (+2 block) on `t_slam`/`t_switch` yields 0 net gain!
+      if (isBlockFin && tankiestIsGradient) return false;
+      const isFin = c.id === 'drop' || c.id === 'fork_army' || isBlockFin;
       if (!isFin) return false;
       const d = CARDS[c.id];
       const st = d ? getCardStats(b, c, d) : {};
-      const curDmg = d ? helpers.estimateCardDamage(b, c, d, st, tankiestFoe, junkCount, b.cost(c), handJunkCount) : 0;
+      // Against `e404` (`dodge: true`), 50% miss doesn't improve by over-stacking beyond 1x lethal HP ->
+      // evaluate real on-hit damage without `dodge` halving so we stop at 1x HP and clone multiple rolls!
+      const hitFoe =
+        tankiestFoe.st?.dodge && !helpers.isSureOrAoe(d)
+          ? { ...tankiestFoe, st: { ...tankiestFoe.st, dodge: 0 } }
+          : tankiestFoe;
+      const curDmg = d ? helpers.estimateCardDamage(b, c, d, st, hitFoe, junkCount, b.cost(c), handJunkCount) : 0;
+      const unslimmedFoe = hitFoe.slim ? { ...hitFoe, slim: false } : hitFoe;
+      const unslimmedDmg = d
+        ? helpers.estimateCardDamage(b, c, d, st, unslimmedFoe, junkCount, b.cost(c), handJunkCount)
+        : 0;
+      // Against `painter` fan armor reducing `fork_army` to 0 dmg/hit, pumping `times` deals 0 forever -> don't stall!
+      if (c.id === 'fork_army' && unslimmedDmg <= 0) return false;
+      // Check if remaining pumps can actually finish `bsod` before BSOD's 36-dmg nuke kills an unblocked player
+      if (bsodFoe && remPumpPlays > 0) {
+        const bsodCur = helpers.estimateCardDamage(b, c, d, st, bsodFoe, junkCount, b.cost(c), handJunkCount);
+        const perPlayGain =
+          c.id === 'drop'
+            ? (st.per || 4)
+            : c.id === 'fork_army'
+              ? (st.times > 0 ? bsodCur / st.times : b.outgoing(st.dmg || 3))
+              : 2;
+        if (bsodCur + perPlayGain * remPumpPlays >= bsodEffHp) bsodPumpCanKill = true;
+      }
       // Against `svelte` (`slim === true`), 1st hit is capped to 1 dmg (peels `slim`), so evaluate un-slimmed 2nd-hit lethal
       // (`>= tankiestEffHp - 1`) instead of looping forever because `curDmg === 1`!
-      if (tankiestFoe.slim && curDmg < tankiestEffHp) {
-        const unslimmedDmg = d
-          ? helpers.estimateCardDamage(b, c, d, st, { ...tankiestFoe, slim: false }, junkCount, b.cost(c), handJunkCount)
-          : 0;
+      if (hitFoe.slim && curDmg < tankiestEffHp) {
         return unslimmedDmg < Math.max(1, tankiestEffHp - 1);
       }
       // Stop looping as soon as the finisher already one-shots the tankiest alive enemy
@@ -646,22 +708,27 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   );
 
   // Hazard safety checks for `clone` infinite loop & `clone`+`fork_fork+` super-loop:
+  const reactSafeForLoop = !hasReactActive || (b.player?.st?.effect || 0) >= 6 || (hasGplRelic && hasZeroPower);
   const superLoopSafe =
     H.cfg.godMode ||
     (conflictCount === 0 &&
       !hasRuleSkill &&
       !hasRuleMany &&
-      (!hasReactActive || (b.player?.st?.effect || 0) >= 6));
+      reactSafeForLoop &&
+      (!hasBsodAlive || curBlock >= 36 || hasGplRelic || hasSuperLoopOffensivePayload));
   const cloneForkSuperActive = Boolean(
     superLoopState && superLoopSafe && (!hasGradientFoe || !soloUltra)
   );
+  const bsodSafeForLoop =
+    !hasBsodAlive ||
+    curBlock >= 36 ||
+    cloneLoopDirectKill ||
+    (cloneLoopPumpKill && bsodPumpCanKill) ||
+    hasRaiiInHandNeedBlock ||
+    (hasGplRelic && (playableZeroClones.some(c => c.temp) || cloneLoopReady || canPay1IgniteCloneLoop));
   const cloneLoopBaseSafe =
     H.cfg.godMode ||
-    (conflictCount === 0 &&
-      !hasRuleSkill &&
-      !hasRuleMany &&
-      (!hasReactActive || (b.player?.st?.effect || 0) >= 6) &&
-      (!hasBsodAlive || cloneLoopDirectKill || cloneLoopPumpKill || (hasGplRelic && (curBlock >= 36 || playableZeroClones.some(c => c.temp)))));
+    (conflictCount === 0 && !hasRuleSkill && !hasRuleMany && reactSafeForLoop && bsodSafeForLoop);
   const cloneLoopBeatsGradient =
     !hasGradientFoe || cloneLoopDirectKill || cloneLoopPumpKill || (hasGplRelic && cloneLoopDefense);
   const cloneLoopActive = Boolean(
@@ -740,6 +807,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasEchoAttackInHand,
     hasPlayableXPaste,
     hasN2AttackInHand,
+    hasPreciousNginxCard,
     hasCheapProbe,
     hasRuleAtk,
     hasRuleSkill,
@@ -822,6 +890,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     cloneLoopAvailable,
     cloneLoopReady,
     canPay1IgniteCloneLoop,
+    igniteCost,
     canForkIgniteLoop,
     hasPlayableLoopEnablerPower,
     cloneLoopDirectKill,

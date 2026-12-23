@@ -2717,7 +2717,80 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.reason, 'KILL ALL', 'recognizes 137-dmg cloned drop as KILL ALL on 130HP boss');
   ab.playedThisTurn = 0; ab.exhaust = [];
 
-  console.log('  [PASS] all 296 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z12) Special enemy mechanic guards for `clone` loops (`e404` dodge, `painter` fan armor, `gradient` +2 block, `bsod` unkillable cap, `nginx` 502 probe, `thermal`+`d_effect` 1E ordering, & `react`+`t_zero`+`gpl`)!
+  ab.turn++;
+  //   1) `e404` (`dodge: 1`, 40 HP): stops pumping `drop` at 41 on-hit dmg (`exhaust = 9`) instead of over-stacking to 80 dmg!
+  ab.enemies[0] = { i: 0, id: 'e404', hp: 40, maxHp: 40, block: 0, alive: true, st: { dodge: 1 }, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
+  ab.energy = 3; ab.exhaust = Array.from({ length: 9 }, (_, i) => ({ uid: 920 + i, id: 'println' }));
+  ab.hand = [{ uid: 476, id: 'clone' }, { uid: 477, id: 'clone' }, { uid: 478, id: 'drop' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'COPY CARD', 'stops clone loop vs dodge e404 at 1x lethal on-hit dmg instead of 2x over-stacking');
+  assert.equal(hint.pickUid, 478, 'clones drop vs e404 to maximize independent 50% hit rolls');
+  ab.exhaust = [];
+
+  //   2) `painter` with 3 fans (`fork_army` 3 - 3 = 0 dmg/hit): does NOT stall-loop `clone` for 0 dmg!
+  ab.enemies = [
+    { i: 0, id: 'painter', hp: 120, maxHp: 120, block: 0, alive: true, st: {}, key: 'brush', move: { dmg: 10, times: 1 }, def: {} },
+    { i: 1, id: 'fan_torch', hp: 12, maxHp: 12, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 4, times: 1 }, def: { fan: true, minion: true } },
+    { i: 2, id: 'fan_sign', hp: 12, maxHp: 12, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 3, times: 1 }, def: { fan: true, minion: true } },
+    { i: 3, id: 'fan_torch', hp: 12, maxHp: 12, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 4, times: 1 }, def: { fan: true, minion: true } },
+  ];
+  ab.hand = [{ uid: 479, id: 'clone' }, { uid: 480, id: 'clone' }, { uid: 481, id: 'fork_army' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.reason, 'CLONE LOOP', 'does not loop clone for 0-dmg/hit fork_army against 3-fan painter');
+
+  //   3) `gradient` (+2 block per skill): skips 0-net `gpl`+`t_switch` loop and <=6-dmg `println` super-loop!
+  ab.enemies = [{ i: 0, id: 'gradient', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'glow', move: { block: 8 }, def: {} }];
+  ab.relics = new Set(['gpl']);
+  ab.hand = [{ uid: 482, id: 'clone' }, { uid: 483, id: 'clone' }, { uid: 484, id: 't_switch' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.reason, 'CLONE LOOP', 'skips 0-net gpl+t_switch loop against gradient');
+  ab.relics = new Set();
+  ab.hand = [{ uid: 485, id: 'clone' }, { uid: 486, id: 'clone' }, { uid: 487, id: 'fork_fork', up: true }, { uid: 488, id: 'hand_line' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.reason, 'CLONE LOOP', 'skips 0-net 5-dmg hand_line super-loop against gradient (+6 block/cycle)');
+
+  //   4) `bsod` (high HP unkillable in remaining pumps, 0 block): refuses to trigger 36-dmg BSOD nuke!
+  ab.enemies = [{ i: 0, id: 'bsod', hp: 220, maxHp: 220, block: 0, alive: true, st: { progress: 60 }, key: 'drv', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.player.block = 0; ab.playedThisTurn = 0;
+  ab.hand = [{ uid: 489, id: 'clone' }, { uid: 490, id: 'clone' }, { uid: 491, id: 'drop' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.reason, 'CLONE LOOP', 'refuses to pump bsod into 36-dmg blue screen when maxPumpPlays cannot kill 220HP bsod');
+  ab.enemies[0].hp = 100; ab.enemies[0].maxHp = 100;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'CLONE LOOP', 'still loops and kills 100HP bsod cleanly within solo maxPumpPlays');
+
+  //   5) `nginx` Turn 1 (`playedThisTurn === 0`): probes with disposable `println` FIRST before risking 502 discard on `clone` (while protecting last 1E when 1E ignite needed)!
+  ab.enemies = [{ i: 0, id: 'nginx', hp: 56, maxHp: 56, block: 0, alive: true, st: {}, key: 'up', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.energy = 3; ab.playedThisTurn = 0;
+  ab.hand = [{ uid: 492, id: 'clone' }, { uid: 493, id: 'clone' }, { uid: 494, id: 'drop' }, { uid: 495, id: 'println' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 495, 'probes nginx Turn-1 502 check with disposable println before risking permanent clone');
+  autoCards.clone.cost = 1; autoCards.clone.up = { cost: 0 };
+  ab.energy = 1;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 492, 'does NOT burn last 1E on nginx probe when 1E is needed to ignite 2x 1E clone loop');
+
+  //   6) `2x 1E clone` + `1E d_effect` + `thermal` at `1E`: ignites `clone` loop FIRST instead of bricking at 0E on `d_effect`!
+  ab.enemies = [{ i: 0, id: 'e0', hp: 100, maxHp: 100, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.relics = new Set(['thermal']); ab.energy = 1;
+  ab.hand = [{ uid: 496, id: 'clone' }, { uid: 497, id: 'clone' }, { uid: 498, id: 'd_effect' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 496, 'at 1E with thermal, ignites 1E clone loop FIRST instead of spending last 1E on d_effect and bricking clones');
+  ab.energy = 2;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 498, 'at 2E, plays 1E d_effect FIRST while keeping 1E to ignite clone loop');
+  autoCards.clone.cost = 0; delete autoCards.clone.up;
+
+  //   7) `react` (`useEffect`): active `t_zero` + `gpl` (+4 block & +10 dmg per 2 plays) safely crushes `react`!
+  ab.enemies = [{ i: 0, id: 'react', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'state', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.relics = new Set(['gpl']); ab.player.st = { zero: 5 }; ab.energy = 0;
+  ab.hand = [{ uid: 499, id: 'clone' }, { uid: 500, id: 'clone' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'CLONE LOOP', 'allows t_zero + gpl clone loop against react since +4 block & +10 dmg outscales useEffect');
+  ab.player.st = {}; ab.relics = new Set();
+
+  console.log('  [PASS] all 308 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification

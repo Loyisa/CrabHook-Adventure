@@ -59,6 +59,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasEchoAttackInHand,
     hasPlayableXPaste,
     hasN2AttackInHand,
+    hasPreciousNginxCard,
     hasCheapProbe,
     hasRuleAtk,
     hasRuleSkill,
@@ -136,6 +137,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     cloneLoopAvailable,
     cloneLoopReady,
     canPay1IgniteCloneLoop,
+    igniteCost,
     canForkIgniteLoop,
     hasPlayableLoopEnablerPower,
     cloneLoopDirectKill,
@@ -1388,15 +1390,18 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       delayScore(240);
     }
 
+    if (def.id === 'clone') {
+      score += scoreCopyCard(false);
+    }
     // Against unsplit `clonecrab`/`zb_clone` (splits in half when damaged if hp >= 6): avoid tiny chip hits & multi-hit double-splits!
     if (enemyKind(targetObj) === 'clonecrab' && unsplitCloneCrab && def.type === 'attack' && !killsAll && !killsThreat && !preventsCloneSplit) {
       if ((stats.times || 1) >= 2) delayScore(120);
       else if (hasBigAttackInHand && (stats.dmg || 0) <= 10) delayScore(110);
     }
     // Against `gradient`/`zb_gradient` (gains +2 block on every `skill`): don't break lethal on `gradient` with a non-urgent skill!
-    if (hasGradientFoe && def.type === 'skill' && !killsAll) {
+    if (hasGradientFoe && def.type === 'skill' && !killsAll && !isCloneLoopPlay) {
       if (gradientKillableNow && needBlock === 0 && !stats.en && !stats.e) delayScore(220);
-      else if (blockGain === 0 && !stats.draw && !stats.en && !stats.e && !stats.confuse && !stats.riir) score -= 25;
+      else if (blockGain === 0 && !stats.draw && !stats.en && !stats.e && !stats.confuse && !stats.riir && def.id !== 'clone' && def.id !== 'fork_fork') score -= 25;
     }
     // Against `loopagent`/`zb_loop` ramping damage (resets at 15 total dmg taken): focus burst when loopn >= 2
     if (enemyKind(targetObj) === 'loopagent' && (targetObj.st?.loopn || 1) >= 2 && totalDmg > 0) {
@@ -1410,16 +1415,33 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (targetObj?.id === 'mysql' && (targetObj.key === 's1' || targetObj.key === 's2') && totalDmg > 0) {
       score += 45;
     }
-    // Against `nginx` 502 (33% cancel on 1st card): probe with a non-precious card before key exhaust/power/legendary cards
-    if (hasCheapProbe && (def.type === 'power' || def.kw?.includes('exhaust') || def.rarity === 'legendary' || def.rarity === 'epic') && !killsAll) {
-      delayScore(140);
+    // Against `nginx` 502 (33% cancel on 1st card): probe with a disposable card BEFORE risking key powers/exhaust/legendaries/clone!
+    // Never spend the last 1E needed for `canPay1IgniteCloneLoop` on a probe.
+    const isPreciousNginxCard =
+      !card.temp &&
+      (def.type === 'power' ||
+        def.kw?.includes('exhaust') ||
+        def.rarity === 'legendary' ||
+        def.rarity === 'epic' ||
+        def.id === 'clone' ||
+        def.id === 'fork_fork' ||
+        def.id === 'x_paste' ||
+        def.id === 'macro' ||
+        def.id === 'd_todo' ||
+        def.id === 'd_catch');
+    if (hasCheapProbe && hasPreciousNginxCard && !killsAll) {
+      if (!isPreciousNginxCard && score > 0 && (!cloneLoopAvailable || b.energy - costNum >= igniteCost)) {
+        score += 2000;
+      } else if (isPreciousNginxCard) {
+        delayScore(140);
+      }
     }
     // Against `bsod` at >=96% progress: skip low-value fluff that triggers 36-dmg BSOD when unblocked
-    if (bsodNearCap && !killsAll && !H.cfg.godMode && blockGain === 0 && score < 55 && playerBlock < 36) {
+    if (bsodNearCap && !killsAll && !isCloneLoopPlay && !H.cfg.godMode && blockGain === 0 && score < 55 && playerBlock < 36) {
       score = -10;
     }
     // Against `react` `useEffect` (heals 3 + pings 2 every 2nd card): skip tiny fluff cards
-    if (reactTriggerNext && !killsAll && totalDmg < 6 && blockGain === 0 && !stats.draw && !stats.en && def.type !== 'power' && score < 40) {
+    if (reactTriggerNext && !killsAll && !isCloneLoopPlay && totalDmg < 6 && blockGain === 0 && !stats.draw && !stats.en && def.type !== 'power' && score < 40) {
       score = -10;
     }
     if (def.id === 'd_important' && (targetObj?.block || 0) >= 10) {
@@ -1444,9 +1466,6 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
     if (def.id === 'bench') {
       if (benchFinishesTarget) score += 1200;
-    }
-    if (def.id === 'clone') {
-      score += scoreCopyCard(false);
     }
     // During `clone`+`fork_fork+` super-loop, immediately fire freshly minted 0-cost `temp` payload cards so hand never overflows!
     if (

@@ -579,6 +579,14 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       const d = CARDS[c.id];
       const st = d ? getCardStats(b, c, d) : {};
       const curDmg = d ? helpers.estimateCardDamage(b, c, d, st, tankiestFoe, junkCount, b.cost(c), handJunkCount) : 0;
+      // Against `svelte` (`slim === true`), 1st hit is capped to 1 dmg (peels `slim`), so evaluate un-slimmed 2nd-hit lethal
+      // (`>= tankiestEffHp - 1`) instead of looping forever because `curDmg === 1`!
+      if (tankiestFoe.slim && curDmg < tankiestEffHp) {
+        const unslimmedDmg = d
+          ? helpers.estimateCardDamage(b, c, d, st, { ...tankiestFoe, slim: false }, junkCount, b.cost(c), handJunkCount)
+          : 0;
+        return unslimmedDmg < Math.max(1, tankiestEffHp - 1);
+      }
       // Stop looping as soon as the finisher already one-shots the tankiest alive enemy
       // (either play it directly if affordable, or let the remaining `0E temp clone` clone it for 0E and fire!).
       return curDmg < tankiestEffHp;

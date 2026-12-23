@@ -19,6 +19,7 @@ export function createAutoBattle(H, S, env = {}) {
   let autoLastTurn = -1;
   let autoPlaysThisTurn = 0;
   let autoUnendsThisTurn = 0;
+  let turnUsedCloneLoop = false;
   let lastUnendSig = '';
   let lastPickHint = null;
   let pendingRemote = null;
@@ -279,10 +280,19 @@ export function createAutoBattle(H, S, env = {}) {
     const ctx = analyzeTurnContext(effH, S, helpers, b, alive, playsThisTurn);
 
     // Anti-infinite-loop guard (expanded cleanly for finite `clone` loop & `clone`+`fork_fork+` super-loop payoffs!)
+    // Preserve loop play headroom even AFTER spending `clone` to copy a lethal finisher (`cloneLoopAvailable` turns false),
+    // so the freshly cloned `drop(t)` / `raii(t)` / `t_switch(t)` ALWAYS fires on the SAME turn instead of hitting the 25-play cap!
+    const exhaustSoFar = b.far ? (b.exhaustCount || 0) : (b.exhaust?.length || 0);
+    const hadCloneLoopThisTurn = Boolean(
+      (sameTurn && turnUsedCloneLoop) ||
+      ctx.cloneLoopAvailable ||
+      ctx.cloneForkSuperActive ||
+      (exhaustSoFar >= 6 && b.hand.some(c => c.temp))
+    );
     const maxPlaysLimit = ctx.cloneLoopDirectKill || ctx.cloneForkSuperActive
       ? (b.far ? 60 : 140)
-      : ctx.cloneLoopAvailable
-        ? (b.far ? 26 : 44)
+      : hadCloneLoopThisTurn
+        ? (b.far ? 36 : 56)
         : MAX_PLAYS_PER_TURN;
     if (playsThisTurn >= maxPlaysLimit) {
       return finalizeAction({ type: 'end', reason: endReason() });
@@ -670,7 +680,11 @@ export function createAutoBattle(H, S, env = {}) {
       autoLastTurn = currentTurn;
       autoPlaysThisTurn = 0;
       autoUnendsThisTurn = 0;
+      turnUsedCloneLoop = false;
       lastUnendSig = '';
+    }
+    if (action.reason === 'CLONE LOOP' || action.reason === 'GEN LOOP') {
+      turnUsedCloneLoop = true;
     }
 
     const markRemoteSent = (extra = {}) => {

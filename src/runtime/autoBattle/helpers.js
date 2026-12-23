@@ -701,7 +701,10 @@ export function createAutoHelpers(H, S) {
       const nonUltra = alive.filter(e => !e.def?.ultra);
       const refFoe = nonUltra[0] || alive[0];
       if (refFoe) {
-        const oneDmg = estimateCardDamage(b, c, d, st, refFoe, junkCount, baseC, handJunkCount);
+        // Copying an attack produces a 2nd hit that lands AFTER `svelte`'s 1-dmg `slim` shield is peeled —
+        // evaluate un-slimmed damage so cloning `drop`/`x_rewrite` vs `svelte` isn't undervalued as 1 dmg!
+        const evalFoe = refFoe.slim ? { ...refFoe, slim: false } : refFoe;
+        const oneDmg = estimateCardDamage(b, c, d, st, evalFoe, junkCount, baseC, handJunkCount);
         const totalDmg = d.target === 'all' ? oneDmg * Math.max(1, nonUltra.length) : oneDmg;
         val += totalDmg * 2.2;
         if (oneDmg >= refFoe.hp + (refFoe.block || 0) + (refFoe.st?.shell || 0)) val += 65;

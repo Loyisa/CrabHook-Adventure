@@ -2694,7 +2694,30 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   autoCards.clone.cost = 0;
   delete autoCards.clone.up;
 
-  console.log('  [PASS] all 291 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z11) Slim Crab (`svelte`, `slim: true`) + `clone` loop & post-loop `maxPlaysLimit` headroom!
+  //   1) `svelte` (`slim: true`, 36 HP): once un-slimmed `drop` >= 35 (exhaust = 8 -> 37 dmg), `clone` STOPS looping
+  //      and copies `drop` (even over `borrowck`!) instead of misreading `drop` as 1 dmg and looping to 34 plays!
+  ab.enemies[0] = { i: 0, id: 'svelte', hp: 36, maxHp: 36, block: 0, alive: true, slim: true, st: {}, key: 'vanish', move: { dmg: 10, times: 1 }, def: {} };
+  ab.energy = 0; ab.playedThisTurn = 8;
+  ab.exhaust = Array.from({ length: 8 }, (_, i) => ({ uid: 850 + i, id: 'println' }));
+  ab.hand = [{ uid: 470, id: 'clone' }, { uid: 471, id: 'clone' }, { uid: 472, id: 'drop' }, { uid: 473, id: 'borrowck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'COPY CARD', 'stops clone loop vs slim svelte once un-slimmed drop reaches lethal (37 >= 35)');
+  assert.equal(hint.pickUid, 472, 'copies lethal drop over borrowck even while svelte slim shield is still active');
+
+  //   2) After 35 plays in a clone loop, spending `clone` to copy `drop` (leaving only 1 clone -> `cloneLoopAvailable = false`)
+  //      MUST NOT collapse `maxPlaysLimit` back to 25 and prematurely END TURN before firing the freshly cloned `drop(t)`!
+  ab.enemies[0] = { i: 0, id: 'boss', hp: 130, maxHp: 130, block: 0, alive: true, slim: false, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} };
+  ab.energy = 0; ab.playedThisTurn = 35;
+  ab.exhaust = Array.from({ length: 33 }, (_, i) => ({ uid: 860 + i, id: 'println' }));
+  ab.hand = [{ uid: 474, id: 'drop' }, { uid: 475, id: 'drop', temp: true, free: true }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'play', 'does not prematurely END TURN after 35 clone-loop plays when temp finisher drop is ready');
+  assert.equal(hint.uid, 475, 'fires freshly cloned 0E temp drop immediately on the same turn');
+  assert.equal(hint.reason, 'KILL ALL', 'recognizes 137-dmg cloned drop as KILL ALL on 130HP boss');
+  ab.playedThisTurn = 0; ab.exhaust = [];
+
+  console.log('  [PASS] all 296 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification

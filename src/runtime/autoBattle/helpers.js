@@ -358,12 +358,21 @@ export function createAutoHelpers(H, S) {
       return applyTargetMods(b.outgoing(avg), 1);
     }
     if (def.id === 'op_both') {
-      const halfHp = Math.floor((b.player?.hp || 0) / 2);
-      if (halfHp <= 0) return 0;
-      let perHit = b.outgoing(halfHp * (stats.mul || 2));
-      if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
-      const totalHits = (b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
-      return applyTargetMods(perHit, totalHits);
+      const triggers = (b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
+      let hpSim = b.player?.hp || 0;
+      let sum = 0;
+      let slimLeft = !!target?.slim;
+      for (let k = 0; k < triggers && hpSim >= 2; k++) {
+        const halfHp = Math.floor(hpSim / 2);
+        hpSim -= halfHp;
+        let perHit = b.outgoing(halfHp * (stats.mul || 2));
+        if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
+        const evalFoe = slimLeft ? target : (target?.slim ? { ...target, slim: false } : target);
+        const hitDmg = applyTargetMods(perHit, 1);
+        sum += slimLeft && evalFoe?.slim ? Math.min(hitDmg, 1) : hitDmg;
+        slimLeft = false;
+      }
+      return sum;
     }
     if (stats.dmg == null) return 0;
     const baseDmg =
@@ -626,6 +635,14 @@ export function createAutoHelpers(H, S) {
         }
       }
       if (!taunters.length) {
+        // In `purge` realtime escape battle, dropped Alameda turrets (`gun_purge` 42 HP / 24 dmg, `gun_beam` 13 HP, `gun_volt` 15 HP, `gun_pulse` 11 HP)
+        // must be focus-fired immediately to cancel their shot and collect +6 HP mend!
+        const turrets = basePool.filter(e => e.def?.hang);
+        if (turrets.length) {
+          const turretPrio = e =>
+            (e.id === 'gun_purge' ? 1000 : getEnemyThreat(b, e) * 20) - (Number.isFinite(e.cd) ? e.cd * 10 : 0) - e.hp;
+          return turrets.reduce((best, e) => (turretPrio(e) > turretPrio(best) ? e : best), turrets[0]).i;
+        }
         const shootingSniper = basePool.find(e => e.id === 'sniper' && (e.key === 'shot' || (getEnemyThreat(b, e) >= 18 && !e.st?.inject)) && !canMissTarget(def, e));
         if (shootingSniper) return shootingSniper.i;
         if ((b.hand || []).some(c => c.urge != null)) {
@@ -820,9 +837,12 @@ export function createAutoHelpers(H, S) {
     if (d.id === 'inj_system' && !alive.some(e => !e.st?.inject && !e.def?.ultra)) return -1;
     if (d.id === 'ds_r1' && b.player?.st?.focus) return -1;
     if (d.id === 'ds_price' && !(ctx?.hasCostlyCardInHand)) return -1;
+    if (d.id === 'op_ghost' && (b.player?.st?.catcher || (ctx?.incomingDmg || 0) < 8)) return -1;
+    if (d.id === 'op_focus' && b.player?.st?.focus) return -1;
+    if (d.id === 'op_twin' && b.player?.st?.macro) return -1;
     if (d.id === 'x_reset') return -1;
     if ((d.id === 't_slam' || d.id === 't_switch' || d.id === 't_double') && curBlock <= 0) return -1;
-    if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'lv_margin' || c.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
+    if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'lv_margin' || c.id === 'op_adren' || c.id === 'op_both' || c.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
     if (!isCheatEnabled(H, S, 'godMode') && c.id === 'lq_flash' && ctx && !ctx.needsMoreEnergy) return -1;
 
     // `fork_upstream` (only reachable when `clone` copies it, since `fork_fork.pickOf` excludes `fork_upstream`):

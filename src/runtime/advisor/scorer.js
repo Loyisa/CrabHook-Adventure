@@ -707,8 +707,8 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   const blockRatio = profile.deckSize ? profile.blocks / profile.deckSize : 0;
   const atkRatio = profile.deckSize ? profile.attacks / profile.deckSize : 0;
   const cardBlock = (stats.block || 0) + (stats.tb || 0) + (profile.isCoop ? (stats.mb || 0) : 0);
-  const cardDraw = (stats.draw || 0) + (stats.td || 0);
-  const cardEn = (stats.en || 0) + (stats.e || 0) + (profile.isCoop ? (stats.me || 0) : 0) + (id === 'dk_ups' ? 2 : 0);
+  const cardDraw = (id === 'op_rush' ? 0 : (stats.draw || 0)) + (stats.td || 0);
+  const cardEn = (id === 'op_last' ? 0 : (stats.en || 0)) + (stats.e || 0) + (profile.isCoop ? (stats.me || 0) : 0) + (id === 'dk_ups' ? 2 : 0);
   const cardHeal = (stats.heal || 0) + (stats.th || 0);
   const cardGen =
     id === 'ds_open' || id === 'ds_distill' || id === 'clone' || id === 'fork_fork' || id === 'fork_upstream' || id === 'x_paste'
@@ -1059,6 +1059,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
     case 'badge':
       if (profile.hasZombies) add(22, 'T1 Anti-Revive');
       else if (profile.isCoop) add(18, 'Team 1.5x Vuln');
+      else if (profile.idCounts.has('op_pop')) add(16, 'Pop Vuln Synergy');
       else if (profile.attacks >= 5) add(10, 'T1 1.5x Burst');
       else add(3, 'T1 1.5x Vuln');
       break;
@@ -1066,7 +1067,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
     case 'chair':
       if (profile.godMode || profile.isDarkSlay) add(-30, 'Full Heal Mode');
       else if (profile.hpPct < 0.65) add(20, 'Low HP Sustain');
-      else if (profile.earlyGame || profile.isHard || profile.isDark) add(12, 'Run Sustain');
+      else if (profile.earlyGame || profile.isHard || profile.isDark || profile.isOps) add(12, 'Run Sustain');
       break;
     case 'plush':
       if (profile.godMode) add(-25, 'God Mode');
@@ -1078,7 +1079,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
     case 'fish':
       if (profile.godMode) add(-35, 'God Mode');
       else if (profile.isDarkSlay) add(-14, 'Full Heal Mode');
-      else if (profile.hpPct < 0.5 || profile.isHard || profile.isDark) add(16, 'Cheat Death');
+      else if (profile.hpPct < 0.5 || profile.isHard || profile.isDark || profile.isOps) add(16, 'Cheat Death');
       else add(6, 'Safety Net');
       break;
     case 'firewall':
@@ -1112,7 +1113,7 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       break;
     case 'coredump':
       if (profile.godMode) add(-30, 'God Mode');
-      else if (profile.unsafe >= 2) add(18, 'Self-Dmg -> Draw');
+      else if (profile.unsafe >= 2 || profile.opsSelfDmg >= 2) add(18, 'Self-Dmg -> Draw');
       else add(4, 'Hurt Draw');
       break;
     case 'intern':

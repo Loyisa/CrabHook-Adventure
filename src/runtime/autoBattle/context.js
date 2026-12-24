@@ -846,6 +846,43 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const lawyerClauseFoe = alive.find(e => e.id === 'lawyer' && e.key === 'clause') || null;
   const sniperShootingFoe =
     alive.find(e => e.id === 'sniper' && (e.key === 'shot' || (getEnemyThreat(b, e) >= 18 && !e.st?.inject))) || null;
+  // `sniper` flinches at `e.heads(12, 0.5)`: 12 in solo, scaled by active seats in Co-op (`12 * (1 + 0.5 * (activeSeats - 1))`)!
+  const activeSeatCount = Array.isArray(b.seats) ? Math.max(1, b.seats.filter(s => s && !s.out && !s.down).length) : 1;
+  const sniperFlinchThreshold =
+    typeof b.heads === 'function' ? b.heads(12, 0.5) : Math.round(12 * (1 + 0.5 * (activeSeatCount - 1)));
+  const canFlinchSniperThisTurn = (() => {
+    if (!sniperShootingFoe) return false;
+    const needed = Math.max(0, sniperFlinchThreshold - (sniperShootingFoe.took || 0));
+    if (needed <= 0) return false;
+    const alreadyVuln = (sniperShootingFoe.st?.vuln || 0) > 0;
+    const atkEntries = [];
+    for (const c of b.hand) {
+      if (!isUsefulAttackCard(c) || c.bugs?.includes('json')) continue;
+      const d = CARDS[c.id];
+      const cst = b.cost(c);
+      const eCost = cst === 'X' ? Math.max(1, b.energy) : (Number(cst) || 0);
+      const st = getCardStats(b, c, d);
+      const rawDmg = helpers.estimateCardDamage(b, c, d, st, sniperShootingFoe, junkCount, cst, handJunkCount);
+      const hpDmg = Math.max(0, rawDmg - (helpers.stripsBlock(d.id) ? 0 : (sniperShootingFoe.block || 0)));
+      if (hpDmg <= 0) continue;
+      atkEntries.push({ eCost, hpDmg });
+    }
+    if (!atkEntries.length) return false;
+    const hasFreeVuln = !alreadyVuln && b.hand.some(c => c.id === 'op_mark' && c.urge == null && !c.neg && b.canPlay(c));
+    const sorted = atkEntries
+      .map(x => ({ ...x, eff: hasFreeVuln ? Math.floor(x.hpDmg * 1.5) : x.hpDmg }))
+      .sort((a, c) => c.eff / Math.max(0.5, c.eCost) - a.eff / Math.max(0.5, a.eCost));
+    let rem = b.energy;
+    let sum = 0;
+    for (const x of sorted) {
+      if (x.eCost <= rem) {
+        rem -= x.eCost;
+        sum += x.eff;
+        if (sum >= needed) return true;
+      }
+    }
+    return false;
+  })();
   const hasPlayableOpPain = b.hand.some(c => c.id === 'op_pain' && c.urge == null && !c.neg && b.canPlay(c));
   const hasPlayableOpReap = b.hand.some(c => c.id === 'op_reap' && c.urge == null && !c.neg && b.canPlay(c));
   const hasPlayableOpFour = b.hand.some(c => c.id === 'op_four' && c.urge == null && !c.neg && b.canPlay(c));
@@ -1042,6 +1079,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasFaithFoe,
     lawyerClauseFoe,
     sniperShootingFoe,
+    sniperFlinchThreshold,
+    canFlinchSniperThisTurn,
     hasPlayableOpPain,
     hasPlayableOpReap,
     hasPlayableOpFour,

@@ -3321,6 +3321,8 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     op_stab: { id: 'op_stab', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 7 }, up: { dmg: 10 } },
     op_duck: { id: 'op_duck', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { block: 6 }, up: { block: 9 } },
     op_cut: { id: 'op_cut', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'blood', kw: [], n: { hp: 2, dmg: 12 }, up: { dmg: 16 } },
+    op_vein: { id: 'op_vein', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'blood', kw: [], n: { hp: 3, dmg: 17 }, up: { dmg: 22 } },
+    op_twin: { id: 'op_twin', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'shade', kw: ['exhaust'], n: {}, up: { cost: 0 } },
     op_mark: { id: 'op_mark', ops: true, type: 'skill', target: 'enemy', cost: 0, rarity: 'common', school: 'shade', kw: [], n: { vuln: 1 }, up: { vuln: 2 } },
     op_exec: { id: 'op_exec', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 9 }, up: { dmg: 13 } },
     op_throw: { id: 'op_throw', ops: true, type: 'attack', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 5 }, up: { dmg: 8 } },
@@ -3458,9 +3460,74 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.hand = [{ uid: 619, id: 'op_back' }];
   hint = autoApi.getBattleHint();
   assert.equal(hint.targetIdx, 1, 'op_back targets non-attacking lobbyist for 2x damage');
+
+  // 11) `op_twin`/`macro` double-self-damage anti-suicide guard (`op_vein` & `op_both`)!
+  ab.enemies = [{ i: 0, id: 'captain', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'shotgun', move: { dmg: 12, times: 1 }, def: {} }];
+  ab.player = { hp: 5, maxHp: 62, block: 0, st: { macro: 1 } };
+  ab.energy = 2;
+  ab.hand = [{ uid: 620, id: 'op_vein' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'blocks suicidal macro-doubled op_vein (3x2=6 HP loss) at 5 HP vs surviving 50-HP enemy');
+  ab.enemies[0].hp = 15;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_vein', 'allows macro op_vein at 5 HP when trigger #1 alone kills the sole 15-HP enemy');
+  ab.enemies = [{ i: 0, id: 'captain', hp: 35, maxHp: 35, block: 0, alive: true, st: {}, key: 'shotgun', move: { dmg: 12, times: 1 }, def: {} }];
+  ab.player = { hp: 20, maxHp: 62, block: 0, st: { macro: 1 } };
+  ab.energy = 2;
+  ab.hand = [{ uid: 621, id: 'op_both' }, { uid: 633, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_heavy', 'macro op_both deals diminishing 20+10=30 (<35 HP), so prefers true-lethal macro op_heavy (18x2=36)');
+  ab.hand = [{ uid: 621, id: 'op_both' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.reason, 'LETHAL', 'macro op_both at 20 HP does NOT falsely claim LETHAL against 35-HP enemy');
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} };
+
+  // 12) `purge` multi-HP dropped turret (`gun_purge` 42 HP, `def.hang: 'purge'`): non-lethal attack focuses turret (`BREAK TURRET`) over `guard_x`!
+  ab.rule = { dash: true, run: { mend: 6 } };
+  ab.enemies = [
+    { i: 0, id: 'guard_x', hp: 24, maxHp: 24, block: 0, alive: true, st: {}, cd: 3.0, key: 'baton', move: { dmg: 8, times: 1 }, def: { minion: true } },
+    { i: 1, id: 'gun_purge', hp: 42, maxHp: 42, block: 0, alive: true, st: {}, cd: 1.2, key: 'fire', move: { dmg: 24, times: 1 }, def: { minion: true, hang: 'purge' } },
+  ];
+  ab.energy = 2;
+  ab.hand = [{ uid: 622, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'focus-fires dropped multi-HP gun_purge turret (42 HP) instead of guard_x even when non-lethal');
+  assert.equal(hint.reason, 'BREAK TURRET', 'labels multi-HP Alameda turret focus-fire as BREAK TURRET');
+  ab.rule = {};
+
+  // 13) `sniper` multi-card combo flinch: two 7-dmg `op_stab` (14 >= 12) commit to flinch `sniper` instead of weak 6-block `op_duck`!
+  ab.enemies = [{ i: 0, id: 'sniper', hp: 32, maxHp: 32, block: 0, alive: true, st: {}, took: 0, key: 'shot', move: { dmg: 24, times: 1 }, def: {} }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 623, id: 'op_stab' }, { uid: 624, id: 'op_stab' }, { uid: 625, id: 'op_duck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_stab', 'commits 2-card op_stab combo (7+7=14 >= 12) to flinch shooting sniper instead of weak op_duck');
+  assert.equal(hint.reason, 'FLINCH SNIPER', 'labels multi-card sniper flinch starter as FLINCH SNIPER');
+
+  // 14) `op_pain` plays BEFORE 0E `op_adren` (delay 560 overcomes op_adren +720 urgency)!
+  ab.enemies = [{ i: 0, id: 'guard', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 8, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 626, id: 'op_adren' }, { uid: 627, id: 'op_pain' }, { uid: 628, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_pain', 'plays op_pain BEFORE 0E op_adren so op_adren self-damage grants +1 pride');
+
+  // 15) Unupgraded `op_tempo` (`draw: 0`) skipped when energy is not needed; upgraded `op_tempo+` (`draw: 1`) played cleanly!
+  ab.energy = 2;
+  ab.hand = [{ uid: 629, id: 'op_tempo' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'skips unupgraded op_tempo (draw: 0) when no remaining cards need extra energy');
+  ab.hand = [{ uid: 630, id: 'op_tempo', up: true }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_tempo', 'plays upgraded op_tempo+ (draw: 1) for free card draw');
+
+  // 16) `faith` multi-card sobering: 7-dmg `op_stab` (below 11) still plays BEFORE 0E `card.urge` to accumulate toward 11-dmg free sober!
+  ab.enemies = [{ i: 0, id: 'faith', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'staff', move: { dmg: 12, times: 1 }, def: { urge: true } }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 631, id: 'op_heavy', urge: 0 }, { uid: 632, id: 'op_stab' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_stab', 'plays 7-dmg op_stab against faith BEFORE 0E FTT urge to accumulate toward 11-dmg free sober');
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
-  console.log('  [PASS] all 388 smart Auto Battle + Play Advisor assertions passed!');
+  console.log('  [PASS] all 400 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -4426,10 +4493,21 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     op_stab: { id: 'op_stab', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 7 }, up: { dmg: 10 } },
     op_cut: { id: 'op_cut', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'blood', kw: [], n: { hp: 2, dmg: 12 }, up: { dmg: 16 } },
     op_vein: { id: 'op_vein', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'blood', kw: [], n: { hp: 3, dmg: 17 }, up: { dmg: 22 } },
+    op_twin: { id: 'op_twin', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'shade', kw: ['exhaust'], n: {}, up: { cost: 0 } },
+    op_vein: { id: 'op_vein', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'blood', kw: [], n: { hp: 3, dmg: 17 }, up: { dmg: 22 } },
     op_pain: { id: 'op_pain', ops: true, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'blood', kw: [], n: { v: 1 }, up: { v: 2 } },
     op_four: { id: 'op_four', ops: true, type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'shade', kw: [], n: { v: 4 }, up: { v: 3 } },
     op_sleeve: { id: 'op_sleeve', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { n: 2 }, up: { n: 3 } },
+    op_pop: { id: 'op_pop', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'shade', kw: [], n: { dmg: 8, per: 6 }, up: { dmg: 10, per: 9 } },
+    op_rush: { id: 'op_rush', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 8, draw: 2 }, up: { dmg: 11 } },
+    op_last: { id: 'op_last', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'kill', kw: [], n: { dmg: 10, en: 2 }, up: { dmg: 14 } },
     op_nda: { id: 'op_nda', ops: true, type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'junk', kw: ['exhaust'], n: {} },
+  });
+  Object.assign(advRelics, {
+    coredump: { rarity: 'uncommon' },
+    backup: { rarity: 'epic' },
+    headphone: { rarity: 'uncommon' },
+    chair: { rarity: 'common' },
   });
   advState.run = {
     hp: 40, maxHp: 62, gold: 50, ch: 3, ops: { deaths: 0 }, relics: [], beaten: [],
@@ -4474,7 +4552,23 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   const bluffEval = advApi.evaluatePicks('choice', opsBluffScan.entries);
   assert.equal(bluffEval.best.id, 'ops_bluff_pass', 'recommends bluffing past blocker on Ghost pacifist route');
 
-  console.log('  [PASS] all 173 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // Ops relic & conditional card audit checks: `coredump`, `weekly`, `backup`, `headphone`, `badge` (`op_pop`), and on-kill `op_rush`/`op_last`!
+  advState.run = {
+    hp: 55, maxHp: 62, gold: 50, ch: 3, ops: { deaths: 0 }, relics: [], beaten: [],
+    deck: [{ id: 'op_stab' }, { id: 'op_cut' }, { id: 'op_cut' }, { id: 'op_vein' }, { id: 'op_pop' }],
+  };
+  advState.world.s.foes = [];
+  r = advApi.evaluatePicks('relic', [{ id: 'coredump' }, { id: 'weekly' }, { id: 'backup' }, { id: 'headphone' }, { id: 'badge' }]);
+  assert.ok(r.results.find(x => x.id === 'coredump').reasons.includes('Self-Dmg -> Draw'), 'boosts coredump in ops blood self-dmg deck');
+  assert.ok(r.results.find(x => x.id === 'weekly').reasons.includes('Run Sustain'), 'boosts weekly sustain in ops mode');
+  assert.ok(r.results.find(x => x.id === 'backup').reasons.includes('Cheat Death'), 'boosts backup cheat-death in ops mode');
+  assert.ok(r.results.find(x => x.id === 'headphone').reasons.includes('Blocks Weak'), 'boosts headphone vs ops guard/lobbyist weak makers');
+  assert.ok(r.results.find(x => x.id === 'badge').reasons.includes('Pop Vuln Synergy'), 'boosts badge when deck owns op_pop');
+  r = advApi.evaluatePicks('card', [{ id: 'op_rush' }, { id: 'op_last' }]);
+  assert.ok(!r.results.find(x => x.id === 'op_rush').reasons.includes('Draw Engine'), 'does not mislabel on-kill op_rush as unconditional Draw Engine');
+  assert.ok(!r.results.find(x => x.id === 'op_last').reasons.includes('Energy Engine'), 'does not mislabel on-kill op_last as unconditional Energy Engine');
+
+  console.log('  [PASS] all 180 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
@@ -5930,6 +6024,36 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   assert.equal(ch.cardId, 'op_chain', 'Co-op ops battle plays remaining 0E FTT urge card before endTurn');
   assert.equal(ch.reason, 'BUY FTT', 'Co-op ops labels FTT urge play as BUY FTT');
   assert.equal(ch.targetIdx, -1, 'Co-op ops FTT urge play targets self (-1)');
+
+  // Co-op 3-player `sniper` flinch threshold scales via `heads(12, 0.5) = 24`: single 18-dmg `op_heavy` does NOT falsely label `FLINCH SNIPER`!
+  coopCards.op_heavy = { id: 'op_heavy', ops: true, type: 'attack', target: 'enemy', cost: 2, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 18 }, up: { dmg: 24 } };
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 15,
+    energy: 2,
+    lev: null,
+    player: { hp: 50, maxHp: 62, block: 0, st: {} },
+    seats: [
+      { hp: 50, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 50, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+      { hp: 50, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'sniper', hp: 50, maxHp: 50, block: 0, st: {}, alive: true, key: 'shot', intent: { kind: 'atk', dmg: 24, times: 1 } }],
+    hand: [{ uid: 109, id: 'op_heavy', cost: 2, playable: true }],
+  };
+  remoteB.enemies = [{ i: 0, id: 'sniper', def: { moves: { shot: { name: '狙击' } } }, alive: true, hp: 50, key: 'shot', took: 0 }];
+  ch = coopApi.getBattleHint();
+  assert.notEqual(ch.reason, 'FLINCH SNIPER', 'Co-op 3-player sniper requires 24 dmg (heads(12, 0.5)), so 18-dmg op_heavy does NOT falsely claim FLINCH SNIPER');
+
+  // Co-op realtime `dash` escape battle (`rule: { dash: true }`): `turn` event preserves `bv._chaHitsTurn` without resetting it!
+  remoteBv._chaHitsTurn = 3;
+  remoteB.rule = { dash: true };
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'turn', snap: { turn: 16 } });
+  assert.equal(remoteBv._chaHitsTurn, 3, 'Co-op realtime dash turn event preserves bv._chaHitsTurn');
+  remoteB.rule = {};
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'turn', snap: { turn: 17 } });
+  assert.equal(remoteBv._chaHitsTurn, 0, 'Standard turn-based battle turn event resets bv._chaHitsTurn to 0');
+
   delete remoteBv.run.ops;
   remoteBv.run.ch = 1;
   remoteBv._chaHitsTurn = 0;
@@ -5942,7 +6066,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 189 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 192 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

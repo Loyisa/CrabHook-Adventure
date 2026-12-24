@@ -251,7 +251,10 @@ export function analyzeRunProfile(H, S) {
       if (base === 'corro') hasThorns = true;
       if (base === 'wrapper' || base === 'indie' || base === 'spcx' || base === 'riot') hasShell = true;
       if (base === 'clonecrab') hasClone = true;
-      if (base === 'gradient') { hasGradient = true; hasWeakMakers = true; }
+      if (base === 'gradient' || base === 'guard' || base === 'lobbyist') {
+        if (base === 'gradient') hasGradient = true;
+        hasWeakMakers = true;
+      }
       if (base === 'deadlock' || base === 'pr') hasDeadlock = true;
       if (base === 'cite') hasCite = true;
       if (base === 'loopagent') hasLoopAgent = true;
@@ -288,6 +291,7 @@ export function analyzeRunProfile(H, S) {
     } else if (isOps) {
       hasShell = true;
       hasMultiHitFoes = true;
+      hasWeakMakers = true;
       hasSwarmOrBossAdds = true;
     }
   }

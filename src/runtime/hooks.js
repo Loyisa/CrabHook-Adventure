@@ -276,7 +276,7 @@ export function installHooks(H, S) {
     const snapTurn = ev.snap?.turn ?? bv.b?.turn ?? 0;
     const foes = bv.b?.enemies;
     if (ev.type === 'turn' && Array.isArray(foes)) {
-      bv._chaHitsTurn = 0;
+      if (!bv?.b?.rule?.dash && !bv?.dash) bv._chaHitsTurn = 0;
       for (const foe of foes) {
         if (!foe) continue;
         foe.took = 0;

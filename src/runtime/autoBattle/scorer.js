@@ -183,6 +183,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasFaithFoe,
     lawyerClauseFoe,
     sniperShootingFoe,
+    sniperFlinchThreshold,
+    canFlinchSniperThisTurn,
     hasPlayableOpPain,
     hasPlayableOpReap,
     hasPlayableOpFour,
@@ -292,7 +294,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'op_pain' && (H.cfg.godMode || !hasAnySelfDmgSource(b))) return null;
   if (def.id === 'op_focus' && b.player?.st?.focus) return null;
   if (def.id === 'op_twin' && b.player?.st?.macro) return null;
-  if (def.id === 'op_tempo' && hitsThisTurn <= 0 && !(card.up && (def.up?.draw || 0) > 0)) return null;
+  if (def.id === 'op_tempo') {
+    const tempoHasDraw = Boolean(card.up && (def.up?.draw || 0) > 0);
+    if (hitsThisTurn <= 0 && !tempoHasDraw) return null;
+    if (!tempoHasDraw && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
+  }
 
   const stats = getCardStats(b, card, def);
   const wearSkillHelpsTeam = Boolean(
@@ -351,15 +357,33 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const hasJsonBug = bugs.includes('json');
   const hasHaltBug = bugs.includes('halt');
   const conflictPenalty = def.id === 'conflict' ? 0 : conflictCount;
-  const opsSelfHp =
+  const opsCardTriggers = (def.type === 'attack' && b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
+  const opsSelfHp1 =
     def.id === 'op_both'
       ? Math.floor(playerHp / 2)
       : def.ops && (stats.hp || 0) > 0
         ? stats.hp
         : 0;
+  // `op_cut`/`op_vein`/`op_share`/`op_both` call `loseHp` INSIDE `play()`, so under `op_twin` (`macro: 1`)
+  // every additional trigger costs HP AGAIN unless trigger 1 already wins/clears all enemies!
+  const opsExtraTriggerSelfHp = (() => {
+    if (opsSelfHp1 <= 0 || opsCardTriggers <= 1) return 0;
+    if (def.id === 'op_both') {
+      let hpSim = playerHp - opsSelfHp1;
+      let extra = 0;
+      for (let k = 1; k < opsCardTriggers; k++) {
+        const d = Math.floor(hpSim / 2);
+        extra += d;
+        hpSim -= d;
+      }
+      return extra;
+    }
+    return opsSelfHp1 * (opsCardTriggers - 1);
+  })();
+  const opsSelfHp = opsSelfHp1;
   const preDamageSelfHp =
     conflictPenalty +
-    opsSelfHp +
+    opsSelfHp1 +
     (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0);
   const citeRuleSelfHp =
     (hasRuleAtk && def.type === 'attack' ? 2 : 0) +
@@ -463,7 +487,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   let cracksIndieShell = false;
   let cracksWrapperShell = false;
   let flinchesSniper = false;
+  let breaksSniperCombo = false;
   let breaksTurret = false;
+  let focusesTurret = false;
   let resetsLoopAgent = false;
   let preventsCloneSplit = false;
   let interruptsLunge = false;
@@ -571,11 +597,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           }
           if (e.id === 'sniper' && (e.key === 'shot' || e === sniperShootingFoe)) {
             const hpDmg = Math.max(0, d - (e.block || 0));
-            if ((e.took || 0) + hpDmg >= 12) {
+            if ((e.took || 0) + hpDmg >= sniperFlinchThreshold) {
               flinchesSniper = true;
               killedThreatDmg += getEnemyThreat(b, e);
+            } else if (e === sniperShootingFoe && canFlinchSniperThisTurn && hpDmg > 0) {
+              breaksSniperCombo = true;
             }
           }
+          if (e.def?.hang && d > 0) focusesTurret = true;
           if ((kind === 'indie' || kind === 'spcx') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
             cracksIndieShell = true;
             killedThreatDmg += getEnemyThreat(b, e);
@@ -654,11 +683,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         }
         if (targetObj.id === 'sniper' && (targetObj.key === 'shot' || targetObj === sniperShootingFoe)) {
           const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
-          if ((targetObj.took || 0) + hpDmg >= 12) {
+          if ((targetObj.took || 0) + hpDmg >= sniperFlinchThreshold) {
             flinchesSniper = true;
             killedThreatDmg += getEnemyThreat(b, targetObj);
+          } else if (targetObj === sniperShootingFoe && canFlinchSniperThisTurn && hpDmg > 0) {
+            breaksSniperCombo = true;
           }
         }
+        if (targetObj.def?.hang && primaryDmg > 0) focusesTurret = true;
         const preShellBlock = stripsBlock(def.id) ? 0 : (targetObj.block || 0);
         if ((targetKind === 'indie' || targetKind === 'spcx') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
           cracksIndieShell = true;
@@ -756,8 +788,18 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const blockAfterRecoil = Math.max(0, totalBlockPool - flatBlockableRecoil);
   const overflowRecoilHp = Math.max(0, flatBlockableRecoil - totalBlockPool);
   // `cite.death` calls `uncite()` BEFORE `this.rules(i)` executes! So killing the last `cite` incurs 0 rule HP loss!
+  // Under `op_twin`/`macro`, trigger 2 of `op_cut`/`op_vein`/`op_share`/`op_both` runs ONLY if trigger 1 doesn't clear all enemies!
+  let singleTriggerClearsAll = false;
+  if (opsExtraTriggerSelfHp > 0 && clearsCurrentWave && alive.length === 1 && targetObj && !willEnemyRevive(b, targetObj)) {
+    const oneEffHp = stripsBlock(def.id) ? (targetObj.hp || 0) + (targetObj.st?.shell || 0) : (targetObj.hp || 0) + (targetObj.block || 0) + (targetObj.st?.shell || 0);
+    const oneDmg = def.id === 'op_both'
+      ? Math.floor(b.outgoing(opsSelfHp1 * (stats.mul || 2)) * (targetObj.st?.vuln ? 1.5 : 1))
+      : Math.floor(primaryDmg / Math.max(1, opsCardTriggers));
+    if (oneDmg >= oneEffHp) singleTriggerClearsAll = true;
+  }
+  const appliedExtraOpsHp = singleTriggerClearsAll ? 0 : opsExtraTriggerSelfHp;
   const effectiveCiteRuleHp = killsLastCite ? 0 : citeRuleSelfHp;
-  const effectivePostSelfHp = postDamageSelfHp - citeRuleSelfHp + effectiveCiteRuleHp;
+  const effectivePostSelfHp = postDamageSelfHp - citeRuleSelfHp + effectiveCiteRuleHp + appliedExtraOpsHp;
   const effectiveSelfHpCost = preDamageSelfHp + effectivePostSelfHp;
   const hpAfterCard = Math.min(playerMaxHp, playerHp - preDamageSelfHp - effectivePostSelfHp - overflowRecoilHp + cardHealNow);
 
@@ -1566,7 +1608,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'op_order' && killsAny) score += 340;
     if (def.id === 'op_last' && killsAny) score += 220;
     if (def.id === 'op_rush' && killsAny) score += 180;
-    if (def.id === 'op_pain' && hasPlayableOpSelfDmg) score += 340;
+    if (def.id === 'op_pain' && hasPlayableOpSelfDmg) score += 520;
     if (def.id === 'op_reap' && (hasPlayableAttack || alive.length >= 2)) score += 280;
     if (def.id === 'op_four' && totalEnemyHp >= 25) score += 260;
     if (def.id === 'op_focus') score += hasBigOpsAttackInHand ? 340 : 210;
@@ -1584,10 +1626,12 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'op_both' && totalDmg > 0) {
       score += killsAll ? 600 : (killsThreat ? 260 : 80);
     }
-    if (flinchesSniper) score += 340; // Dealing >= 12 dmg to shooting `sniper` cancels its 24-dmg shot!
-    if (breaksTurret) score += targetObj?.id === 'gun_purge' ? 320 : 160; // Destroying 1-HP Alameda turret heals +6 HP & cancels fire!
-    if (hasFaithFoe && urgeInHand > 0 && (targetObj?.def?.urge || targetObj?.id === 'faith') && totalDmg >= 11) {
-      score += 130; // Sobers 1 FTT-urge card for free (saves 5 HP + denies 4 boss heal!)
+    if (flinchesSniper) score += 340; // Reaching `sniperFlinchThreshold` cancels sniper's 24-dmg shot!
+    else if (breaksSniperCombo) score += 260; // Commit multi-card combo to flinch sniper instead of weak blocking!
+    if (breaksTurret) score += targetObj?.id === 'gun_purge' ? 360 : 180; // Destroying Alameda turret heals +6 HP & cancels fire!
+    else if (focusesTurret) score += targetObj?.id === 'gun_purge' ? 180 : 85; // Focus-fire dropped multi-HP turret (11..42 HP)!
+    if (hasFaithFoe && urgeInHand > 0 && (targetObj?.def?.urge || targetObj?.id === 'faith') && totalDmg > 0) {
+      score += Math.min(130, totalDmg * 12); // Accumulating 11 dmg to `faith` sobers 1 FTT-urge card for free!
     }
     if (stats.weak && (needBlock > 0 || mateNeedsBlock)) score += 65;
     if (stats.down) score += incomingDmg > 0 ? 75 : (totalEnemyHp > 20 ? 45 : 0);
@@ -2093,7 +2137,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     // Chapter 3 Hard Mode (`ops`) sequencing:
     // 1) Play `op_pain` BEFORE self-damage cards (`op_cut`/`op_vein`/`op_adren`/`op_share`/`op_both`/`op_focus`)!
     if (opsSelfHp > 0 && hasPlayableOpPain && !killsAll && canAffordBefore((_oc, od) => od.id === 'op_pain')) {
-      delayScore(320);
+      delayScore(560);
     }
     // 2) Play `op_reap` BEFORE killing an enemy!
     if (killsNonMinion && hasPlayableOpReap && !killsAll && canAffordBefore((_oc, od) => od.id === 'op_reap')) {
@@ -2164,8 +2208,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'inj_system') reason = 'REWRITE AI';
   else if (def.id === 'p_restore' && fallenMate) reason = 'REVIVE ALLY';
   else if (interruptsLunge || breaksLungeCombo) reason = 'INTERRUPT';
-  else if (flinchesSniper) reason = 'FLINCH SNIPER';
-  else if (breaksTurret) reason = 'BREAK TURRET';
+  else if (flinchesSniper || breaksSniperCombo) reason = 'FLINCH SNIPER';
+  else if (breaksTurret || focusesTurret) reason = 'BREAK TURRET';
   else if (cracksIndieShell || cracksWrapperShell) reason = 'CRACK SHELL';
   else if (def.id === 'conflict') reason = 'CLEAR CURSE';
   else if (def.fake) reason = 'CLEAR FAKE';

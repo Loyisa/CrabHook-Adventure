@@ -1537,6 +1537,55 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   assert.equal(ch3CoopAd.flags.blocked, true, 'Co-op ignored fake event marks adblock flags.blocked=true for current turn');
   assert.equal(ch3CoopAd.fakeCount, 1, 'Co-op tracks mid-battle added fake news in draw/discard for fc_retract');
   assert.equal(ch3CoopAd.trackedJunkCount, 1, 'Co-op tracks mid-battle added junk in draw/discard for gc');
+  // `panicSell` `sold` exhausts a non-junk card (does NOT remove fake news!), whereas `lq_burn` `exhaust` on a fake card DOES decrement fakeCount!
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'sold', uid: 999, snap: { turn: 20 } });
+  assert.equal(adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 3).fakeCount, 1, 'Co-op panicSell sold event does NOT falsely decrement fakeCount');
+  remoteB.base.hand = [{ uid: 210, id: 'fc_retract', cost: 1, playable: true }, { uid: 212, id: 'fn_zero', cost: 1, playable: true }];
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'exhaust', uid: 212, snap: { turn: 20 } });
+  remoteB.base.hand = [{ uid: 210, id: 'fc_retract', cost: 1, playable: true }];
+  assert.equal(adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 3).fakeCount, 0, 'Co-op exhaust event on fake card decrements fakeCount accurately');
+  // Restore 1 fake in draw for the fc_retract play check below
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'add', id: 'fn_zero', pile: 'draw', snap: { turn: 20 } });
+
+  // Co-op `hotlist.hurt` & `crop.quote` tracking through `hooks.js` + `adaptBattle` + 3-player `heads(30, 0.9)` hotlist threshold!
+  remoteB.enemies = [
+    { i: 0, id: 'hotlist', def: {}, alive: true, hp: 200, hurt: 0 },
+    { i: 1, id: 'crop', def: {}, alive: true, hp: 50, quote: 0 },
+  ];
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'hit', i: 0, n: 18 });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'hit', i: 1, n: 14 });
+  remoteB.base.enemies = [
+    { i: 0, id: 'hotlist', hp: 182, maxHp: 210, block: 0, st: { rank: 1 }, alive: true, intent: { kind: 'atk', dmg: 38, times: 1 } },
+    { i: 1, id: 'crop', hp: 36, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 11, times: 1 } },
+  ];
+  const ch3TrackAd = adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 3);
+  assert.equal(ch3TrackAd.enemies[0].hurt, 18, 'Co-op tracks & adapts hotlist.hurt on hit');
+  assert.equal(ch3TrackAd.enemies[1].quote, 14, 'Co-op tracks & adapts crop.quote on hit');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'turn', snap: { turn: 20 } });
+  assert.equal(remoteB.enemies[0].hurt, 0, 'Co-op turn event resets hotlist.hurt to 0');
+  assert.equal(remoteB.enemies[1].quote, 0, 'Co-op turn event resets crop.quote to 0');
+  // Co-op 3-player `hotlist` requires `heads(30, 0.9) = 84` HP dmg (NOT 30!), so 2x 18-dmg attacks (36) do NOT falsely claim `interrupt:hotlist`!
+  remoteB.base.seats = [
+    { hp: 50, maxHp: 75, block: 0, st: {}, down: false, ended: false, out: false },
+    { hp: 50, maxHp: 75, block: 0, st: {}, down: false, ended: false, out: false },
+    { hp: 50, maxHp: 75, block: 0, st: {}, down: false, ended: false, out: false },
+  ];
+  remoteB.base.energy = 2;
+  remoteB.base.hand = [
+    { uid: 213, id: 'borrowck', cost: 1, playable: true },
+    { uid: 214, id: 'move_heavy', cost: 1, playable: true },
+    { uid: 215, id: 'move_heavy', cost: 1, playable: true },
+  ];
+  coopCards.move_heavy = { id: 'move_heavy', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: ['move'], n: { dmg: 17 } };
+  ch = coopApi.getBattleHint({ debug: true });
+  assert.equal(ch.trace?.planner, null, 'Co-op 3-player hotlist scales threshold to 84 (heads(30, 0.9)), so 34 dmg does NOT falsely claim interrupt:hotlist');
+  remoteB.base.seats = [{ hp: 60, maxHp: 75, block: 0, st: {}, down: false, ended: false, out: false }];
+  remoteB.base.hand = [{ uid: 210, id: 'fc_retract', cost: 1, playable: true }];
+
+  // Restore single stale enemy for fc_retract / gc assertions below
+  remoteB.enemies = [{ i: 0, id: 'stale', def: {}, alive: true, hp: 50 }];
+  remoteB.base.enemies = [{ i: 0, id: 'stale', hp: 50, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 12, times: 1 } }];
+
   ch = coopApi.getBattleHint();
   assert.equal(ch.cardId, 'fc_retract', 'Co-op plays fc_retract when fake news was added to draw pile even with 0 fakes in hand');
   remoteB.base.hand = [{ uid: 211, id: 'gc', cost: 1, playable: true }];
@@ -1585,6 +1634,6 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 205 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 212 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 }

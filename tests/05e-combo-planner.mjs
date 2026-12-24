@@ -612,5 +612,126 @@ export async function run() {
   hint = autoApi.getBattleHint();
   check(hint.cardId === 'lv_100x', `plays lv_100x (+1 lever) BEFORE lv_whale when levers === 0 (got ${hint.cardId})`);
 
+  // 19. `comboPlanner` post-play enemy block triggers (`go`, `gradient`, `sandwich`) prevent false multi-card lethals!
+  resetBattle({
+    energy: 2,
+    enemies: [{ i: 0, id: 'go', hp: 20, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 25, times: 1 }, def: {} }],
+    hand: [
+      { uid: 250, id: 'borrowck' },
+      { uid: 251, id: 'println' },
+      { uid: 252, id: 'println' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.trace?.planner === null && hint.cardId === 'borrowck', `does NOT hallucinate 2-card lethal on 20-HP go (+2 block after 1st attack, got ${hint.cardId})`);
+
+  const origAsmC2 = autoCards.asm.cost;
+  autoCards.asm.cost = 2;
+  resetBattle({
+    energy: 1,
+    enemies: [{ i: 0, id: 'gradient', hp: 38, maxHp: 50, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 25, times: 1 }, def: {} }],
+    hand: [
+      { uid: 253, id: 'borrowck' },
+      { uid: 254, id: 'leak' }, // skill -> gradient gains +2 block!
+      { uid: 255, id: 'asm' },  // 38 dmg leaves gradient at 2 HP!
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  autoCards.asm.cost = origAsmC2;
+  check(hint.trace?.planner === null, 'does NOT hallucinate leak>asm lethal on 38-HP gradient (+2 block after skill leak)');
+
+  resetBattle({
+    energy: 2,
+    ch3: true,
+    enemies: [{ i: 0, id: 'sandwich', hp: 20, maxHp: 54, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 25, times: 1 }, def: {} }],
+    hand: [
+      { uid: 256, id: 'borrowck' },
+      { uid: 257, id: 'println' },
+      { uid: 258, id: 'println' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.trace?.planner === null, 'does NOT hallucinate 2-card lethal on 20-HP sandwich (+5 block after 1st attack)');
+
+  // 20. `stable` `peg` hit-cap decrement unlocks exact 2-card lethal (`println` peels peg 1->0 for 8 dmg -> `move_heavy` lands full 17 dmg = 25 >= 24!)
+  resetBattle({
+    energy: 2,
+    ch3: true,
+    enemies: [{ i: 0, id: 'stable', hp: 24, maxHp: 50, block: 0, alive: true, st: { peg: 1 }, key: 'atk', move: { dmg: 24, times: 1 }, def: {} }],
+    hand: [
+      { uid: 260, id: 'borrowck' },
+      { uid: 261, id: 'println' },
+      { uid: 262, id: 'move_heavy' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.cardId === 'println' && hint.trace?.planner?.kind === 'lethal', `stable peg decrement solves println(8)->move_heavy(17)=25 lethal (got ${hint.cardId}/${hint.trace?.planner?.kind})`);
+
+  // 21. `x_runs` (`flaws >= 2` -> attacks -1E) unlocks 3-card lethal at 2E!
+  autoCards.x_runs = { id: 'x_runs', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { v: 1 } };
+  resetBattle({
+    energy: 2,
+    player: { hp: 40, maxHp: 75, block: 0, st: { vuln: 1, owe: 1 } }, // 2 flaws (non-weak so full dmg)!
+    enemies: [{ i: 0, id: 'e0', hp: 30, maxHp: 50, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 26, times: 1 }, def: {} }],
+    hand: [
+      { uid: 265, id: 'borrowck' },
+      { uid: 266, id: 'x_runs' },     // 1E -> attacks cost -1E!
+      { uid: 267, id: 'mut_borrow' }, // 2E -> 1E (15 dmg)
+      { uid: 268, id: 'move_heavy' }, // 1E -> 0E (17 dmg) -> 15 + 17 = 32 >= 30!
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.cardId === 'x_runs' && hint.trace?.planner?.kind === 'lethal', `x_runs (-1E attacks at 2 flaws) unlocks x_runs>mut_borrow>move_heavy lethal (got ${hint.cardId}/${hint.trace?.planner?.kind})`);
+
+  // 22. `hotlist` & `tsla` interrupt threshold respects post-block HP damage (does NOT count blocked damage!)
+  resetBattle({
+    energy: 2,
+    ch3: true,
+    enemies: [{ i: 0, id: 'hotlist', hp: 200, maxHp: 210, block: 15, alive: true, hurt: 0, st: { rank: 1 }, key: 'boom', move: { dmg: 38, times: 1 }, def: {} }],
+    hand: [
+      { uid: 270, id: 'borrowck' },
+      { uid: 271, id: 'move_heavy' },
+      { uid: 272, id: 'move_heavy' }, // 34 raw, but only 19 HP dmg after 15 block (< 30)!
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.trace?.planner === null, 'does NOT claim hotlist interrupt when 15 block leaves post-block HP dmg < 30');
+
+  // 23. `crop` `quote` retaliation anti-suicide: refuses non-lethal big hit that boosts `crop` attack into lethal!
+  resetBattle({
+    energy: 2,
+    ch3: true,
+    player: { hp: 10, maxHp: 75, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'crop', hp: 50, maxHp: 50, block: 0, alive: true, quote: 0, st: {}, key: 'quote', move: { dmg: 4, times: 1 }, def: {} }],
+    hand: [{ uid: 275, id: 'lv_whale' }], // 22 dmg -> quote jumps to 22 -> +11 incoming -> 15 >= 10 HP lethal!
+  });
+  hint = autoApi.getBattleHint();
+  check(hint.type === 'end', `refuses non-lethal hit on crop quote that would boost incoming damage into lethal (got ${hint.type}/${hint.cardId})`);
+
+  // 24. Solo flipped `uturn` gates AoE attacks (does NOT heal flipped `uturn` with AoE!)
+  resetBattle({
+    energy: 2,
+    ch3: true,
+    enemies: [{ i: 0, id: 'uturn', hp: 50, maxHp: 60, block: 0, alive: true, st: { flip: 1 }, key: 'wait', move: null, def: {} }],
+    hand: [
+      { uid: 280, id: 'turbofish' },
+      { uid: 281, id: 'lq_run' },
+    ],
+  });
+  hint = autoApi.getBattleHint();
+  check(hint.type === 'end', `gates AoE attacks against solo flipped uturn instead of healing it (got ${hint.type}/${hint.cardId})`);
+
+  // 25. `clearPopupsAndDebuffs` clears Hard Mode `forget`/`owe`/`slow` and Ops `urge` marks!
+  resetBattle({
+    player: { hp: 40, maxHp: 75, block: 0, st: { weak: 2, forget: 1, owe: 1, slow: 1 } },
+    enemies: [{ i: 0, id: 'e0', hp: 30, maxHp: 30, block: 0, alive: true, st: {}, key: 'wait', move: null, def: {} }],
+    hand: [{ uid: 285, id: 'println', urge: 1, lock: 0 }],
+  });
+  autoApi.clearPopupsAndDebuffs();
+  check(
+    !ab.player.st.forget && !ab.player.st.owe && !ab.player.st.slow && ab.hand[0].urge === undefined && ab.hand[0].lock === undefined,
+    'clearPopupsAndDebuffs clears forget/owe/slow debuffs and hand card urge/lock flags'
+  );
+
   console.log(`  [PASS] all ${passed} comboPlanner & tactical optimization assertions passed!`);
 }

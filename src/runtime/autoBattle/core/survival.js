@@ -162,7 +162,7 @@ export function simulateSurvival(H, S, helpers, b, alive, ctx, evalCtx, off, sel
   // Estimate how much additional block can still be played with remaining energy after this card
   let maxExtraBlockAfter = 0;
   const remEnergyAfter = Math.max(0, b.energy - costNum);
-  if (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0) {
+  if (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0 || mateRageExtraDmg > 0) {
     let energyBudget = remEnergyAfter;
     const otherBlocks = [];
     for (const oc of b.hand) {
@@ -235,7 +235,7 @@ export function simulateSurvival(H, S, helpers, b, alive, ctx, evalCtx, off, sel
   if (!H.cfg.godMode && !isLastStand && (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0) && hpAfterCard <= 0) return { blocked: true };
   // 2) Never let self-damage, self-vuln bug, OR thorns/redis/react recoil leave projected post-turn HP in lethal/critical range (<= 4),
   //    EXCEPT when this card genuinely saves you from death (`projectedHpAfterTurn > 0 && projectedHpAfterTurn > baselineProjectedHp`)!
-  if (!H.cfg.godMode && !killsAll && !isLastStand && (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0 || vulnBugExtraDmg > 0)) {
+  if (!H.cfg.godMode && !killsAll && !isLastStand && (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0 || vulnBugExtraDmg > 0 || mateRageExtraDmg > 0)) {
     const savesLife = projectedHpAfterTurn > 0 && projectedHpAfterTurn > baselineProjectedHp;
     if (projectedHpAfterTurn <= 4 && !savesLife) return { blocked: true };
     if (effectiveSelfHpCost > 0 && !(savesLife && baselineProjectedHp <= 0) && playerHp <= effectiveSelfHpCost + hpReserve) return { blocked: true };

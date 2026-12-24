@@ -282,6 +282,8 @@ export function installHooks(H, S) {
         if (!foe) continue;
         foe.took = 0;
         foe.high = 0;
+        foe.hurt = 0;
+        foe.quote = 0;
         if (foe.id === 'svelte' && foe.alive) foe.slim = true;
         if (foe.id === 'mysql') {
           const snapFoe = ev.snap?.enemies?.find?.(x => x.i === foe.i);
@@ -302,8 +304,13 @@ export function installHooks(H, S) {
     } else if (ev.type === 'check') {
       bv._chaFacts = (bv._chaFacts || 0) + 1;
       if (isMe) bv._chaFakeCount = Math.max(0, (bv._chaFakeCount || 0) - 1);
-    } else if (ev.type === 'sold' && isMe) {
-      bv._chaFakeCount = Math.max(0, (bv._chaFakeCount || 0) - 1);
+    } else if (ev.type === 'exhaust' && isMe) {
+      // `lq_burn` / `toss(..., 'exhaust')` emits `exhaust` (unlike `panicSell` `sold`, which exhausts a non-junk card!)
+      const prevHand = bv.b?.base?.hand;
+      const exCard = Array.isArray(prevHand) ? prevHand.find(c => c && c.uid === ev.uid) : null;
+      const exDef = exCard ? CARDS?.[exCard.id] : null;
+      if (exDef?.fake) bv._chaFakeCount = Math.max(0, (bv._chaFakeCount || 0) - 1);
+      else if (exDef?.type === 'junk') bv._chaJunkCount = Math.max(0, (bv._chaJunkCount || 0) - 1);
     } else if (ev.type === 'ignored' && isMe) {
       if (CARDS?.[ev.id]?.fake) bv._chaAdblockTurn = snapTurn;
     } else if (ev.type === 'add' && isMe) {
@@ -326,6 +333,12 @@ export function installHooks(H, S) {
       }
       if (foe.id === 'stim') {
         foe.high = (foe.high || 0) + 1;
+      }
+      if (foe.id === 'hotlist' && (ev.n || 0) > 0) {
+        foe.hurt = (foe.hurt || 0) + ev.n;
+      }
+      if (foe.id === 'crop' && (ev.n || 0) > (foe.quote || 0)) {
+        foe.quote = ev.n;
       }
       if (foe.id === 'mysql' && (foe.scan ?? 0) >= 0 && (ev.n || 0) > 0) {
         foe.scan = (foe.scan || 0) + ev.n;

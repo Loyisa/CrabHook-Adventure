@@ -1,6 +1,6 @@
 // Chapter 3 plugin: Fake News / Debunk / Panic Sell, Leverage (`Tab` Lever), Liquidity, Stake, and Alameda K-Line Trading Boss.
 
-import { isDebunkCardId } from '../../cards/meta.js';
+import { isDebunkCardId, stripsBlock } from '../../cards/meta.js';
 
 export function decideCh3LeverAction(H, S, helpers, b, alive, ctx, best) {
   const { CARDS } = S;
@@ -215,6 +215,9 @@ export const ch3Mode = {
     const hasClawdPages = alive.some(e => e.id === 'clawd' && (e.st?.pages || 0) > 0);
     const hasExpertAnon = alive.some(e => e.id === 'expert' && (e.st?.anon || 0) > 0);
     const hasHotlistUrgent = alive.some(e => e.id === 'hotlist' && (e.st?.rank || 5) <= 2);
+    const activeSeatCount = Array.isArray(b.seats) ? Math.max(1, b.seats.filter(s => s && !s.out && !s.down).length) : 1;
+    const hotlistThreshold =
+      typeof b.heads === 'function' ? b.heads(30, 0.9) : Math.round(30 * (1 + 0.9 * (activeSeatCount - 1)));
     const totalEnemyPride = alive.reduce((sum, e) => sum + Math.max(0, e.st?.pride || 0), 0);
     const flashLoanDebt = H.cfg.godMode ? 0 : (b.player?.st?.flash || 0);
     const ch3LeverActive = (b.lever || 0) > 0;
@@ -246,6 +249,7 @@ export const ch3Mode = {
       hasClawdPages,
       hasExpertAnon,
       hasHotlistUrgent,
+      hotlistThreshold,
       totalEnemyPride,
       flashLoanDebt,
       ch3LeverActive,
@@ -282,7 +286,13 @@ export const ch3Mode = {
       const phishSweeping = alive.some(e => e.id === 'phish' && e.key === 'sweep');
       if (phishSweeping && !H.cfg.godMode && ctx.playerHp + ctx.curBlock <= ctx.incomingDmg + 12) return 'ch3:ap-drop-phish';
     }
-    if (def.type === 'attack' && def.target === 'enemy' && def.id !== 'st_halving' && alive.length > 0 && alive.every(e => e.id === 'uturn' && (e.st?.flip || 0) > 0)) {
+    if (
+      def.type === 'attack' &&
+      def.id !== 'st_halving' &&
+      !(ctx.needBlock > 0 && ((c.stats.block || 0) > 0 || (c.stats.tb || 0) > 0)) &&
+      alive.length > 0 &&
+      alive.every(e => e.id === 'uturn' && (e.st?.flip || 0) > 0)
+    ) {
       return 'ch3:uturn-flipped';
     }
     if (def.id === 'st_halving') {
@@ -414,8 +424,9 @@ export const ch3Mode = {
       c.score -= 180;
     }
     if (ch3.feedLastType && def.type === ch3.feedLastType && !off.killsAll && !c.isCloneLoopPlay) c.score -= 35;
-    if (targetObj?.id === 'tsla' && (targetObj.st?.brakes || 0) > 0 && off.primaryDmg >= targetObj.st.brakes && !off.killsAll) c.score += 260;
-    if (targetObj?.id === 'hotlist' && (targetObj.st?.rank || 5) <= 2 && off.primaryDmg >= Math.max(1, 30 - (targetObj.hurt || 0)) && !off.killsAll) c.score += 240;
+    const targetHpDmg = targetObj ? Math.max(0, off.primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0))) : 0;
+    if (targetObj?.id === 'tsla' && (targetObj.st?.brakes || 0) > 0 && targetHpDmg >= targetObj.st.brakes && !off.killsAll) c.score += 260;
+    if (targetObj?.id === 'hotlist' && (targetObj.st?.rank || 5) <= 2 && targetHpDmg >= Math.max(1, (ch3.hotlistThreshold || 30) - (targetObj.hurt || 0)) && !off.killsAll) c.score += 240;
     if (surv.effectiveSelfHpCost > 0 && !H.cfg.godMode && ch3.hasBearFoe && !off.killsAll) c.score -= 140;
     if (b.live && off.killsAny && !off.killsAll) c.score += 220;
   },

@@ -93,6 +93,23 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
       if (effTimes > 0) mateRageExtraDmg += gained * effTimes;
     }
   };
+  const addCropQuoteRage = (foe, dmgToFoe, hitsToFoe) => {
+    if (!foe || foe.id !== 'crop' || foe.key !== 'quote' || foe.st?.inject || dmgToFoe <= 0) return;
+    const preBlk = stripsBlock(def.id) ? 0 : (foe.block || 0);
+    const totalHpDmg = Math.max(0, dmgToFoe - preBlk);
+    if (totalHpDmg <= 0) return;
+    const singleHitHpEst = Math.min(foe.hp || totalHpDmg, Math.ceil(totalHpDmg / Math.max(1, hitsToFoe)));
+    const oldBonus = Math.floor(Math.min(28, foe.quote || 0) / 2);
+    const newBonus = Math.floor(Math.min(28, Math.max(foe.quote || 0, singleHitHpEst)) / 2);
+    const delta = newBonus - oldBonus;
+    if (delta <= 0) return;
+    let extra = delta;
+    if (foe.st?.weak) extra = Math.floor(extra * 0.75);
+    if (b.player?.st?.vuln) extra = Math.floor(extra * 1.5);
+    if (b.player?.st?.margin) extra *= 2;
+    if (b.player?.st?.half) extra = Math.ceil(extra / 2);
+    mateRageExtraDmg += Math.max(1, extra);
+  };
   const addMateRage = deadEnemy => {
     // Original Dark Mode (`run.dark.raw`): killing `fan_sign`/`fan_torch` gives `painter` +1 pride!
     if (b.run?.dark?.raw && deadEnemy?.def?.fan) {
@@ -216,6 +233,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
             }
           }
           if (e.id === 'stim' && d > 0) addStimRage(e, d, stimHitsPerFoe);
+          if (e.id === 'crop' && d > 0) addCropQuoteRage(e, d, stimHitsPerFoe);
         }
       }
       for (const e of deadSet) {
@@ -311,6 +329,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
           }
         }
         if (targetObj.id === 'stim' && primaryDmg > 0) addStimRage(targetObj, primaryDmg, stimHitsPerFoe);
+        if (targetObj.id === 'crop' && primaryDmg > 0) addCropQuoteRage(targetObj, primaryDmg, stimHitsPerFoe);
         if (targetKind === 'clonecrab' && unsplitCloneCrab && targetObj.hp >= 6 && (stats.times || 1) === 1) {
           const hpAfter = targetObj.hp - Math.max(0, primaryDmg - (targetObj.block || 0));
           if (hpAfter < 6) preventsCloneSplit = true;

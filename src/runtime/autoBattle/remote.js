@@ -177,6 +177,8 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       hole: baseEnemy.hole ?? false,
       took: baseEnemy.took ?? 0,
       high: baseEnemy.high ?? 0,
+      hurt: baseEnemy.hurt ?? 0,
+      quote: baseEnemy.quote ?? 0,
       scan: baseEnemy.scan ?? 0,
       count: baseEnemy.count ?? 0,
       cd: se.cd ?? baseEnemy.cd,

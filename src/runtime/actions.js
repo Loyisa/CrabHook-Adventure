@@ -317,14 +317,17 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       if (!STATE?.bv?.b) return false;
       const b = STATE.bv.b;
       b.popupCount = 0;
-      for (const k of ['weak', 'vuln', 'rule_atk', 'rule_skill', 'rule_many', 'rule_save', 'notab', 'margin', 'sunburn', 'flash']) {
+      for (const k of ['weak', 'vuln', 'forget', 'owe', 'slow', 'rule_atk', 'rule_skill', 'rule_many', 'rule_save', 'notab', 'margin', 'sunburn', 'flash']) {
         delete b.player.st[k];
       }
       if ((b.player.st.liq || 0) < 0) b.player.st.liq = 0;
       if (b.flags?.front) b.flags.front = null;
       for (const pile of [b.hand, b.draw_, b.discard, b.exhaust]) {
         if (!pile) continue;
-        for (const c of pile) delete c.lock;
+        for (const c of pile) {
+          delete c.lock;
+          delete c.urge;
+        }
       }
       for (const e of b.enemies || []) {
         if (e?.st?.holding) delete e.st.holding;

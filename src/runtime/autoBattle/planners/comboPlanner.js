@@ -171,16 +171,24 @@ function getSimStats(b, entry, state, init) {
   return out;
 }
 
+function getSimCardRawCost(entry, state, init) {
+  let c = entry.usesUsb ? entry.preUsbCost : entry.baseCostNum;
+  if (entry.hasN2) c += state.playedThisTurn - init.playedThisTurn;
+  if (entry.def.type === 'attack') {
+    const flawsNow = init.flawCount + (state.weak && !init.weak ? 1 : 0);
+    const activeRunsNow = flawsNow > 1 ? state.runs : 0;
+    const activeRunsInit = init.runsActive ? init.runs : 0;
+    if (activeRunsNow !== activeRunsInit) c -= activeRunsNow - activeRunsInit;
+  }
+  return Math.max(0, c);
+}
+
 function getSimCardCost(b, entry, state, init) {
   if (state.allFree || state.freeOrderPoolIdx === entry._poolIdx) return 0;
   if (entry.rawCost === 'X') return state.energy > 0 ? state.energy : Infinity;
-  let c = entry.baseCostNum;
-  if (entry.hasN2) c += state.playedThisTurn - init.playedThisTurn;
-  if (init.hasUsb && typeof entry.defBaseCost === 'number' && entry.defBaseCost >= 2) {
-    if (!state.usbUsed) return 0;
-    if (!init.usbUsed) c = entry.defBaseCost + (entry.hasN2 ? state.playedThisTurn - init.playedThisTurn : 0);
-  }
-  return Math.max(0, c);
+  const c = getSimCardRawCost(entry, state, init);
+  if (init.hasUsb && !state.usbUsed && c >= 2) return 0;
+  return c;
 }
 
 function buildEnemySnap(b, helpers, e) {
@@ -195,6 +203,7 @@ function buildEnemySnap(b, helpers, e) {
     confuse: e.st?.confuse || 0,
     riir: e.st?.riir || 0,
     pride: e.st?.pride || 0,
+    peg: e.st?.peg || 0,
     slim: Boolean(e.slim),
     naked: Boolean(e.naked),
     lunge: e.st?.lunge || 0,
@@ -213,7 +222,7 @@ function buildEnemySnap(b, helpers, e) {
     slim: snap.slim,
     naked: snap.naked,
     alive: snap.hp > 0,
-    st: { ...(e.st || {}), vuln: snap.vuln, weak: snap.weak, confuse: snap.confuse, shell: snap.shell, riir: snap.riir, pride: snap.pride },
+    st: { ...(e.st || {}), vuln: snap.vuln, weak: snap.weak, confuse: snap.confuse, shell: snap.shell, riir: snap.riir, pride: snap.pride, peg: snap.peg },
   };
   return snap;
 }
@@ -227,7 +236,7 @@ function cloneEnemySnap(se) {
     slim: c.slim,
     naked: c.naked,
     alive: c.hp > 0,
-    st: { ...(se.ref.st || {}), vuln: c.vuln, weak: c.weak, confuse: c.confuse, shell: c.shell, riir: c.riir, pride: c.pride },
+    st: { ...(se.ref.st || {}), vuln: c.vuln, weak: c.weak, confuse: c.confuse, shell: c.shell, riir: c.riir, pride: c.pride, peg: c.peg },
   };
   return c;
 }
@@ -244,6 +253,7 @@ function refreshView(se) {
   se.view.st.shell = se.shell;
   se.view.st.riir = se.riir;
   se.view.st.pride = se.pride;
+  se.view.st.peg = se.peg;
 }
 
 function allEnemiesDead(state, isPurgeBoss) {
@@ -286,10 +296,30 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
     const normId = normCardId(def.id);
     const defBaseCost = card.up && def.up?.cost != null ? def.up.cost : def.cost;
     const baseCostNum = rawCost === 'X' ? Math.max(1, b.energy) : (Number(rawCost) || 0);
+    const flawsInit = ctx.ch1Hard?.playerFlawCount || 0;
+    const runsInit = flawsInit > 1 ? (b.player?.st?.runs || 0) : 0;
+    const preUsbCalc =
+      typeof defBaseCost === 'number'
+        ? Math.max(
+            0,
+            defBaseCost -
+              (card.disc || 0) +
+              (card.fat || 0) +
+              (card.bugs?.includes('n2') ? (b.playedThisTurn || 0) : 0) -
+              (def.type === 'attack' ? runsInit : 0)
+          )
+        : baseCostNum;
+    const usesUsb = Boolean(b.has?.('usb') && !b.flags?.usb && !card.free && rawCost !== 'X' && baseCostNum === 0 && preUsbCalc >= 2);
+    const preUsbCost = usesUsb ? preUsbCalc : baseCostNum;
 
     const immediateEn = CONDITIONAL_ENERGY.has(def.id) ? 0 : (baseStats.en || baseStats.e || 0);
     const isAttack = def.type === 'attack' || baseStats.dmg != null || baseId === 'bench';
-    const isEnergy = immediateEn > baseCostNum || def.id === 'ds_price' || def.id === 'op_tempo' || normId === 'dk_generator';
+    const isEnergy =
+      immediateEn > baseCostNum ||
+      def.id === 'ds_price' ||
+      def.id === 'op_tempo' ||
+      (def.id === 'x_runs' && flawsInit > 1 && !(b.player?.st?.runs > 0)) ||
+      normId === 'dk_generator';
     const isAmp = Boolean(
       (baseStats.vuln || 0) > 0 ||
         (baseStats.craft || 0) > 0 ||
@@ -337,6 +367,8 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
       rawCost,
       baseCostNum,
       defBaseCost,
+      usesUsb,
+      preUsbCost,
       immediateEn,
       isAttack,
       isEnergy,
@@ -425,7 +457,11 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   let nextFreeOrderPoolIdx = state.freeOrderPoolIdx === entry._poolIdx ? -1 : state.freeOrderPoolIdx;
   let nextFlash = state.flash + (def.id === 'lq_flash' ? 1 : 0);
   let nextKeyed = state.keyed;
-  let nextUsbUsed = state.usbUsed || Boolean(init.hasUsb && typeof entry.defBaseCost === 'number' && entry.defBaseCost >= 2);
+  const rawBeforeUsb = entry.rawCost === 'X' ? 0 : getSimCardRawCost(entry, state, init);
+  let nextUsbUsed = state.usbUsed || Boolean(init.hasUsb && !state.usbUsed && !state.allFree && state.freeOrderPoolIdx !== entry._poolIdx && entry.rawCost !== 'X' && rawBeforeUsb >= 2);
+  let nextRuns = state.runs + (def.id === 'x_runs' ? 1 : 0);
+  let nextFeedLastType = state.feedLastType;
+  let nextSandwichFed = state.sandwichFed;
   let nextAllFree = state.allFree || def.id === 'ds_price';
   let nextExhaustDelta = state.exhaustDelta + (entry.isExhaust ? 1 : 0);
   let nextUsedMask = state.usedMask | (1 << entry._poolIdx);
@@ -470,6 +506,10 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
           : entry.rawCost === 'X'
             ? Math.max(0, state.energy) * cardPlayTriggers
             : cardPlayTriggers;
+  const hitsPerFoe =
+    baseId === 'gc' || def.id === 'x_ship' || def.id === 'fork_army' || def.id === 'ds_moe' || entry.rawCost === 'X'
+      ? thornsHitsPerFoe
+      : Math.max(1, stats.times || 1) * cardPlayTriggers;
 
   const applyDamage = (se, dmg) => {
     if (!se || se.hp <= 0 || dmg <= 0) return;
@@ -508,6 +548,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     se.hp -= hpDmg;
     totalHpDmg += hpDmg;
     if (se.slim) se.slim = false;
+    if (se.ref.id === 'stable' && se.peg > 0) se.peg = Math.max(0, se.peg - hitsPerFoe);
     if (se.lunge > 0) {
       se.lunge = Math.max(0, se.lunge - dmg);
       if (se.lunge === 0) {
@@ -517,8 +558,8 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     }
     if (se.ref.id === 'sniper' && hpDmg > 0) se.sniperTook += hpDmg;
     if (se.ref.id === 'mysql' && hpDmg > 0) se.mysqlScan += hpDmg;
-    if (se.ref.id === 'tsla' && se.tslaBrakes > 0) se.tslaBrakes = Math.max(0, se.tslaBrakes - dmg);
-    if (se.ref.id === 'hotlist') se.hotlistHurt += dmg;
+    if (se.ref.id === 'tsla' && se.tslaBrakes > 0 && hpDmg > 0) se.tslaBrakes = Math.max(0, se.tslaBrakes - hpDmg);
+    if (se.ref.id === 'hotlist' && hpDmg > 0) se.hotlistHurt += hpDmg;
 
     if (se.hp <= 0) {
       if (se.revives) {
@@ -659,16 +700,34 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   if (def.id === 'x_blame') nextBlame += stats.mul || 2;
   if (entry.hasLimit && !b.has?.('headphone')) nextWeak = 1;
 
-  // React / sandwich / bsod recoil (only card plays advance react/bsod counters, not lever pulls)
+  // React / sandwich / bsod recoil & post-play enemy block triggers (`go`, `gradient`, `feed`, `sandwich`)
   const playStepsSoFar = state.steps.filter(s => s.type === 'play').length;
   const clearsNow = allEnemiesDead({ enemies: nextEnemies }, ctx.isPurgeBoss);
   if (!clearsNow) {
     const reactFoe = nextEnemies.find(se => se.hp > 0 && se.ref.id === 'react' && !se.ref.st?.paused);
     if (reactFoe && (((reactFoe.ref.count || 0) + playStepsSoFar) % 2 === 1)) recoil += 2;
-    if (ctx.ch3?.sandwichFirstAtk && def.type === 'attack' && state.steps.every(s => s.defType !== 'attack')) recoil += 3;
     const bsodFoe = nextEnemies.find(se => se.hp > 0 && se.ref.id === 'bsod');
     if (bsodFoe && (bsodFoe.ref.st?.progress || 0) + (playStepsSoFar + 1) * 4 >= 100) recoil += 36;
+    for (const se of nextEnemies) {
+      if (se.hp <= 0) continue;
+      if (se.ref.id === 'go' && def.type === 'attack') {
+        se.block += 2;
+        refreshView(se);
+      } else if (enemyKind(se.ref) === 'gradient' && def.type === 'skill') {
+        se.block += 2;
+        refreshView(se);
+      } else if (se.ref.id === 'feed' && nextFeedLastType && nextFeedLastType === def.type) {
+        se.block += 4;
+        refreshView(se);
+      } else if (se.ref.id === 'sandwich' && def.type === 'attack' && !nextSandwichFed) {
+        se.block += 5;
+        recoil += 3;
+        refreshView(se);
+      }
+    }
   }
+  nextFeedLastType = def.type;
+  if (def.type === 'attack') nextSandwichFed = true;
 
   const blkAfterRecoil = Math.max(0, nextBlock - recoil);
   const overflowRecoil = Math.max(0, recoil - nextBlock);
@@ -713,6 +772,9 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     handLen: Math.max(0, state.handLen - (bouncedOrder ? 0 : 1)),
     keyed: nextKeyed,
     usbUsed: nextUsbUsed,
+    runs: nextRuns,
+    feedLastType: nextFeedLastType,
+    sandwichFed: nextSandwichFed,
     allFree: nextAllFree,
     exhaustDelta: nextExhaustDelta,
     halted: entry.hasHalt,
@@ -754,6 +816,9 @@ function createInitialState(b, helpers, alive, ctx) {
     keyActive: Boolean(b.has?.('keyboard') && !b.flags?.keyed),
     hasUsb: Boolean(b.has?.('usb')),
     usbUsed: Boolean(b.flags?.usb),
+    runs: b.player?.st?.runs || 0,
+    flawCount: ctx.ch1Hard?.playerFlawCount || 0,
+    runsActive: Boolean((b.player?.st?.runs || 0) > 0 && (ctx.ch1Hard?.playerFlawCount || 0) > 1),
     opPainMax: b.run?.ops ? (b.cards?.op_pain?.n?.max || 4) : 99,
     unsplitCloneCrab: Boolean(ctx.ch2?.unsplitCloneCrab),
   };
@@ -782,6 +847,9 @@ function createInitialState(b, helpers, alive, ctx) {
     flash: b.player?.st?.flash || 0,
     keyed: Boolean(b.flags?.keyed),
     usbUsed: Boolean(b.flags?.usb),
+    runs: b.player?.st?.runs || 0,
+    feedLastType: ctx.ch3?.feedLastType || '',
+    sandwichFed: !ctx.ch3?.sandwichFirstAtk,
     allFree: false,
     exhaustDelta: 0,
     halted: false,
@@ -843,7 +911,7 @@ function planMultiCardLethal({ H, S, helpers, b, alive, ctx, candidates, debug }
   const seenBestHp = new Map();
 
   const stateKey = (cur, lev) =>
-    `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.pride}|${cur.craft}|${cur.liq}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln}`).join(';')}`;
+    `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.runs}|${cur.feedLastType}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.pride}|${cur.craft}|${cur.liq}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln},${e.peg}`).join(';')}`;
 
   const dfs = (cur, depth, leverPulled) => {
     if (nodesExplored >= MAX_LETHAL_NODES) return;
@@ -952,8 +1020,11 @@ function getInterruptObjective(b, helpers, ctx, e) {
   if (e.id === 'tsla' && (e.st?.brakes || 0) > 0 && th >= 12) {
     return { kind: 'tsla', threat: th, reason: 'INTERRUPT', check: se => se.hp <= 0 || se.tslaBrakes <= 0 };
   }
-  if (e.id === 'hotlist' && (e.st?.rank || 5) <= 2 && (e.hurt || 0) < 30 && th >= 12) {
-    return { kind: 'hotlist', threat: th, reason: 'INTERRUPT', check: se => se.hp <= 0 || se.hotlistHurt >= 30 };
+  if (e.id === 'hotlist' && (e.st?.rank || 5) <= 2 && th >= 12) {
+    const thr = ctx.ch3?.hotlistThreshold || 30;
+    if ((e.hurt || 0) < thr) {
+      return { kind: 'hotlist', threat: th, reason: 'INTERRUPT', check: se => se.hp <= 0 || se.hotlistHurt >= thr };
+    }
   }
   if ((kind === 'indie' || kind === 'spcx') && (e.st?.shell || 0) > 0 && th >= 12) {
     return { kind: 'shell', threat: th, reason: 'CRACK SHELL', check: se => se.hp <= 0 || se.stunned || se.shell <= 0 };
@@ -1004,8 +1075,9 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
     if (obj.kind === 'sniper' && o.flinchesSniper) return true;
     if (obj.kind === 'mysql' && o.interruptsMysql) return true;
     if (obj.kind === 'shell' && o.cracksIndieShell) return true;
-    if (obj.kind === 'tsla' && c.targetObj?.id === 'tsla' && o.primaryDmg >= (targetEnemy.st?.brakes || 999)) return true;
-    if (obj.kind === 'hotlist' && c.targetObj?.id === 'hotlist' && o.primaryDmg >= Math.max(1, 30 - (targetEnemy.hurt || 0))) return true;
+    const targetHpDmg = Math.max(0, o.primaryDmg - (stripsBlock(c.def.id) ? 0 : (targetEnemy.block || 0)));
+    if (obj.kind === 'tsla' && c.targetObj?.id === 'tsla' && targetHpDmg >= (targetEnemy.st?.brakes || 999)) return true;
+    if (obj.kind === 'hotlist' && c.targetObj?.id === 'hotlist' && targetHpDmg >= Math.max(1, (ctx.ch3?.hotlistThreshold || 30) - (targetEnemy.hurt || 0))) return true;
     return false;
   });
   if (singleHandles) return null;

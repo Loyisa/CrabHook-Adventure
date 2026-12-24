@@ -217,6 +217,14 @@ export function installHooks(H, S) {
       };
     }
 
+    if (bp.crave) {
+      const origCrave = bp.crave;
+      bp.crave = function (...args) {
+        if (isCheatEnabled(H, S, 'noJunk')) return;
+        return origCrave.apply(this, args);
+      };
+    }
+
     if (bp.sink) {
       const origSink = bp.sink;
       bp.sink = function (pct) {
@@ -268,9 +276,11 @@ export function installHooks(H, S) {
     const snapTurn = ev.snap?.turn ?? bv.b?.turn ?? 0;
     const foes = bv.b?.enemies;
     if (ev.type === 'turn' && Array.isArray(foes)) {
+      bv._chaHitsTurn = 0;
       for (const foe of foes) {
         if (!foe) continue;
         foe.took = 0;
+        foe.high = 0;
         if (foe.id === 'svelte' && foe.alive) foe.slim = true;
       }
     } else if (ev.type === 'revive' && foes?.[ev.i]) {
@@ -294,8 +304,11 @@ export function installHooks(H, S) {
     } else if (ev.type === 'hit' && foes?.[ev.i]) {
       const foe = foes[ev.i];
       if (foe.id === 'svelte') foe.slim = false;
-      if (foe.id === 'loopagent' || foe.id === 'zb_loop') {
+      if (foe.id === 'loopagent' || foe.id === 'zb_loop' || foe.id === 'sniper') {
         foe.took = (foe.took || 0) + (ev.n || 0);
+      }
+      if (foe.id === 'stim') {
+        foe.high = (foe.high || 0) + 1;
       }
       if (foe.id === 'redis' && (ev.blocked || 0) > 0) {
         const snapFoe = ev.snap?.enemies?.find?.(x => x.i === ev.i);
@@ -322,6 +335,7 @@ export function installHooks(H, S) {
     } else if (ev.type === 'played' && isMe) {
       if (ev.uid != null && ev.uid === bv._chaPendingAtkUid) {
         bv._chaKeyed = true;
+        bv._chaHitsTurn = (bv._chaHitsTurn || 0) + 1;
         bv._chaPendingAtkUid = null;
       }
       if (ev.uid != null && ev.uid === bv._chaPendingUsbUid) {

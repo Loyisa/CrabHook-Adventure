@@ -143,6 +143,7 @@ export function extractGameSymbols(code) {
     ACH_MAP: pick(/([A-Za-z0-9_$]+)=\{react:\[/),
     ACH_MAP2: pick(/([A-Za-z0-9_$]+)=\{ch2:\[/),
     ACH_MAP3: pick(/([A-Za-z0-9_$]+)=\{ch3:\[/),
+    ACH_MAP_OPS: pick(/([A-Za-z0-9_$]+)=\{ops:\[/),
     GATES:
       pick(/\bGATES:\(\)=>([A-Za-z0-9_$]+)\b/) ||
       pick(/([A-Za-z0-9_$]+)\.forEach\(\w+=>\{\w+\.name=[A-Za-z0-9_$]+\.gates\[\w+\.id\]/),
@@ -157,6 +158,7 @@ export function extractGameSymbols(code) {
     KEY_HARD: pick(/([A-Za-z0-9_$]+)=`crab-hard`/),
     KEY_DARK: pick(/([A-Za-z0-9_$]+)=`crab-dark`/),
     KEY_DARK_NG: pick(/([A-Za-z0-9_$]+)=`crab-dark-ng`/),
+    KEY_OPS: pick(/([A-Za-z0-9_$]+)=`crab-ops`/),
     KEY_META: keyMeta,
     makeCard: pick(/this\.hand\.push\(([A-Za-z0-9_$]+)\(`d_todo`\)\)/),
     addRelic: pick(/([A-Za-z0-9_$]+)=\(\w+,\w+\)=>\{\w+\.relics\.includes\(\w+\)\|\|\w+\.relics\.push\(\w+\)/),
@@ -175,6 +177,7 @@ export function extractGameSymbols(code) {
       pick(/async function ([A-Za-z0-9_$]+)\(\w+\)\{let \w+=\w+;for\(;;\)\{let \w+=[A-Za-z0-9_$]+\.run\.flags\.omega===2/),
     CH2: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:let \w+=\(\)=>[^;]+;)?async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,2\)/),
     CH3: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,300}?async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,3\)/),
+    OPS: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,600}?ops:\{deaths:0\}/),
     DARK: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{let \w+=\w+=>[A-Za-z0-9_$]+\([A-Za-z0-9_$]+\.saved,\{where:[A-Za-z0-9_$]+\.region\[/),
   };
 }

@@ -19,22 +19,25 @@ const MULTI_HIT_FOES = new Set([
   'marketing', 'sandwich', 'quant', 'bear', 'stable', 'phish', 'nft', 'liquid',
   'dao', 'tsla', 'spcx', 'clawd', 'title', 'melon', 'crop', 'hotlist', 'spin',
   'auntie', 'aigc', 'stale', 'deepfake', 'feed', 'pr', 'mute', 'tinfoil', 'uturn', 'chief',
+  'guard', 'k9', 'risk', 'stim', 'captain', 'faith', 'lawyer', 'gun_beam',
 ]);
 
 const SWARM_OR_ADDS_FOES = new Set([
   'kubernetes', 'archlinux', 'docker', 'painter', 'indie', 'agent', 'ultraman', 'deadlock', 'zb_deadlock',
-  'tsla', 'spcx', 'troll', 'auntie', 'deepfake', 'chief',
+  'tsla', 'spcx', 'troll', 'auntie', 'deepfake', 'chief', 'captain', 'purge',
 ]);
 
 const JUNK_MAKER_FOES = new Set([
   'viberust', 'madindie', 'javascript', 'nodejs', 'cplusplus',
   'marketing', 'bear', 'tsla', 'clawd', 'title', 'hotlist', 'spin', 'expert', 'auntie', 'stale', 'deepfake', 'feed', 'tinfoil', 'chief',
+  'lawyer', 'faith',
 ]);
 
 const BOSS_IDS = new Set([
   'react', 'kubernetes', 'archlinux', 'cplusplus', 'unsafe',
   'indie', 'viberust', 'agent', 'ultraman', 'painter', 'madindie',
   'tsla', 'spcx', 'clawd', 'hotlist', 'deepfake', 'chief',
+  'captain', 'faith', 'lawyer', 'purge',
 ]);
 
 export function analyzeRunProfile(H, S) {
@@ -88,6 +91,11 @@ export function analyzeRunProfile(H, S) {
   let stakeCards = 0;
   let poolCards = 0;
   let liqSources = 0;
+  let opsKill = 0;
+  let opsBlood = 0;
+  let opsShade = 0;
+  let opsSelfDmg = 0;
+  let opsCheapAtks = 0;
 
   for (const c of deck) {
     idCounts.set(c.id, (idCounts.get(c.id) || 0) + 1);
@@ -123,26 +131,28 @@ export function analyzeRunProfile(H, S) {
       d.id === 't_freeze' ||
       d.id === 'st_node' ||
       d.id === 'st_multisig' ||
-      d.id === 'fc_archive'
+      d.id === 'fc_archive' ||
+      d.id === 'op_ghost'
     ) {
       blocks++;
       if (n.wear == null) nonWearBlocks++;
     }
-    if ((n.draw || 0) > 0 || (n.td || 0) > 0 || d.id === 'p_deploy' || d.id === 'ds_open' || d.id === 'ds_distill' || d.id === 'st_genesis' || d.id === 'st_stake' || d.id === 'st_airdrop') draws++;
-    if ((n.en || 0) > 0 || (n.e || 0) > 0 || (n.me || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly' || d.id === 'p_merge' || d.id === 'ds_price' || d.id === 'st_genesis' || d.id === 'lv_perp') energies++;
+    if ((n.draw || 0) > 0 || (n.td || 0) > 0 || d.id === 'p_deploy' || d.id === 'ds_open' || d.id === 'ds_distill' || d.id === 'st_genesis' || d.id === 'st_stake' || d.id === 'st_airdrop' || d.id === 'op_reap' || d.id === 'op_sleeve') draws++;
+    if ((n.en || 0) > 0 || (n.e || 0) > 0 || (n.me || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly' || d.id === 'p_merge' || d.id === 'ds_price' || d.id === 'st_genesis' || d.id === 'lv_perp' || d.id === 'op_tempo') energies++;
     if ((d.target === 'all' && (n.dmg != null || baseId === 'gc')) || d.id === 'ds_throw' || d.id === 'fc_debunk') aoes++;
     if ((n.vuln || 0) > 0 || d.id === 'x_mock') vulns++;
     if (Array.isArray(c.bugs) && c.bugs.includes('blood')) bloodBugs++;
     if ((n.weak || 0) > 0) weaks++;
-    if ((n.heal || 0) > 0 || (n.th || 0) > 0 || d.id === 'bankrupt') heals++;
-    if (d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge' || d.id === 'fc_audit') strips++;
+    if ((n.heal || 0) > 0 || (n.th || 0) > 0 || d.id === 'bankrupt' || d.id === 'op_leech' || d.id === 'op_reap') heals++;
+    if (d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge' || d.id === 'fc_audit' || d.id === 'op_heavy') strips++;
     if (kw.includes('sure') || d.target === 'all' || d.id === 'bench' || baseId === 'turbofish') sures++;
     if (n.wear != null) wearCards++;
 
     if (baseCost === 0) zeroCost++;
     if (typeof baseCost === 'number' && baseCost >= 2) highCost++;
-    if ((n.times || 1) >= 2 && n.dmg != null) multiHits++;
+    if (((n.times || 1) >= 2 && n.dmg != null) || d.id === 'op_chain') multiHits++;
     if (d.type === 'attack' && (n.dmg || 0) >= 14 && (n.times || 1) === 1) bigSingleHits++;
+    if (d.type === 'attack' && typeof baseCost === 'number' && baseCost <= 1) opsCheapAtks++;
 
     if (n.riir != null || d.id === 'consensus') riir++;
     if (d.id === 'bench') benchCount++;
@@ -166,6 +176,12 @@ export function analyzeRunProfile(H, S) {
       poolCards++;
       if (d.id === 'lq_add' || d.id === 'lq_drain' || d.id === 'lq_farm' || d.id === 'lq_51' || d.id === 'lq_burn') liqSources++;
     }
+    if (d.ops) {
+      if (d.school === 'kill') opsKill++;
+      else if (d.school === 'blood') opsBlood++;
+      else if (d.school === 'shade') opsShade++;
+      if ((n.hp || 0) > 0 || d.id === 'op_both') opsSelfDmg++;
+    }
   }
 
   if (relics.has('manifesto')) riir += 2;
@@ -177,8 +193,9 @@ export function analyzeRunProfile(H, S) {
 
   const isDark = !!(run?.dark && !run.dark.slay);
   const isDarkSlay = !!run?.dark?.slay;
+  const isOps = Boolean(run?.ops);
   const isCh2 = run?.ch === 2 && !run?.dark;
-  const isCh3 = run?.ch === 3 && !run?.dark;
+  const isCh3 = run?.ch === 3 && !run?.dark && !isOps;
   const isHard = !!run?.hard;
   const isLoop = !!run?.loop;
   const loopDepth = run?.loop?.depth || 0;
@@ -232,7 +249,7 @@ export function analyzeRunProfile(H, S) {
       if (rawId.startsWith('zb_')) hasZombies = true;
       if (base === 'e404') hasDodge = true;
       if (base === 'corro') hasThorns = true;
-      if (base === 'wrapper' || base === 'indie' || base === 'spcx') hasShell = true;
+      if (base === 'wrapper' || base === 'indie' || base === 'spcx' || base === 'riot') hasShell = true;
       if (base === 'clonecrab') hasClone = true;
       if (base === 'gradient') { hasGradient = true; hasWeakMakers = true; }
       if (base === 'deadlock' || base === 'pr') hasDeadlock = true;
@@ -268,6 +285,10 @@ export function analyzeRunProfile(H, S) {
       hasMultiHitFoes = true;
       hasSwarmOrBossAdds = true;
       hasJunkMakers = true;
+    } else if (isOps) {
+      hasShell = true;
+      hasMultiHitFoes = true;
+      hasSwarmOrBossAdds = true;
     }
   }
 
@@ -326,6 +347,7 @@ export function analyzeRunProfile(H, S) {
     earlyGame,
     isCh2,
     isCh3,
+    isOps,
     isDark,
     isDarkSlay,
     isHard,
@@ -386,6 +408,11 @@ export function analyzeRunProfile(H, S) {
     stakeCards,
     poolCards,
     liqSources,
+    opsKill,
+    opsBlood,
+    opsShade,
+    opsSelfDmg,
+    opsCheapAtks,
     hasCh3FakeMakers,
     hasCh3DebunkBoss,
     hasCh3Spcx,

@@ -97,6 +97,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasAttackingZombie,
     latecomerNextTurn,
     isLastStand,
+    isPurgeBoss,
     hasMoreWaves,
     hasFollowUpAttackAfter,
     hasPlayableFreeDraw,
@@ -172,7 +173,37 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     superLoopState,
     cloneForkSuperActive,
     hasReadyFreeSuperPayload,
+    isOps,
+    hitsThisTurn,
+    fourReady,
+    urgeInHand,
+    ndaInHand,
+    hasSirenFoe,
+    urgentSirenFoe,
+    hasFaithFoe,
+    lawyerClauseFoe,
+    sniperShootingFoe,
+    hasPlayableOpPain,
+    hasPlayableOpReap,
+    hasPlayableOpFour,
+    hasPlayableOpFocus,
+    hasPlayableOpTwin,
+    hasPlayableOpSleeve,
+    hasPlayableOpSelfDmg,
+    hasPlayableCheapAtkForOps,
+    hasBigOpsAttackInHand,
   } = ctx;
+
+  // Chapter 3 Hard Mode `faith` FTT Urge card (`card.urge != null`):
+  // Leaving an urge card in hand costs 5 HP AND heals `faith` +4 HP at end of turn;
+  // playing it manually (`fomo()`) costs 0E + 3 HP + draws 1 card without healing `faith`!
+  // Score at low priority (`8`) so real attacks play first (every 11 dmg to `faith` sobers 1 urge card for FREE),
+  // and only trigger manual FTT buy before ending turn when safe (`playerHp > 3` or `godMode`).
+  if (card?.urge != null) {
+    if (!b.canPlay(card)) return null;
+    if (!H.cfg.godMode && playerHp <= 3) return null;
+    return { card, targetIdx: -1, pickUid: null, score: 8, reason: 'BUY FTT', giftAllyBlock: false };
+  }
 
   const def = CARDS[card.id];
   if (!def || !b.canPlay(card)) return null;
@@ -182,6 +213,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'ai_api') return null; // 1-cost junk exhaust; skip unless user manually wants it
   if (def.id === 'dk_slop') return null; // MadIndie fake junk HALTS your entire turn!
   if (def.id === 'dk_bite') return null; // 1-cost junk; let dk_bandage/dk_medkit clean it for free
+  if (def.id === 'op_nda') {
+    // `lawyer`'s `clause` deals `5 * (1 + min(3, ndaInHand))` -> exhaust `op_nda` ONLY when `lawyer` is casting `clause` with `needBlock > 0`!
+    if (!lawyerClauseFoe || H.cfg.godMode || needBlock <= 0 || ndaInHand > 3) return null;
+  }
   if (def.id === 'ai_sorry' && (b.hand.length < 7 || hasShipInHand || conflictCount > 0)) return null;
   if (baseId === 'gc' && junkCount <= 0) return null; // GC does literally 0 damage with 0 junk across all piles
   if (def.id === 'x_ship' && handJunkCount <= 0) return null; // x_ship deals 0 damage with 0 junk in hand
@@ -195,7 +230,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   ) {
     return null;
   }
-  if ((def.id === 'x_heal' || def.id === 'dk_candle') && playerHp >= playerMaxHp) return null; // Don't burn 1-use exhaust heal at full HP!
+  if ((def.id === 'x_heal' || def.id === 'dk_candle' || def.id === 'op_drink') && playerHp >= playerMaxHp) return null; // Don't burn 1-use exhaust heal at full HP!
   if (def.id === 'dk_medkit' && playerHp >= playerMaxHp && darkBiteCount === 0) return null;
   if (def.id === 'dk_bun' && playerHp >= playerMaxHp && needBlock === 0) return null;
   if (def.id === 'dk_nap' && playerHp >= playerMaxHp && !hasMoreWaves && totalEnemyHp <= 25) return null;
@@ -250,6 +285,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     const validTargets = alive.filter(e => !e.def?.ultra && e.id !== 'deepfake_x');
     if (!validTargets.length || Math.max(...validTargets.map(e => e.hp || 0)) < 12) return null;
   }
+  // Chapter 3 Hard Mode (`ops`) conditional skips:
+  if (def.id === 'op_wire' && !hasSirenFoe) return null;
+  if (def.id === 'op_ghost' && (H.cfg.godMode || b.player?.st?.catcher || incomingDmg < 8)) return null;
+  if (def.id === 'op_four' && (b.player?.st?.four || 9) <= (card.up && def.up?.v != null ? def.up.v : (def.n?.v || 4))) return null;
+  if (def.id === 'op_pain' && (H.cfg.godMode || !hasAnySelfDmgSource(b))) return null;
+  if (def.id === 'op_focus' && b.player?.st?.focus) return null;
+  if (def.id === 'op_twin' && b.player?.st?.macro) return null;
+  if (def.id === 'op_tempo' && hitsThisTurn <= 0 && !(card.up && (def.up?.draw || 0) > 0)) return null;
 
   const stats = getCardStats(b, card, def);
   const wearSkillHelpsTeam = Boolean(
@@ -280,7 +323,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   // Pure draw / hand-generator cards: don't waste when hand is already full (10 max)
   const freeHandSlots = Math.max(0, 10 - (b.hand.length - 1));
   if (def.id === 'fork_upstream' && (discardUpstreamEligible <= 0 || freeHandSlots <= 0)) return null;
-  if ((def.id === 'ds_open' || def.id === 'ds_distill') && freeHandSlots < 1) return null;
+  if ((def.id === 'ds_open' || def.id === 'ds_distill' || def.id === 'op_sleeve' || def.id === 'op_scout') && freeHandSlots < 1) return null;
   if (
     ((baseId === 'zero_cost' || def.id === 'x_dump' || def.id === 'd_npm') && freeHandSlots < 2) ||
     ((baseId === 'baozi' || def.id === 'dk_manual') && freeHandSlots < 1)
@@ -300,15 +343,24 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'dk_reboot' && costNum > 0 && b.energy <= costNum && !hasZeroCostInDeck) return null;
   if (def.id === 'dk_soda' && playerHp >= playerMaxHp && (freeHandSlots < 1 || (b.energy <= 0 && !hasCostlyCardInHand && !hasPlayableFreeDraw))) return null;
   const hasFollowUpAttack = hasFollowUpAttackAfter(card, costNum);
-  // `x_short` grants 1-turn `focus` (expires at end of turn!) -> never waste energy if no attack is playable afterward!
-  if (def.id === 'x_short' && !hasFollowUpAttack) return null;
+  // `x_short` / `op_focus` / `op_twin` boost attacks -> never waste energy/exhaust if no follow-up attack is playable!
+  if ((def.id === 'x_short' || def.id === 'op_focus' || def.id === 'op_twin') && !hasFollowUpAttack) return null;
 
-  // Total immediate self-HP loss BEFORE/DURING card execution (conflict + unsafe + unwrap + Hard Mode bugs + Chapter 2 `cite` rules)
+  // Total immediate self-HP loss BEFORE/DURING card execution (conflict + unsafe + ops self-dmg + unwrap + Hard Mode bugs + Chapter 2 `cite` rules)
   const bugs = card.bugs || [];
   const hasJsonBug = bugs.includes('json');
   const hasHaltBug = bugs.includes('halt');
   const conflictPenalty = def.id === 'conflict' ? 0 : conflictCount;
-  const preDamageSelfHp = conflictPenalty + (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0);
+  const opsSelfHp =
+    def.id === 'op_both'
+      ? Math.floor(playerHp / 2)
+      : def.ops && (stats.hp || 0) > 0
+        ? stats.hp
+        : 0;
+  const preDamageSelfHp =
+    conflictPenalty +
+    opsSelfHp +
+    (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0);
   const citeRuleSelfHp =
     (hasRuleAtk && def.type === 'attack' ? 2 : 0) +
     (hasRuleSkill && def.type === 'skill' ? 2 : 0) +
@@ -319,21 +371,25 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const postDamageSelfHp = (baseId === 'unwrap' ? (stats.self || 0) : 0) + bugPostSelfHp + citeRuleSelfHp;
   const selfHpCost = preDamageSelfHp + postDamageSelfHp;
 
-  // Absolute no-suicide guard: `conflict` and `unsafe` loseHp execute BEFORE card damage!
+  // Absolute no-suicide guard: `conflict`, `unsafe`, and `ops` blood cards execute `loseHp` BEFORE card damage!
   if (!H.cfg.godMode && preDamageSelfHp > 0 && playerHp <= preDamageSelfHp) return null;
   if (!H.cfg.godMode && baseId === 'unwrap' && playerHp <= selfHpCost) return null;
 
   // Guaranteed `x_blame` (`st.blame`) raw AoE reflection damage on `loseHp(..., 'card')`
-  const blameCardSelfHp = (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0) + bugPostSelfHp;
+  const blameCardSelfHp =
+    opsSelfHp +
+    (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0) +
+    bugPostSelfHp;
   const blameRawAoeDmg = (b.player?.st?.blame || 0) * blameCardSelfHp;
   const blameKillsAllNow =
     blameRawAoeDmg > 0 &&
     alive.length > 0 &&
     alive.every(e => !e.def?.ultra && !willEnemyRevive(b, e) && blameRawAoeDmg >= e.hp);
 
-  // Never play pointless or dangerous self-bleed buffs (`leak`, `lv_margin`, `nightly`, `transmute`) when !godMode
+  // Never play pointless or dangerous self-bleed buffs (`leak`, `lv_margin`, `op_adren`, `nightly`, `transmute`) when !godMode
   if (!H.cfg.godMode) {
-    if ((def.id === 'leak' || def.id === 'lv_margin') && !blameKillsAllNow && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
+    if ((def.id === 'leak' || def.id === 'lv_margin' || def.id === 'op_adren') && !blameKillsAllNow && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
+    if (def.id === 'op_both' && playerHp < 10) return null;
     if (
       def.id === 'nightly' &&
       (H.cfg.infEnergy ||
@@ -406,6 +462,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   let unlocksDeadlockCard = false;
   let cracksIndieShell = false;
   let cracksWrapperShell = false;
+  let flinchesSniper = false;
+  let breaksTurret = false;
   let resetsLoopAgent = false;
   let preventsCloneSplit = false;
   let interruptsLunge = false;
@@ -500,6 +558,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             if (kind === 'cite') deadCites++;
             if (e.id === 'c') deathBlastRaw += 10;
             if (e.st?.holding || (b.hand || []).some(c => c.lock === e.i)) unlocksDeadlockCard = true;
+            if (e.def?.hang) breaksTurret = true;
             const th = getEnemyThreat(b, e);
             if (th > 0) { killsThreat = true; killedThreatDmg += th; }
           }
@@ -510,11 +569,18 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           } else if (e === lungeFoe && canBreakLungeThisTurn && d > 0) {
             breaksLungeCombo = true;
           }
-          if (kind === 'indie' && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
+          if (e.id === 'sniper' && (e.key === 'shot' || e === sniperShootingFoe)) {
+            const hpDmg = Math.max(0, d - (e.block || 0));
+            if ((e.took || 0) + hpDmg >= 12) {
+              flinchesSniper = true;
+              killedThreatDmg += getEnemyThreat(b, e);
+            }
+          }
+          if ((kind === 'indie' || kind === 'spcx') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
             cracksIndieShell = true;
             killedThreatDmg += getEnemyThreat(b, e);
           }
-          if (kind === 'wrapper' && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
+          if ((kind === 'wrapper' || kind === 'riot') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
             cracksWrapperShell = true;
           }
           if (kind === 'loopagent' && (e.st?.loopn || 1) >= 2) {
@@ -533,7 +599,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         }
       }
       if (aliveCites.length > 0 && deadCites >= aliveCites.length) killsLastCite = true;
-      if (deadCnt >= alive.length || alive.every(e => deadSet.has(e) || e.def?.minion)) clearsCurrentWave = true;
+      const hasBossNonMinion = !isPurgeBoss && alive.some(e => !e.def?.minion);
+      if (deadCnt >= alive.length || (hasBossNonMinion && alive.every(e => deadSet.has(e) || e.def?.minion))) clearsCurrentWave = true;
     } else if (def.type === 'attack' || stats.dmg != null || baseId === 'bench') {
       primaryDmg = estimateCardDamage(b, card, def, stats, targetObj, junkCount, rawCost, handJunkCount);
       totalDmg = primaryDmg;
@@ -571,9 +638,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           if (targetObj.id === 'c') deathBlastRaw += 10;
           if (targetKind === 'cite' && aliveCites.length === 1) killsLastCite = true;
           if (targetObj.st?.holding || (b.hand || []).some(c => c.lock === targetObj.i)) unlocksDeadlockCard = true;
+          if (targetObj.def?.hang) breaksTurret = true;
           const th = getEnemyThreat(b, targetObj);
           if (th > 0) { killsThreat = true; killedThreatDmg += th; }
-          if (alive.length === 1 || alive.every(e => e === targetObj || e.def?.minion)) clearsCurrentWave = true;
+          const hasBossNonMinion = !isPurgeBoss && alive.some(e => !e.def?.minion);
+          if (alive.length === 1 || (hasBossNonMinion && alive.every(e => e === targetObj || e.def?.minion))) clearsCurrentWave = true;
           else addMateRage(targetObj);
         }
       } else if (targetObj && !targetCanMiss) {
@@ -583,12 +652,19 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         } else if (targetObj === lungeFoe && canBreakLungeThisTurn && primaryDmg > 0) {
           breaksLungeCombo = true;
         }
+        if (targetObj.id === 'sniper' && (targetObj.key === 'shot' || targetObj === sniperShootingFoe)) {
+          const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
+          if ((targetObj.took || 0) + hpDmg >= 12) {
+            flinchesSniper = true;
+            killedThreatDmg += getEnemyThreat(b, targetObj);
+          }
+        }
         const preShellBlock = stripsBlock(def.id) ? 0 : (targetObj.block || 0);
         if ((targetKind === 'indie' || targetKind === 'spcx') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
           cracksIndieShell = true;
           killedThreatDmg += getEnemyThreat(b, targetObj);
         }
-        if (targetKind === 'wrapper' && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
+        if ((targetKind === 'wrapper' || targetKind === 'riot') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
           cracksWrapperShell = true;
         }
         if (targetKind === 'loopagent' && (targetObj.st?.loopn || 1) >= 2) {
@@ -664,11 +740,18 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         (def.id === 't_double' ? curBlock : 0) +
         (baseId === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0) +
         (def.id === 'x_same' ? (targetObj?.block || 0) : 0));
+  const opLeechHealNow =
+    def.id === 'op_leech' && targetObj && !hasJsonBug
+      ? Math.floor(Math.min(targetObj.hp || 0, Math.max(0, primaryDmg - (targetObj.block || 0))) / 3)
+      : 0;
+  const opReapHealNow =
+    killsNonMinion && (b.player?.st?.reap || 0) > 0 ? b.player.st.reap : 0;
+  const turretMendHealNow = breaksTurret ? (b.rule?.run?.mend || 6) : 0;
   const cardHealNow = hasJsonBug
     ? 0
     : def.id === 'bankrupt'
       ? Math.max(0, playerMaxHp - playerHp)
-      : ((def.id === 'dk_frisk' ? 0 : (stats.heal || 0)) + (stats.th || 0));
+      : ((def.id === 'dk_frisk' ? 0 : (stats.heal || 0)) + (stats.th || 0) + opLeechHealNow + opReapHealNow + turretMendHealNow);
   const totalBlockPool = playerBlock + cardBlockNow;
   const blockAfterRecoil = Math.max(0, totalBlockPool - flatBlockableRecoil);
   const overflowRecoilHp = Math.max(0, flatBlockableRecoil - totalBlockPool);
@@ -756,6 +839,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
   } else if (def.id === 'conflict') {
     score = H.cfg.godMode ? -10 : 800;
+  } else if (def.id === 'op_nda') {
+    score = 195 + Math.min(needBlock, 10) * 6;
   } else if (def.fake) {
     // Unprotected fake news (`fn_*`): exhaust it BEFORE endTurn to avoid losing our most expensive card + HP + gold to panic sell!
     const hurt = (stats.hurt || 4) * (b.flags?.front === 'panic' ? 2 : 1);
@@ -864,7 +949,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   } else {
     // Free / net-positive energy & draw engines (play before spending energy on attacks)
     const immediateEn =
-      def.id === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper'
+      def.id === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last'
         ? 0
         : (stats.en || stats.e || 0);
     if (immediateEn > costNum) score += 650 + immediateEn * 35;
@@ -879,7 +964,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           ? ((b.player?.st?.liq || 0) > 0 ? (stats.draw || 0) : 0)
           : def.id === 'lv_long'
             ? (b.flags?.levered ? (stats.draw || 0) : 0)
-            : (stats.draw || 0);
+            : def.id === 'op_rush'
+              ? 0
+              : (stats.draw || 0);
     const rawDraw =
       (baseId === 'matching' && b.anyAttack?.() ? 0 : condCardDraw) +
       (stats.td || 0) +
@@ -1469,6 +1556,39 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'ds_upper' && killsAny) {
       score += 140;
     }
+    // Chapter 3 Hard Mode (`ops` / Hitman) specialized card bonuses:
+    if (def.id === 'op_mark') {
+      const targetNeedsVuln = targetObj && !targetObj.def?.ultra && ((targetObj.st?.vuln || 0) < 2 || b.hand.some(c => c.id === 'op_pop' && c.urge == null && !c.neg && b.canPlay(c)));
+      if (targetNeedsVuln && (hasPlayableAttack || coopAllyCanAttack)) score += 310;
+      else if (targetNeedsVuln && (hasPlayableFreeDraw || b.energy > 0)) score += 85;
+      else score -= 40;
+    }
+    if (def.id === 'op_order' && killsAny) score += 340;
+    if (def.id === 'op_last' && killsAny) score += 220;
+    if (def.id === 'op_rush' && killsAny) score += 180;
+    if (def.id === 'op_pain' && hasPlayableOpSelfDmg) score += 340;
+    if (def.id === 'op_reap' && (hasPlayableAttack || alive.length >= 2)) score += 280;
+    if (def.id === 'op_four' && totalEnemyHp >= 25) score += 260;
+    if (def.id === 'op_focus') score += hasBigOpsAttackInHand ? 340 : 210;
+    if (def.id === 'op_twin') score += hasBigOpsAttackInHand ? 310 : 190;
+    if (def.id === 'op_ghost') score += needBlock >= 8 ? 270 + needBlock * 5 : 40;
+    if (def.id === 'op_sleeve') score += 190 + Math.min(freeHandSlots, stats.n || 2) * 28;
+    if (def.id === 'op_tempo') score += hitsThisTurn * 165 + (stats.draw || 0) * 65;
+    if (def.id === 'op_wire') score += urgentSirenFoe ? 280 : (hasSirenFoe ? 110 : -10);
+    if (def.id === 'op_quiet' && (targetObj?.st?.siren || 0) > 0) {
+      score += targetObj.st.siren === 1 ? 190 : 75;
+    }
+    if (def.id === 'op_leech' && opLeechHealNow > 0 && playerHp < playerMaxHp) {
+      score += Math.min(opLeechHealNow, playerMaxHp - playerHp) * 6;
+    }
+    if (def.id === 'op_both' && totalDmg > 0) {
+      score += killsAll ? 600 : (killsThreat ? 260 : 80);
+    }
+    if (flinchesSniper) score += 340; // Dealing >= 12 dmg to shooting `sniper` cancels its 24-dmg shot!
+    if (breaksTurret) score += targetObj?.id === 'gun_purge' ? 320 : 160; // Destroying 1-HP Alameda turret heals +6 HP & cancels fire!
+    if (hasFaithFoe && urgeInHand > 0 && (targetObj?.def?.urge || targetObj?.id === 'faith') && totalDmg >= 11) {
+      score += 130; // Sobers 1 FTT-urge card for free (saves 5 HP + denies 4 boss heal!)
+    }
     if (stats.weak && (needBlock > 0 || mateNeedsBlock)) score += 65;
     if (stats.down) score += incomingDmg > 0 ? 75 : (totalEnemyHp > 20 ? 45 : 0);
 
@@ -1509,6 +1629,15 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         delayScore(240);
       } else if (hasBigAttackInHand && (stats.dmg || 0) <= 10 && (stats.times || 1) === 1 && !(def.id === 'hand_masterpiece' && craft >= 2)) {
         delayScore(220);
+      }
+    }
+    // When `op_four` (`fourReady`) makes the VERY NEXT attack hit for 3x damage:
+    // preserve that 3x burst for a heavy attack instead of a weak 5-dmg `op_throw`/`op_stab`!
+    if (fourReady && def.type === 'attack' && !killsAll && hasBigOpsAttackInHand) {
+      if ((stats.dmg || 0) <= 10 && (stats.times || 1) === 1 && def.id !== 'op_both' && def.id !== 'op_pop') {
+        delayScore(260);
+      } else if ((stats.dmg || 0) >= 14 || def.id === 'op_both' || def.id === 'op_order' || def.id === 'op_leech') {
+        score += 220;
       }
     }
     // `d_select` scales with hand size: fire while hand is full!
@@ -1580,9 +1709,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if ((def.id === 'ds_open' || def.id === 'ds_distill') && freeHandSlots < (stats.n || 2) && playableNonJunkCount >= 2 && !killsAll) {
       delayScore(240);
     }
-    // `dk_frisk` (kill -> heal) & `ds_upper` (kill -> +1E): if not lethal yet, let another attack soften the target into our kill range!
+    // `dk_frisk` / `ds_upper` / `op_rush` / `op_last` / `op_order` (on-kill rewards):
+    // if not lethal yet, let another attack soften the target into our kill range!
     if (
-      ((def.id === 'dk_frisk' && playerHp < playerMaxHp) || def.id === 'ds_upper') &&
+      ((def.id === 'dk_frisk' && playerHp < playerMaxHp) ||
+        def.id === 'ds_upper' ||
+        def.id === 'op_rush' ||
+        def.id === 'op_last' ||
+        def.id === 'op_order') &&
       !killsAny &&
       targetObj &&
       !willEnemyRevive(b, targetObj) &&
@@ -1833,7 +1967,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         const oCost = Number(ocst) || 0;
         const ost = getCardStats(b, oc, od);
         const oEn =
-          od.id === 'later' || od.id === 'dk_shutdown' || od.id === 'dk_nap' || od.id === 'ds_upper'
+          od.id === 'later' || od.id === 'dk_shutdown' || od.id === 'dk_nap' || od.id === 'ds_upper' || od.id === 'op_last'
             ? 0
             : (ost.en || ost.e || 0);
         return b.energy + oEn >= costNum + oCost;
@@ -1956,6 +2090,41 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     ) {
       delayScore(240);
     }
+    // Chapter 3 Hard Mode (`ops`) sequencing:
+    // 1) Play `op_pain` BEFORE self-damage cards (`op_cut`/`op_vein`/`op_adren`/`op_share`/`op_both`/`op_focus`)!
+    if (opsSelfHp > 0 && hasPlayableOpPain && !killsAll && canAffordBefore((_oc, od) => od.id === 'op_pain')) {
+      delayScore(320);
+    }
+    // 2) Play `op_reap` BEFORE killing an enemy!
+    if (killsNonMinion && hasPlayableOpReap && !killsAll && canAffordBefore((_oc, od) => od.id === 'op_reap')) {
+      delayScore(280);
+    }
+    // 3) Play `op_four` / `op_focus` / `op_twin` BEFORE attacks!
+    if (def.type === 'attack' && !killsAll) {
+      if (hasPlayableOpFour && canAffordBefore((_oc, od) => od.id === 'op_four')) delayScore(240);
+      if (hasPlayableOpFocus && !b.player?.st?.focus && canAffordBefore((_oc, od) => od.id === 'op_focus')) delayScore(260);
+      if (hasPlayableOpTwin && !b.player?.st?.macro && canAffordBefore((_oc, od) => od.id === 'op_twin')) delayScore(240);
+    }
+    // 4) Play `op_sleeve` and cheap attacks BEFORE `op_chain` / `op_breath` / `op_tempo` so `hits` & `playedThisTurn` scale!
+    if (
+      (def.id === 'op_chain' || def.id === 'op_breath' || def.id === 'op_tempo') &&
+      !killsAll &&
+      (hasPlayableOpSleeve || hasPlayableCheapAtkForOps) &&
+      canAffordBefore((oc, od) => od.id === 'op_sleeve' || (od.type === 'attack' && od.id !== 'op_chain' && od.id !== 'op_breath' && od.id !== 'op_pop' && (Number(b.cost(oc)) || 0) <= 1))
+    ) {
+      delayScore(def.id === 'op_tempo' ? 300 : 180);
+    }
+    // 5) `op_pop` clears `vuln`: apply `op_mark` first, and let other heavy attacks hit `1.5x vuln` before `op_pop` consumes it!
+    if (def.id === 'op_pop' && !killsAll) {
+      if (hasPlayableVulnMaker && !(targetObj?.st?.vuln > 0) && canAffordBefore((_oc, od) => od.id === 'op_mark')) {
+        delayScore(320);
+      } else if (
+        (targetObj?.st?.vuln || 0) > 0 &&
+        canAffordBefore((oc, od) => od.type === 'attack' && od.id !== 'op_pop' && (getCardStats(b, oc, od).dmg || 0) >= 12)
+      ) {
+        delayScore(140);
+      }
+    }
     if (costNum === 0 && score > 0) score += 18;
   }
 
@@ -1989,11 +2158,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (killsAll) reason = 'KILL ALL';
   else if (clearsCurrentWave) reason = 'CLEAR WAVE';
   else if (def.id === 'd_todo') reason = 'FINISHER';
-  else if (def.id === 'd_catch') reason = 'DODGE HIT';
+  else if (def.id === 'd_catch' || def.id === 'op_ghost') reason = 'DODGE HIT';
+  else if (def.id === 'op_nda') reason = 'CLEAR NDA';
   else if (def.id === 's_plug' && ultraFoe?.key === 'raise') reason = 'UNPLUG';
   else if (def.id === 'inj_system') reason = 'REWRITE AI';
   else if (def.id === 'p_restore' && fallenMate) reason = 'REVIVE ALLY';
   else if (interruptsLunge || breaksLungeCombo) reason = 'INTERRUPT';
+  else if (flinchesSniper) reason = 'FLINCH SNIPER';
+  else if (breaksTurret) reason = 'BREAK TURRET';
   else if (cracksIndieShell || cracksWrapperShell) reason = 'CRACK SHELL';
   else if (def.id === 'conflict') reason = 'CLEAR CURSE';
   else if (def.fake) reason = 'CLEAR FAKE';
@@ -2023,14 +2195,24 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (daoQuorumFoe && def.type !== 'attack' && daoQuorumFoe.st?.quorum === 1) reason = 'VETO FOE';
   else if (def.id === 'dk_frisk' && killsAny && playerHp < playerMaxHp) reason = 'KILL +HEAL';
   else if (def.id === 'ds_upper' && killsAny) reason = 'KILL +1E';
+  else if (def.id === 'op_order' && killsAny) reason = 'KILL +RESET';
+  else if (def.id === 'op_last' && killsAny) reason = 'KILL +2E';
+  else if (def.id === 'op_rush' && killsAny) reason = 'KILL +DRAW';
   else if (unlocksDeadlockCard) reason = 'UNLOCK';
   else if (killsThreat || killsAny || benchFinishesTarget) reason = 'KILL';
   else if (resetsLoopAgent) reason = 'RESET LOOP';
   else if (preventsCloneSplit) reason = 'NO SPLIT';
   else if (stripsBlock(def.id) && (targetObj?.block || 0) >= 6) reason = 'STRIP BLOCK';
+  else if (def.id === 'op_wire' || (def.id === 'op_quiet' && (targetObj?.st?.siren || 0) > 0)) reason = 'DELAY ALARM';
+  else if (def.id === 'op_pain') reason = 'BLOOD +PRIDE';
+  else if (def.id === 'op_reap') reason = 'ON-KILL HEAL';
+  else if (def.id === 'op_four') reason = '3X 4TH ATK';
+  else if (def.id === 'op_sleeve') reason = 'GEN KNIVES';
+  else if (def.id === 'op_pop' && (targetObj?.st?.vuln || 0) > 0) reason = 'POP VULN';
+  else if (def.id === 'op_leech') reason = 'LEECH';
   else if (def.id === 'ds_price') reason = '0-COST HAND';
-  else if (def.id === 'ds_r1') reason = '2X FOCUS';
-  else if (def.id === 'macro') reason = '2X NEXT ATK';
+  else if (def.id === 'ds_r1' || def.id === 'op_focus') reason = '2X FOCUS';
+  else if (def.id === 'macro' || def.id === 'op_twin') reason = '2X NEXT ATK';
   else if (def.id === 'x_blame' && hasPlayableSelfDmg) reason = 'REFLECT DMG';
   else if (def.id === 's_audit') reason = '2X SHORT';
   else if (def.id === 'dk_generator') reason = 'RECHARGE';

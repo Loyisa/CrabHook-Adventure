@@ -95,10 +95,55 @@ const v8IndexPath = bundleDir ? path.join(bundleDir, 'index-CEbsHY_z.js') : '';
 const v8GamePath = bundleDir ? path.join(bundleDir, 'game-v8.js') : '';
 const v9IndexPath = bundleDir ? path.join(bundleDir, 'index-v9.js') : '';
 const v9GamePath = bundleDir ? path.join(bundleDir, 'game-v9.js') : '';
+const v10IndexPath = bundleDir ? path.join(bundleDir, 'index-v10.js') : '';
+const v10GamePath = bundleDir ? path.join(bundleDir, 'game-v10.js') : '';
+const v11IndexPath = bundleDir ? path.join(bundleDir, 'index-v11.js') : '';
+const v11GamePath = bundleDir ? path.join(bundleDir, 'game-v11.js') : '';
 const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2', 'RELIC_TEXT2', 'citySky']);
 const CH3_ONLY_SYMS = new Set(['KEY_SAVE3', 'CODEX_LIST3', 'ACH_MAP3', 'CH3', 'RELIC_TEXT3']);
+const OPS_ONLY_SYMS = new Set(['ACH_MAP_OPS', 'KEY_OPS', 'OPS']);
 const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'DARK', 'setSceneDark']);
 const ONLINE_ONLY_SYMS = new Set(['ONLINE_STATE']);
+
+if (v11IndexPath && fs.existsSync(v11IndexPath) && fs.existsSync(v11GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-ADUxiyLB.js';
+  const entryCode = fs.readFileSync(v11IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v11 index-ADUxiyLB.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-D-3xyPIy.js', 'resolved v11 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-CxSQAYQH.css'],
+    'resolved v11 split CSS URL'
+  );
+
+  const rawV11 = fs.readFileSync(v11GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV11, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 54 symbols extracted cleanly from v11 game-D-3xyPIy.js (missing: ${missing})`);
+  assert.ok(symbols.OPS && symbols.KEY_OPS && symbols.ACH_MAP_OPS, 'v11 extracted OPS, KEY_OPS, and ACH_MAP_OPS');
+  assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v11 WebSocket routed through tagged isolation wrapper');
+  assert.ok(patched.includes('window.__CHA__._removeItem('), 'v11 localStorage.removeItem routed through tagged isolation wrapper');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v11');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v11.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v11 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V11 game-D-3xyPIy.js (Chapter 3 Hard Mode / Ops): 54/54 symbols extracted, static imports absolute, 0 syntax errors');
+}
+
+if (v10IndexPath && fs.existsSync(v10IndexPath) && fs.existsSync(v10GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-Bx83djWl.js';
+  const entryCode = fs.readFileSync(v10IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v10 index-Bx83djWl.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-BvnkoHh7.js', 'resolved v10 game chunk URL');
+  const rawV10 = fs.readFileSync(v10GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV10, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k)).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v10 game-BvnkoHh7.js (missing: ${missing})`);
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v10.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v10 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V10 game-BvnkoHh7.js (Cached Packs): 51/51 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v9IndexPath && fs.existsSync(v9IndexPath) && fs.existsSync(v9GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-D4BHq59c.js';
@@ -114,7 +159,7 @@ if (v9IndexPath && fs.existsSync(v9IndexPath) && fs.existsSync(v9GamePath)) {
 
   const rawV9 = fs.readFileSync(v9GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV9, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v9 game-B2QFwIE6.js (missing: ${missing})`);
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v9 WebSocket routed through tagged isolation wrapper');
   assert.ok(patched.includes('window.__CHA__._removeItem('), 'v9 localStorage.removeItem routed through tagged isolation wrapper');
@@ -138,7 +183,7 @@ if (v8IndexPath && fs.existsSync(v8IndexPath) && fs.existsSync(v8GamePath)) {
 
   const rawV8 = fs.readFileSync(v8GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV8, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v8 game-MQie0JhV.js (missing: ${missing})`);
   assert.ok(symbols.CH2 && symbols.CH3, 'v8 extracted both CH2 and CH3 modules');
   assert.ok(symbols.KEY_SAVE3 && symbols.RELIC_TEXT3 && symbols.CODEX_LIST3 && symbols.ACH_MAP3, 'v8 extracted all Ch3 metadata symbols');
@@ -164,7 +209,7 @@ if (v6IndexPath && fs.existsSync(v6IndexPath) && fs.existsSync(v6GamePath)) {
 
   const rawV6 = fs.readFileSync(v6GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV6, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH3_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 46 symbols extracted cleanly from v6 game-DVgVeXps.js (missing: ${missing})`);
   assert.equal(symbols.ONLINE_STATE, 'Us');
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v6 WebSocket routed through tagged isolation wrapper');
@@ -189,7 +234,7 @@ if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
 
   const rawV5 = fs.readFileSync(v5GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV5, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 45 symbols extracted cleanly from v5 game-CBVAkQ8b.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'Rl');
   assert.equal(symbols.WorldView, 'nH');
@@ -225,7 +270,7 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
 
   const rawV4 = fs.readFileSync(v4GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV4, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 41 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, '_W');
   assert.equal(symbols.BattleView, 'V_');
@@ -255,7 +300,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
 
   const rawV3 = fs.readFileSync(v3GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV3, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 35 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'EI');
   assert.equal(symbols.BattleView, 'Ql');
@@ -289,7 +334,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const rawGame = fs.readFileSync(newGamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawGame, 'https://cubk.cn/rust-adventure/js/');
 
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'dI');
   assert.equal(symbols.BattleView, 'Jc');
@@ -333,7 +378,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
   assert.equal(resolveSplitEntry(entryUrl, rawOld), null, 'monolithic bundle returns null from resolveSplitEntry');
 
   const { code: patched, symbols } = patchGameCode(rawOld, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'tI');
   assert.equal(symbols.BattleView, 'zc');
@@ -387,6 +432,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   const ACH_MAP = { react: ['a', 'b'], end: ['c', 'd'] };
   const ACH_MAP2 = { ch2: ['e', 'f'], unplug: ['g', 'h'] };
   const ACH_MAP3 = { ch3: ['i', 'j'], nolever: ['k', 'l'] };
+  const ACH_MAP_OPS = { ops: ['m', 'n'], silent: ['o', 'p'] };
   const GATES = [{ id: 'g1' }, { id: 'g2' }];
   const SPEEDS = [1, 1.8];
   const META = { seen: ['ferris'], achieved: [], wins: 0 };
@@ -395,7 +441,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     constructor() {
       this.energy = 3; this.maxEnergy = 3; this.turn = 1; this.over = null; this.paused = null;
       this.flags = {}; this.popupCount = 2; this.relics = new Set(); this.debtsAdded = 0; this.sankPct = 0;
-      this.babbled = 0; this.unmasked = 0; this.waves = []; this.rule = {}; this.rescuedCalls = 0;
+      this.babbled = 0; this.craved = 0; this.unmasked = 0; this.waves = []; this.rule = {}; this.rescuedCalls = 0;
       this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2, rule_atk: 1, notab: 1, margin: 1, sunburn: 1, flash: 1, liq: -3 } };
       this.flags = { front: { who: 'mev' } };
       this.enemies = [{ id: 'react', hp: 100, maxHp: 100, alive: true, def: {} }];
@@ -415,6 +461,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     add(id, _where, _n, extra) { this.hand.push({ uid: 9, id, up: false, ...(extra || {}) }); }
     debt(n = 1) { this.debtsAdded += n; }
     babble(n = 2) { this.babbled += n; }
+    crave(n = 1) { this.craved += n; }
     unmask() { this.unmasked++; }
     rescue() { this.rescuedCalls++; this.flags.rescued = true; this.over = 'win'; }
     sink(pct) { this.sankPct += pct; }
@@ -515,6 +562,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     ACH_MAP,
     ACH_MAP2,
     ACH_MAP3,
+    ACH_MAP_OPS,
     GATES,
     SPEEDS,
     STATE,
@@ -527,6 +575,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     KEY_HARD: 'crab-hard',
     KEY_DARK: 'crab-dark',
     KEY_DARK_NG: 'crab-dark-ng',
+    KEY_OPS: 'crab-ops',
     KEY_META: 'crab-meta',
     makeCard: (id, up) => ({ uid: Math.random(), id, up: !!up }),
     addRelic: (run, id) => { if (!run.relics.includes(id)) { run.relics.push(id); RELICS[id].gain?.(run); } },
@@ -552,6 +601,9 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
         battle: ({ foe }) => resumedSteps.push(['ch3.battle', foe.id, foe.ids]),
         gate: ({ gate }) => resumedSteps.push(['ch3.gate', gate.id]),
       }),
+    },
+    OPS: {
+      resume: async s => resumedSteps.push(['ops.resume', s.run.hp, s.world.x]),
     },
     DARK: {
       resume: async s => resumedSteps.push(['dark.resume', s.run.hp, s.world.x]),
@@ -596,6 +648,8 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(battle.debtsAdded, 0, 'noJunk blocks permanent Chapter 2 debt');
   battle.babble(3);
   assert.equal(battle.babbled, 0, 'noJunk blocks MadIndie babble dk_slop injection');
+  battle.crave(2);
+  assert.equal(battle.craved, 0, 'noJunk blocks Ch3 Hard Mode faith FTT urge crave');
   battle.sink(10);
   assert.equal(battle.sankPct, 1000, 'oneShot amplifies Chapter 2 ultraman sink to instant bankruptcy');
   ENGINE.shake(1);
@@ -641,9 +695,9 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   boundApi.unlockCodex();
   assert.equal(META.seen.length, 11, 'unlockCodex unlocks Chapter 1, Chapter 2 and Chapter 3 codex');
   boundApi.unlockAchievements();
-  assert.equal(META.achieved.length, 6, 'unlockAchievements unlocks Chapter 1, Chapter 2 and Chapter 3 achievements');
+  assert.equal(META.achieved.length, 8, 'unlockAchievements unlocks Ch1, Ch2, Ch3 & Ch3 Hard Mode (ops) achievements');
   boundApi.unlockEndless();
-  assert.ok(META.wins >= 1 && META.loop && META.ch2?.wins >= 1 && META.ch3?.wins >= 1 && META.dark?.harness, 'unlockEndless unlocks Ch2, Ch3, Endless, Hard, Dark & NG+');
+  assert.ok(META.wins >= 1 && META.loop && META.ch2?.wins >= 1 && META.ch3?.wins >= 1 && META.ops?.wins >= 1 && META.dark?.harness, 'unlockEndless unlocks Ch2, Ch3, Ops, Endless, Hard, Dark & NG+');
   // Test Chapter 3 Alameda live battle instantWin
   let liveWon = 0;
   battle.live = { win() { liveWon++; battle.over = 'win'; } };
@@ -777,7 +831,16 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     'resumeRun supports Dark Mode NG+ crab-dark-ng seamlessly via DARK.resume'
   );
 
-  console.log('  [PASS] all 91 functional bridge, Dark Mode lighting, Ch3 & auto-resume assertions passed!');
+  resumedSteps = [];
+  env.storage.setItem('crab-ops', JSON.stringify({ run: { ch: 3, ops: { deaths: 0 }, hp: 62, flags: { breached: 1 } }, world: { x: 8 } }));
+  await boundApi.resumeRun('ops');
+  assert.deepEqual(
+    resumedSteps,
+    [['audioUnlock'], ['ops.resume', 62, 8]],
+    'resumeRun supports Chapter 3 Hard Mode crab-ops seamlessly via OPS.resume'
+  );
+
+  console.log('  [PASS] all 93 functional bridge, Dark Mode lighting, Ch3/Ops & auto-resume assertions passed!');
 }
 
 // 4. Direct unit test of installIsolation (rAF, localStorage, Web Audio, HTMLAudio -> zero double BGM!)
@@ -1098,8 +1161,14 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       return e.move ? { dmg: e.move.dmg, times: e.move.times || 1 } : null;
     }
     incoming(e, n) { return n; }
-    outgoing(n) { return n + (this.has('keyboard') && !this.flags.keyed ? 8 : 0); }
+    outgoing(n) {
+      let v = n + (this.has('keyboard') && !this.flags.keyed ? 8 : 0);
+      if (this.player?.st?.focus) v *= 2;
+      if (this.player?.st?.four && (this.flags?.hits || 0) + 1 === this.player.st.four) v *= 3;
+      return Math.max(0, Math.floor(v));
+    }
     cost(c) {
+      if (c.urge != null) return 0;
       const def = autoCards[c.id];
       const base = c.up && def.up?.cost != null ? def.up.cost : def.cost;
       if (base === 'X') return c.free ? 0 : 'X';
@@ -1110,6 +1179,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
       return eff;
     }
     canPlay(c) {
+      if (c.urge != null) return !this.flags.halt;
       const d = autoCards[c.id];
       if (!d || this.flags.halt || d.kw.includes('unplayable')) return false;
       if (c.lock != null && this.enemies[c.lock]?.alive) return false;
@@ -3244,7 +3314,153 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   assert.equal(hint.cardId, 'tr_down', 'Alameda tr_news forecast(5) drops 100->91 -> picks tr_down over trend/anchor tr_up');
   ab.live = null; ab.ch3 = false;
 
-  console.log('  [PASS] all 364 smart Auto Battle + Play Advisor assertions passed!');
+  // 5z. Chapter 3 Hard Mode (`ops` / Hitman): FTT Urge (`faith`), `op_nda` vs `lawyer`, `op_pain` + self-dmg guard,
+  //     `op_order` kill-reset, `op_four` 3x protection, `op_sleeve`/`op_tempo`/`op_chain`, `op_mark` -> `op_pop`,
+  //     `sniper` 12-dmg flinch, `siren` alarm delay (`op_wire`/`op_quiet`), `purge` 1-HP turret break, `op_back` 2x!
+  Object.assign(autoCards, {
+    op_stab: { id: 'op_stab', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 7 }, up: { dmg: 10 } },
+    op_duck: { id: 'op_duck', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { block: 6 }, up: { block: 9 } },
+    op_cut: { id: 'op_cut', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'blood', kw: [], n: { hp: 2, dmg: 12 }, up: { dmg: 16 } },
+    op_mark: { id: 'op_mark', ops: true, type: 'skill', target: 'enemy', cost: 0, rarity: 'common', school: 'shade', kw: [], n: { vuln: 1 }, up: { vuln: 2 } },
+    op_exec: { id: 'op_exec', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 9 }, up: { dmg: 13 } },
+    op_throw: { id: 'op_throw', ops: true, type: 'attack', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 5 }, up: { dmg: 8 } },
+    op_heavy: { id: 'op_heavy', ops: true, type: 'attack', target: 'enemy', cost: 2, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 18 }, up: { dmg: 24 } },
+    op_order: { id: 'op_order', ops: true, type: 'attack', target: 'enemy', cost: 3, rarity: 'legendary', school: 'kill', kw: [], n: { dmg: 34 }, up: { dmg: 44 } },
+    op_pain: { id: 'op_pain', ops: true, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'blood', kw: [], n: { v: 1 }, up: { v: 2 } },
+    op_adren: { id: 'op_adren', ops: true, type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'blood', kw: [], n: { hp: 3, en: 2 }, up: { hp: 1 } },
+    op_both: { id: 'op_both', ops: true, type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'blood', kw: ['exhaust'], n: { mul: 2 }, up: { mul: 3 } },
+    op_quiet: { id: 'op_quiet', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'shade', kw: [], n: { dmg: 9, late: 1 }, up: { dmg: 12, late: 2 } },
+    op_wire: { id: 'op_wire', ops: true, type: 'skill', target: 'all', cost: 1, rarity: 'rare', school: 'shade', kw: ['exhaust'], n: { late: 2 }, up: { cost: 0 } },
+    op_back: { id: 'op_back', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'shade', kw: [], n: { dmg: 8 }, up: { dmg: 11 } },
+    op_ghost: { id: 'op_ghost', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'shade', kw: ['exhaust'], n: {}, up: { cost: 0 } },
+    op_four: { id: 'op_four', ops: true, type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'shade', kw: [], n: { v: 4 }, up: { v: 3 } },
+    op_chain: { id: 'op_chain', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 5 }, up: { dmg: 7 }, dyn: e => ({ times: 1 + (e.flags?.hits || 0) }) },
+    op_pop: { id: 'op_pop', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'shade', kw: [], n: { dmg: 8, per: 6 }, up: { dmg: 10, per: 9 } },
+    op_sleeve: { id: 'op_sleeve', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { n: 2 }, up: { n: 3 } },
+    op_tempo: { id: 'op_tempo', ops: true, type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'shade', kw: ['exhaust'], n: { draw: 0 }, up: { draw: 1 } },
+    op_nda: { id: 'op_nda', ops: true, type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'junk', kw: ['exhaust'], n: {} },
+  });
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [{ id: 'op_cut' }] };
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} };
+  ab.flags = { hits: 0 };
+  ab.energy = 3;
+
+  // 1) `faith` FTT Urge (`card.urge != null`): attacks `faith` FIRST to sober for free, then plays remaining urge (`BUY FTT`), refuses suicide at HP <= 3!
+  ab.enemies = [{ i: 0, id: 'faith', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'staff', move: { dmg: 12, times: 1 }, def: { urge: true } }];
+  ab.hand = [{ uid: 601, id: 'op_heavy', urge: 0 }, { uid: 602, id: 'op_cut' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_cut', 'attacks faith FIRST with real op_cut (12 dmg >= 11 sobers urge for free!) before playing FTT urge');
+  ab.hand = [{ uid: 601, id: 'op_heavy', urge: 0 }];
+  ab.energy = 0;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_heavy', 'plays 0E FTT urge card manually before endTurn (-3 HP + draw 1 beats -5 HP auto-buy & +4 boss heal)');
+  assert.equal(hint.reason, 'BUY FTT', 'labels manual FTT urge play as BUY FTT');
+  assert.equal(hint.targetIdx, -1, 'FTT urge play uses self targetIdx -1');
+  ab.player.hp = 3;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'refuses fatal FTT urge play when playerHp <= 3');
+  ab.player.hp = 50;
+
+  // 2) `op_nda`: exhausts ONLY when `lawyer` is casting `clause` with `needBlock > 0`; skips otherwise!
+  ab.enemies = [{ i: 0, id: 'lawyer', hp: 66, maxHp: 66, block: 0, alive: true, st: {}, key: 'clause', move: { dmg: 5, times: 2 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 603, id: 'op_nda' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_nda', 'exhausts op_nda when lawyer casts clause and needBlock > 0');
+  assert.equal(hint.reason, 'CLEAR NDA', 'labels lawyer NDA exhaust as CLEAR NDA');
+  ab.enemies[0].key = 'sue'; ab.enemies[0].move = { block: 0 };
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'skips op_nda when lawyer is not casting clause');
+
+  // 3) `op_pain` plays BEFORE self-damage `op_cut`; `op_cut` refuses suicide at HP <= 2!
+  ab.enemies = [{ i: 0, id: 'guard', hp: 30, maxHp: 30, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 8, times: 1 }, def: {} }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 604, id: 'op_cut' }, { uid: 605, id: 'op_pain' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_pain', 'plays op_pain BEFORE op_cut to earn +1 pride from self-damage');
+  ab.player.hp = 2;
+  ab.hand = [{ uid: 604, id: 'op_cut' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'blocks suicidal op_cut at 2 HP (loseHp executes before damage)');
+  ab.player.hp = 50;
+
+  // 4) `op_order` kill-reset (`KILL +RESET`) + delays behind softener when not lethal yet!
+  ab.enemies = [
+    { i: 0, id: 'guard', hp: 30, maxHp: 30, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 8, times: 1 }, def: {} },
+    { i: 1, id: 'riot', hp: 60, maxHp: 60, block: 0, alive: true, st: {}, key: 'bash', move: { dmg: 10, times: 1 }, def: {} },
+  ];
+  ab.energy = 3;
+  ab.hand = [{ uid: 606, id: 'op_order' }, { uid: 607, id: 'op_stab' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_order', 'fires op_order for lethal on 30-HP guard to refund itself as 0E in hand');
+  assert.equal(hint.targetIdx, 0, 'targets killable guard for op_order kill-reset');
+  assert.equal(hint.reason, 'KILL +RESET', 'labels op_order kill as KILL +RESET');
+
+  // 5) `op_four` (`fourReady` = 4th attack 3x): protects 3x hit for heavy `op_heavy` over 0E `op_throw`!
+  ab.enemies = [{ i: 0, id: 'captain', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'shotgun', move: { dmg: 14, times: 1 }, def: {} }];
+  ab.player.st = { four: 4 }; ab.flags = { hits: 3 }; ab.energy = 2;
+  ab.hand = [{ uid: 608, id: 'op_throw' }, { uid: 609, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_heavy', 'protects 3x 4th-attack multiplier for heavy op_heavy over weak 0E op_throw');
+  ab.player.st = {}; ab.flags = { hits: 0 };
+
+  // 6) `op_sleeve` plays BEFORE `op_tempo` & `op_chain`, and `op_mark` plays BEFORE `op_pop`!
+  ab.energy = 2;
+  ab.hand = [{ uid: 610, id: 'op_chain' }, { uid: 611, id: 'op_sleeve' }, { uid: 612, id: 'op_tempo' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_sleeve', 'plays op_sleeve BEFORE op_chain/op_tempo to generate 0E knives for hit scaling');
+
+  ab.hand = [{ uid: 613, id: 'op_pop' }, { uid: 614, id: 'op_mark' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_mark', 'plays 0E op_mark BEFORE op_pop so op_pop exploits vuln');
+
+  // 7) `sniper` charging 24-dmg `shot`: flinches sniper with >= 12 dmg (`FLINCH SNIPER`)!
+  ab.enemies = [
+    { i: 0, id: 'guard', hp: 28, maxHp: 28, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 8, times: 1 }, def: {} },
+    { i: 1, id: 'sniper', hp: 32, maxHp: 32, block: 0, alive: true, st: {}, took: 0, key: 'shot', move: { dmg: 24, times: 1 }, def: {} },
+  ];
+  ab.energy = 2;
+  ab.hand = [{ uid: 615, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'targets charging sniper over lower-HP guard to cancel 24-dmg shot');
+  assert.equal(hint.reason, 'FLINCH SNIPER', 'labels >=12 dmg sniper cancel as FLINCH SNIPER');
+
+  // 8) Urgent `siren === 1` alarm: `op_wire` delays alarm (`DELAY ALARM`), skips when no enemy has `siren`!
+  ab.enemies = [{ i: 0, id: 'captain', hp: 74, maxHp: 74, block: 0, alive: true, st: { siren: 1 }, key: 'order', move: { block: 8 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 616, id: 'op_wire' }, { uid: 617, id: 'op_stab' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_wire', 'prioritizes op_wire to delay imminent siren=1 alarm');
+  assert.equal(hint.reason, 'DELAY ALARM', 'labels op_wire as DELAY ALARM');
+  ab.enemies[0].st = {};
+  ab.hand = [{ uid: 616, id: 'op_wire' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'skips op_wire when no enemy has an active siren');
+
+  // 9) `purge` escape battle: prioritizes breaking 1-HP `gun_purge` turret (`BREAK TURRET`) for +6 HP mend & -24 dmg!
+  ab.rule = { dash: true, run: { mend: 6 } };
+  ab.enemies = [
+    { i: 0, id: 'guard_x', hp: 24, maxHp: 24, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 8, times: 1 }, def: { minion: true } },
+    { i: 1, id: 'gun_purge', hp: 1, maxHp: 1, block: 0, alive: true, st: {}, key: 'fire', move: { dmg: 24, times: 1 }, def: { minion: true, hang: 'purge' } },
+  ];
+  ab.energy = 1;
+  ab.hand = [{ uid: 618, id: 'op_throw' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'breaks 1-HP gun_purge turret ahead of guard_x');
+  assert.equal(hint.reason, 'BREAK TURRET', 'labels 1-HP Alameda turret kill as BREAK TURRET');
+  ab.rule = {};
+
+  // 10) `op_back` targets non-attacking enemy for 2x damage!
+  ab.enemies = [
+    { i: 0, id: 'guard', hp: 25, maxHp: 25, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 8, times: 1 }, def: {} },
+    { i: 1, id: 'lobbyist', hp: 38, maxHp: 38, block: 0, alive: true, st: {}, key: 'bribe', move: { block: 0 }, def: {} },
+  ];
+  ab.hand = [{ uid: 619, id: 'op_back' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'op_back targets non-attacking lobbyist for 2x damage');
+  ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
+
+  console.log('  [PASS] all 388 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -4205,7 +4421,60 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   r = advApi.evaluatePicks('upgrade', [{ id: 'lv_margin' }]);
   assert.ok(!r.results[0].reasons.includes('Less Self-Dmg'), 'does not double-count lv_margin -hp upgrade with redundant Less Self-Dmg');
 
-  console.log('  [PASS] all 162 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // 6u. Chapter 3 Hard Mode (`ops` / Hitman) AGI: `op_four` v 4->3 upgrade, `op_pain`/`op_sleeve` synergies, `op_nda` remove, rest & bluff choices!
+  Object.assign(advCards, {
+    op_stab: { id: 'op_stab', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 7 }, up: { dmg: 10 } },
+    op_cut: { id: 'op_cut', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'blood', kw: [], n: { hp: 2, dmg: 12 }, up: { dmg: 16 } },
+    op_vein: { id: 'op_vein', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'blood', kw: [], n: { hp: 3, dmg: 17 }, up: { dmg: 22 } },
+    op_pain: { id: 'op_pain', ops: true, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'blood', kw: [], n: { v: 1 }, up: { v: 2 } },
+    op_four: { id: 'op_four', ops: true, type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'shade', kw: [], n: { v: 4 }, up: { v: 3 } },
+    op_sleeve: { id: 'op_sleeve', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { n: 2 }, up: { n: 3 } },
+    op_nda: { id: 'op_nda', ops: true, type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'junk', kw: ['exhaust'], n: {} },
+  });
+  advState.run = {
+    hp: 40, maxHp: 62, gold: 50, ch: 3, ops: { deaths: 0 }, relics: [], beaten: [],
+    deck: [{ id: 'op_stab' }, { id: 'op_cut' }, { id: 'op_cut' }, { id: 'op_vein' }, { id: 'op_four' }, { id: 'op_nda' }],
+  };
+  r = advApi.evaluatePicks('upgrade', [{ id: 'op_four' }, { id: 'op_stab' }]);
+  assert.equal(r.best.id, 'op_four', 'ranks op_four (4th->3rd 3x) top upgrade over op_stab');
+  assert.ok(r.results[0].reasons.includes('4th->3rd 3x'), 'tags op_four v 4->3 reduction upgrade as 4th->3rd 3x');
+  r = advApi.evaluatePicks('card', [{ id: 'op_pain' }, { id: 'op_stab' }]);
+  assert.equal(r.best.id, 'op_pain', 'boosts op_pain in blood self-dmg deck');
+  assert.ok(r.results[0].reasons.includes('Blood Engine'), 'tags op_pain with Blood Engine when deck has >=3 self-dmg cards');
+  r = advApi.evaluatePicks('card', [{ id: 'op_sleeve' }, { id: 'op_stab' }]);
+  assert.ok(r.results[0].reasons.includes('Combo Enabler'), 'tags op_sleeve as Combo Enabler with op_four in deck');
+  r = advApi.evaluatePicks('remove', [{ id: 'op_nda' }, { id: 'op_stab' }, { id: 'op_four' }]);
+  assert.equal(r.best.id, 'op_nda', 'recommends shredding op_nda junk #1');
+  assert.ok(r.results[1].reasons.includes('Basic Starter'), 'recognizes op_stab as Basic Starter removal target');
+
+  const mkOpsChoiceModal = labels => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === '.choices > button'
+        ? labels.map(text => ({ disabled: false, textContent: text }))
+        : [],
+  });
+  const opsRestScan = scanActiveChoices(mkDoc([mkOpsChoiceModal(['包扎 回复一半生命', '磨刀 升级一张牌', '扔掉累赘 删掉一张牌'])]), new Map());
+  assert.deepEqual(
+    opsRestScan?.entries.map(e => e.id),
+    ['camp_heal', 'camp_up', 'camp_remove'],
+    'scanActiveChoices parses ops stairwell rest options cleanly'
+  );
+  const opsBluffScan = scanActiveChoices(mkDoc([mkOpsChoiceModal(['糊弄过去', '动手'])]), new Map());
+  assert.deepEqual(
+    opsBluffScan?.entries.map(e => e.id),
+    ['ops_bluff_pass', 'ops_bluff_fight'],
+    'scanActiveChoices parses ops blocker bluff options cleanly'
+  );
+  const stableEvScan = scanActiveChoices(mkDoc([mkOpsChoiceModal(['删掉一张牌，获得 45 金币', '什么都不发生'])]), new Map());
+  assert.equal(stableEvScan?.entries[0]?.id, 'ev_stable_rm', 'ops rest matcher does NOT shadow ev_stable_rm event');
+  const bluffEval = advApi.evaluatePicks('choice', opsBluffScan.entries);
+  assert.equal(bluffEval.best.id, 'ops_bluff_pass', 'recommends bluffing past blocker on Ghost pacifist route');
+
+  console.log('  [PASS] all 173 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
@@ -5634,6 +5903,37 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   assert.equal(ch.reason, 'SAVE ALLY', 'labels levered-ally emergency save as SAVE ALLY');
   remoteBv.run.ch = 1;
 
+  // 7t. Chapter 3 Hard Mode (`ops`) Co-op adapter: disables Ch3 lever scaling (`adapted.ch3 === false`),
+  //     handles `card.urge` FTT card as `BUY FTT` (`targetIdx: -1`), and tracks `bv._chaHitsTurn` for `op_four` 3x & `op_chain`!
+  coopCards.op_chain = { id: 'op_chain', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 5 }, up: { dmg: 7 } };
+  remoteBv.run.ch = 3;
+  remoteBv.run.ops = { deaths: 0 };
+  remoteBv._chaHitsTurn = 3;
+  remoteB.turn = 14;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 14,
+    energy: 1,
+    lev: null,
+    player: { hp: 50, maxHp: 62, block: 0, st: { four: 4 } },
+    seats: [{ hp: 50, maxHp: 62, block: 0, st: { four: 4 }, down: false, ended: false, out: false }],
+    enemies: [{ i: 0, id: 'faith', hp: 80, maxHp: 80, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 12, times: 1 } }],
+    hand: [{ uid: 107, id: 'op_chain', cost: 1, playable: true }],
+  };
+  const opsAdapted = adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 3);
+  assert.equal(opsAdapted.ch3, false, 'Co-op ops mode disables Ch3 lever scaling (adapted.ch3 === false)');
+  assert.equal(opsAdapted.outgoing(10), 30, 'Co-op ops adapter applies op_four 3x multiplier when _chaHitsTurn + 1 === four');
+  assert.equal(opsAdapted.nums(opsAdapted.hand[0]).times, 4, 'Co-op ops adapter scales op_chain times = 1 + _chaHitsTurn');
+  remoteB.base.hand = [{ uid: 108, id: 'op_chain', cost: 0, urge: 1, playable: true }];
+  remoteB.base.energy = 0;
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'op_chain', 'Co-op ops battle plays remaining 0E FTT urge card before endTurn');
+  assert.equal(ch.reason, 'BUY FTT', 'Co-op ops labels FTT urge play as BUY FTT');
+  assert.equal(ch.targetIdx, -1, 'Co-op ops FTT urge play targets self (-1)');
+  delete remoteBv.run.ops;
+  remoteBv.run.ch = 1;
+  remoteBv._chaHitsTurn = 0;
+
   // Leaving co-op restores solo mode cleanly
   onlineState.room = null;
   coopState.run = { hp: 62, maxHp: 62, gold: 40, deck: [], relics: [] };
@@ -5642,7 +5942,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 183 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 189 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

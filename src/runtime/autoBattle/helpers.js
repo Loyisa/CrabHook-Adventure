@@ -16,7 +16,7 @@ export function createAutoHelpers(H, S) {
   };
   const enemyKind = e => ZOMBIE_BASE[e?.id] || e?.id;
   // `strip(e)` removes ONLY `e.block`; ONLY `fork_alt` also calls `crackShell(e)` to remove `e.st.shell`!
-  const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge' || id === 'd_important' || id === 'fc_audit';
+  const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge' || id === 'd_important' || id === 'fc_audit' || id === 'op_heavy';
   const cracksShellInstant = id => id === 'fork_alt';
 
   const isCardLocked = (b, c) =>
@@ -256,6 +256,7 @@ export function createAutoHelpers(H, S) {
         (d.pic || d.id) === 'unwrap' ||
         d.id === 'nightly' ||
         d.id === 'lv_margin' ||
+        (d.ops && ((d.n?.hp || 0) > 0 || d.id === 'op_both')) ||
         c.bugs?.includes('blood') ||
         c.bugs?.includes('token')
     );
@@ -356,8 +357,25 @@ export function createAutoHelpers(H, S) {
       const avg = ((stats.lo || 1) + (stats.hi || 34)) / 2;
       return applyTargetMods(b.outgoing(avg), 1);
     }
+    if (def.id === 'op_both') {
+      const halfHp = Math.floor((b.player?.hp || 0) / 2);
+      if (halfHp <= 0) return 0;
+      let perHit = b.outgoing(halfHp * (stats.mul || 2));
+      if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
+      const totalHits = (b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
+      return applyTargetMods(perHit, totalHits);
+    }
     if (stats.dmg == null) return 0;
-    const baseDmg = id === 'x_idle' && target?.move?.dmg == null ? stats.dmg * 3 : stats.dmg;
+    const baseDmg =
+      id === 'x_idle' && target?.move?.dmg == null
+        ? stats.dmg * 3
+        : def.id === 'op_exec' && target && target.hp <= (target.maxHp || target.hp) / 2
+          ? stats.dmg * 2
+          : def.id === 'op_back' && target && target.move?.dmg == null
+            ? stats.dmg * 2
+            : def.id === 'op_pop'
+              ? stats.dmg + (target?.st?.vuln || 0) * (stats.per || 6)
+              : stats.dmg;
     let perHit = b.outgoing(baseDmg);
     if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
     const hasFakeInHand = (b.hand || []).some(h => CARDS?.[h.id]?.fake);
@@ -433,6 +451,14 @@ export function createAutoHelpers(H, S) {
       const pool = nonVuln.length ? nonVuln : alive;
       return pool.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), pool[0]).i;
     }
+    if (def.id === 'op_mark') {
+      const nonVuln = alive.filter(e => !(e.st?.vuln >= 2) && !e.def?.ultra);
+      const pool = nonVuln.length ? nonVuln : alive;
+      return pool.reduce(
+        (best, e) => (e.hp + getEnemyThreat(b, e) * 2 > best.hp + getEnemyThreat(b, best) * 2 ? e : best),
+        pool[0]
+      ).i;
+    }
     if (id === 'rfc' || id === 'p_degrade') {
       // Lowering enemy pride saves `down * times` damage — prefer multi-hit attackers!
       const rfcVal = e => {
@@ -491,13 +517,20 @@ export function createAutoHelpers(H, S) {
               ? 60
               : 0;
           const fanCoverBonus = e.id === 'fan_sign' && e.key === 'cover' ? 6 : 0;
+          const opsKillBonus =
+            (e.def?.hang ? (e.id === 'gun_purge' ? 75 : 32) : 0) +
+            (e.st?.siren === 1 ? 35 : (e.st?.siren === 2 ? 12 : 0)) +
+            (e.id === 'k9' && e.key === 'bark' ? 28 : 0) +
+            (e.id === 'sniper' && e.key === 'shot' ? 32 : 0) +
+            (e.def?.urge ? 25 : 0);
           const th =
             rawTh +
             (e.id === 'bash' ? 25 : 0) +
             (e.id === 'zhufan' ? 35 : 0) +
             lockUnlockVal +
             citeBonus +
-            fanCoverBonus;
+            fanCoverBonus +
+            opsKillBonus;
           if (!bestKill || th > bestKillThreat || (th === bestKillThreat && e.hp > bestKill.hp)) {
             bestKill = e;
             bestKillThreat = th;
@@ -553,12 +586,54 @@ export function createAutoHelpers(H, S) {
       if (!taunters.length && !canMissTarget(def, basePool[0])) {
         const crackable = basePool.find(e => {
           const kind = enemyKind(e);
-          if (!(e.st?.shell > 0) || (kind !== 'indie' && kind !== 'wrapper' && kind !== 'spcx')) return false;
+          if (!(e.st?.shell > 0) || (kind !== 'indie' && kind !== 'wrapper' && kind !== 'spcx' && kind !== 'riot')) return false;
           const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
           const preShellBlock = stripsBlock(def.id) ? 0 : (e.block || 0);
           return dmg >= preShellBlock + e.st.shell;
         });
         if (crackable) return crackable.i;
+      }
+
+      // Chapter 3 Hard Mode (`ops`) priority targets:
+      // - `op_quiet`: silence lowest active `siren` (especially `siren === 1` about to ring!)
+      // - `op_pop`: consume the highest `vuln` stack
+      // - `op_exec`: aim at a target at `<= 50%` HP for 2x damage
+      // - `op_back`: aim at a non-attacking target for 2x damage
+      // - `sniper` charging `shot` (24 dmg): flinch it by reaching 12 HP dmg this turn!
+      // - `faith` (`def.urge`) while we hold FTT-urge cards: every 11 dmg sobers 1 card!
+      if (def.id === 'op_quiet' && !taunters.length) {
+        const sirens = basePool.filter(e => (e.st?.siren || 0) > 0);
+        if (sirens.length) {
+          return sirens.reduce((best, e) => (e.st.siren < best.st.siren ? e : best), sirens[0]).i;
+        }
+      }
+      if (def.id === 'op_pop' && !taunters.length) {
+        const vulns = basePool.filter(e => (e.st?.vuln || 0) > 0);
+        if (vulns.length) {
+          return vulns.reduce((best, e) => (e.st.vuln > best.st.vuln ? e : best), vulns[0]).i;
+        }
+      }
+      if (def.id === 'op_exec' && !taunters.length) {
+        const halfHp = basePool.filter(e => e.hp <= (e.maxHp || e.hp) / 2);
+        if (halfHp.length) {
+          return halfHp.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), halfHp[0]).i;
+        }
+      }
+      if (def.id === 'op_back' && !taunters.length) {
+        const nonAtk = basePool.filter(e => e.move?.dmg == null);
+        if (nonAtk.length) {
+          return nonAtk.reduce((best, e) => (e.hp > best.hp ? e : best), nonAtk[0]).i;
+        }
+      }
+      if (!taunters.length) {
+        const shootingSniper = basePool.find(e => e.id === 'sniper' && (e.key === 'shot' || (getEnemyThreat(b, e) >= 18 && !e.st?.inject)) && !canMissTarget(def, e));
+        if (shootingSniper) return shootingSniper.i;
+        if ((b.hand || []).some(c => c.urge != null)) {
+          const faithFoe = basePool.find(e => e.def?.urge || e.id === 'faith');
+          if (faithFoe) return faithFoe.i;
+        }
+        const urgentSiren = basePool.find(e => e.st?.siren === 1);
+        if (urgentSiren) return urgentSiren.i;
       }
 
       // Chapter 3 priority targets: `fc_audit` (strip block + pride), `lq_drain` (steal pride), `lv_force` (2x on <=50% HP),
@@ -821,7 +896,7 @@ export function createAutoHelpers(H, S) {
       const urgentBlk = needBlock >= 10 || (ctx?.tankSoakNeed || 0) >= 10 || ctx?.mateInLethalDanger;
       val += blk * (urgentBlk ? 3.2 : (needBlock > 0 || (ctx?.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7));
     }
-    const en = d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' ? 0 : (st.en || st.e || st.me || 0);
+    const en = d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last' ? 0 : (st.en || st.e || st.me || 0);
     const draw = Math.min((st.draw || 0) + (st.td || 0), Math.max(1, freeHandSlots));
     val += en * 34 + draw * 26;
     if (st.craft) val += st.craft * (b.run?.dark ? 28 : 18);

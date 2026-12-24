@@ -56,22 +56,25 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const conflictCount = b.hand.filter(c => c.id === 'conflict').length;
   const leakInHand = b.has?.('bucket') ? 0 : b.hand.filter(c => c.id === 'leakmem').length;
   const debtInHand = b.hand.filter(c => c.id === 'debt').length;
+  const urgeInHand = b.hand.filter(c => c.urge != null).length;
+  const ndaInHand = b.hand.filter(c => c.id === 'op_nda').length;
   const sunburnDmg = (b.player?.st?.sunburn || 0) > 0 ? 4 : 0;
   const unpaidFlashDmg = Math.max(0, (b.player?.st?.flash || 0) - b.energy) * 8;
-  const endTurnSelfDmg = leakInHand * 2 + debtInHand * 3 + (b.player?.st?.nightly ? 2 : 0) + sunburnDmg + unpaidFlashDmg;
+  const endTurnSelfDmg = leakInHand * 2 + debtInHand * 3 + urgeInHand * 5 + (b.player?.st?.nightly ? 2 : 0) + sunburnDmg + unpaidFlashDmg;
   const hpReserve = H.cfg.godMode ? 0 : (endTurnSelfDmg + Math.min(needBlock, 12) + 4);
 
-  // Check whether extra energy from self-damaging `leak`/`lv_margin` or `lq_flash` can actually be spent this turn
+  // Check whether extra energy from self-damaging `leak`/`lv_margin`/`op_adren` or `lq_flash` can actually be spent this turn
   let otherPlayableCost = 0;
   let hasOtherDraw = false;
   for (const c of b.hand) {
+    if (c.urge != null) continue;
     const d = CARDS[c.id];
-    if (!d || d.id === 'leak' || d.id === 'lv_margin' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.kw?.includes('unplayable') || c.neg) continue;
+    if (!d || d.id === 'leak' || d.id === 'lv_margin' || d.id === 'op_adren' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'op_nda' || d.kw?.includes('unplayable') || c.neg) continue;
     if (helpers.isCardLocked(b, c)) continue; // Locked by `deadlock` (local idx or co-op boolean) -> unplayable this turn
     const cst = b.cost(c);
     if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
     else otherPlayableCost += Number(cst) || 0;
-    if (d.n?.draw && d.id !== 'lq_arb' && d.id !== 'lv_long') hasOtherDraw = true;
+    if (d.n?.draw && d.id !== 'lq_arb' && d.id !== 'lv_long' && d.id !== 'op_rush') hasOtherDraw = true;
     else if (d.id === 'lq_arb' && (b.player?.st?.liq || 0) > 0) hasOtherDraw = true;
     else if (d.id === 'lv_long' && b.flags?.levered) hasOtherDraw = true;
   }
@@ -95,9 +98,11 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     alive.length + (b.rule.late[0]?.list?.length || 1) <= (b.rule.crowd || 4)
   );
   const isLastStand = !!(typeof b.lastStand === 'function' ? b.lastStand() : (b.rule?.rescue && b.wave === b.lastWave));
-  const hasMoreWaves = !!((b.waves?.length || 0) > 0 || (isLastStand && (b.rule?.horde || b.far) && !b.flags?.rescued));
+  const isPurgeBoss = Boolean(b.enemies?.some(e => e?.def?.screen || e?.id === 'purge') || b.rule?.dash && b.rule?.run?.mend);
+  const hasMoreWaves = !!((b.waves?.length || 0) > 0 || isPurgeBoss || (isLastStand && (b.rule?.horde || b.far) && !b.flags?.rescued));
 
   const isUsefulAttackCard = c => {
+    if (!c || c.urge != null) return false;
     const d = CARDS[c.id];
     if (!d || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
     if (d.id === 'gc' && junkCount <= 0) return false;
@@ -164,11 +169,11 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     return hb ? (getCardStats(b, hb, CARDS.dk_highbeam).light || 4) : 4;
   })();
   const isVulnMakerId = id =>
-    id === 'dk_strobe' || id === 'dk_torch' || id === 'ds_roar' || id === 'x_mock' || id === 'dk_smack' || id === 'ds_kick' || id === 'deprecated' || id === 'k_deprecated' || id === 'inj_tokens' || id === 'p_light' || id === 'fc_report';
+    id === 'dk_strobe' || id === 'dk_torch' || id === 'ds_roar' || id === 'x_mock' || id === 'dk_smack' || id === 'ds_kick' || id === 'deprecated' || id === 'k_deprecated' || id === 'inj_tokens' || id === 'p_light' || id === 'fc_report' || id === 'op_mark';
   const hasPlayablePureVulnMaker = b.hand.some(
-    c => (c.id === 'dk_strobe' || c.id === 'dk_torch' || c.id === 'ds_roar' || c.id === 'x_mock') && !c.neg && b.canPlay(c)
+    c => (c.id === 'dk_strobe' || c.id === 'dk_torch' || c.id === 'ds_roar' || c.id === 'x_mock' || c.id === 'op_mark') && c.urge == null && !c.neg && b.canPlay(c)
   );
-  const hasPlayableVulnMaker = b.hand.some(c => isVulnMakerId(c.id) && !c.neg && b.canPlay(c));
+  const hasPlayableVulnMaker = b.hand.some(c => isVulnMakerId(c.id) && c.urge == null && !c.neg && b.canPlay(c));
   const hasLightSafeVulnMakerForHighbeam = b.hand.some(c => {
     if (!isVulnMakerId(c.id) || c.neg || !b.canPlay(c)) return false;
     const d = CARDS[c.id];
@@ -831,6 +836,42 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     return -1;
   })();
 
+  // Chapter 3 Hard Mode (`ops` / Hitman) turn context:
+  const isOps = Boolean(b.run?.ops);
+  const hitsThisTurn = b.flags?.hits || 0;
+  const fourReady = Boolean(b.player?.st?.four && hitsThisTurn + 1 === b.player.st.four);
+  const hasSirenFoe = alive.some(e => (e.st?.siren || 0) > 0);
+  const urgentSirenFoe = alive.find(e => e.st?.siren === 1) || null;
+  const hasFaithFoe = alive.some(e => e.def?.urge || e.id === 'faith');
+  const lawyerClauseFoe = alive.find(e => e.id === 'lawyer' && e.key === 'clause') || null;
+  const sniperShootingFoe =
+    alive.find(e => e.id === 'sniper' && (e.key === 'shot' || (getEnemyThreat(b, e) >= 18 && !e.st?.inject))) || null;
+  const hasPlayableOpPain = b.hand.some(c => c.id === 'op_pain' && c.urge == null && !c.neg && b.canPlay(c));
+  const hasPlayableOpReap = b.hand.some(c => c.id === 'op_reap' && c.urge == null && !c.neg && b.canPlay(c));
+  const hasPlayableOpFour = b.hand.some(c => c.id === 'op_four' && c.urge == null && !c.neg && b.canPlay(c));
+  const hasPlayableOpFocus = b.hand.some(c => c.id === 'op_focus' && c.urge == null && !c.neg && b.canPlay(c));
+  const hasPlayableOpTwin = b.hand.some(c => c.id === 'op_twin' && c.urge == null && !c.neg && b.canPlay(c));
+  const hasPlayableOpSleeve = b.hand.some(c => c.id === 'op_sleeve' && c.urge == null && !c.neg && b.canPlay(c));
+  const hasPlayableOpSelfDmg = b.hand.some(c => {
+    if (c.urge != null || c.neg || !b.canPlay(c)) return false;
+    const d = CARDS[c.id];
+    return Boolean(d?.ops && ((d.n?.hp || 0) > 0 || d.id === 'op_both'));
+  });
+  const hasPlayableCheapAtkForOps = b.hand.some(c => {
+    if (c.urge != null || c.neg || !b.canPlay(c)) return false;
+    const d = CARDS[c.id];
+    if (!d || d.type !== 'attack' || d.id === 'op_chain' || d.id === 'op_breath' || d.id === 'op_pop') return false;
+    return (Number(b.cost(c)) || 0) <= 1;
+  });
+  const hasBigOpsAttackInHand = b.hand.some(c => {
+    if (c.urge != null || c.neg || !b.canPlay(c)) return false;
+    const d = CARDS[c.id];
+    if (!d || d.type !== 'attack') return false;
+    if (d.id === 'op_order' || d.id === 'op_leech' || d.id === 'op_both' || d.id === 'op_heavy' || d.id === 'op_last' || d.id === 'op_vein' || d.id === 'op_breath') return true;
+    const st = getCardStats(b, c, d);
+    return (st.dmg || 0) >= 14;
+  });
+
   return {
     autoPlaysThisTurn,
     incomingDmg,
@@ -846,6 +887,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     handJunkCount,
     hasShipInHand,
     conflictCount,
+    urgeInHand,
+    ndaInHand,
     endTurnSelfDmg,
     hpReserve,
     needsMoreEnergy,
@@ -910,6 +953,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasAttackingZombie,
     latecomerNextTurn,
     isLastStand,
+    isPurgeBoss,
     hasMoreWaves,
     hasFollowUpAttackAfter,
     hasPlayableFreeDraw,
@@ -990,5 +1034,22 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     cloneForkSuperActive,
     hasReadyFreeSuperPayload,
     genIgniteCloneIdx,
+    isOps,
+    hitsThisTurn,
+    fourReady,
+    hasSirenFoe,
+    urgentSirenFoe,
+    hasFaithFoe,
+    lawyerClauseFoe,
+    sniperShootingFoe,
+    hasPlayableOpPain,
+    hasPlayableOpReap,
+    hasPlayableOpFour,
+    hasPlayableOpFocus,
+    hasPlayableOpTwin,
+    hasPlayableOpSleeve,
+    hasPlayableOpSelfDmg,
+    hasPlayableCheapAtkForOps,
+    hasBigOpsAttackInHand,
   };
 }

@@ -91,10 +91,12 @@ const CHOICE_MATCHERS = [
   ['boon_bless', /村民的祝福|通宵泡面|最大生命增加\s*12\s*点/],
   ['boon_random', /随机依赖包|不看源码就装上/],
   ['camp_purge', /清理技术债|删掉所有隐性\s*Bug/],
-  ['camp_remove', /删一张牌|从牌库里删掉一张牌/],
-  ['camp_heal', /VACUUM|睡一觉|回复\s*50%\s*的最大生命|回复一半生命/],
+  ['camp_remove', /删一张牌|扔掉累赘|从牌库里删掉一张牌/],
+  ['camp_heal', /VACUUM|睡一觉|包扎|回复\s*50%\s*的最大生命|回复一半生命/],
   ['camp_max', /ALTER TABLE|扩容.*最大生命增加/],
   ['camp_skip', /ROLLBACK|先不用，等会儿再来/],
+  ['ops_bluff_pass', /^糊弄过去$/],
+  ['ops_bluff_fight', /^动手$/],
   ['atm_pay', /恢复\s*Pro/],
   ['atm_early', /提前续费|打八折，从头开始计时/],
   ['ev_script_risk', /一半概率随机升级三张牌/],
@@ -120,7 +122,7 @@ const CHOICE_MATCHERS = [
   ['ev_paper_max', /坐一会儿.*最大生命增加\s*5\s*点/],
   ['ev_paper_gold', /赶时间.*35\s*金币/],
   ['ev_nop', /什么都不发生/],
-  ['camp_up', /CREATE INDEX|升级一张牌.*挑一张牌升级/],
+  ['camp_up', /CREATE INDEX|磨刀|升级一张牌/],
 ];
 
 function matchChoiceId(text) {
@@ -627,6 +629,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         const cx = Math.max(48, Math.min(window.innerWidth - 48, tr.cx));
         const targetReasons = new Set([
           'KILL ALL', 'CLEAR WAVE', 'KILL', 'KILL +HEAL', 'KILL +1E',
+          'KILL +RESET', 'KILL +2E', 'KILL +DRAW', 'FLINCH SNIPER', 'BREAK TURRET', 'DELAY ALARM', 'POP VULN',
           'INTERRUPT', 'CRACK SHELL', 'STRIP BLOCK', 'ANTI-REVIVE',
           'APPLY VULN', 'WEAKEN FOE', 'CONFUSE', 'RESET LOOP', 'NO SPLIT', 'UNLOCK', 'REWRITE AI',
           'CANCEL FOE', 'HALVE HP',

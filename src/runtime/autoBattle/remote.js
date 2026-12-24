@@ -18,7 +18,7 @@ export const V7_MATE_TO_CARDS = new Set(['p_ward', 'p_power', 'p_undo', 'p_canar
 // Matches V7 `CoopBattle` `O9(id) === 'block'`: personal block skill cards that can be dragged/sent via `b.to = seat`
 // to grant their full block directly to any alive teammate (works in both 2p and 3-4p co-op!).
 export function isGiftableBlockCard(CARDS, card) {
-  if (!card || card.mask) return false;
+  if (!card || card.mask || card.urge != null) return false;
   const def = CARDS?.[card.id];
   if (!def) return false;
   return Boolean(
@@ -185,6 +185,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       slim: baseEnemy.slim ?? (se.id === 'svelte' && se.alive !== false),
       hole: baseEnemy.hole ?? false,
       took: baseEnemy.took ?? 0,
+      high: baseEnemy.high ?? 0,
       count: baseEnemy.count ?? 0,
     };
   }
@@ -220,7 +221,8 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   const haltedThisTurn = Boolean(bv?._chaHaltedTurn != null && bv._chaHaltedTurn === snapTurn);
   const waveLastFlag = Boolean(bv?._chaWaveLast);
   const rescuedFlag = Boolean(bv?._chaRescued);
-  const ch3Mode = Boolean(snap.lev || run.ch === 3);
+  const hitsThisTurn = bv?._chaHitsTurn || 0;
+  const ch3Mode = Boolean(snap.lev || (run.ch === 3 && !run.ops));
   const ch3Lever = snap.lev?.on || 0;
   const ch3Front = bv?._chaFront || null;
   const ch3Levered = Boolean(ch3Lever > 0 || (bv?._chaLeveredTurn != null && bv._chaLeveredTurn === snapTurn));
@@ -230,7 +232,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   const outgoing = dmg => {
     // Matches `CoopBattle.outgoing` -> `BattleEngine.outgoing`:
     // `rgb` (+2) and `major` are already included in `player.st.pride` by `unpack()`;
-    // `boost`, `liq`, `ferris` (+2), and 1st-attack `keyboard` (+8) are added before `mine`/`focus`/`weak`.
+    // `boost`, `liq`, `ferris` (+2), and 1st-attack `keyboard` (+8) are added before `mine`/`focus`/`weak`/`four`.
     let v =
       (Number(dmg) || 0) +
       (player.st.pride || 0) +
@@ -242,6 +244,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     if (rawB.rule?.mine) v *= rawB.rule.mine;
     if (player.st.focus) v *= 2;
     if (player.st.weak) v *= 0.75;
+    if (player.st.four && hitsThisTurn + 1 === player.st.four) v *= 3;
     return Math.max(0, Math.floor(v));
   };
 
@@ -304,6 +307,12 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       out = { ...base, dmg: (base.dmg || 14) + (has('stamp') ? 5 : 0) };
     } else if (def.id === 'st_dip') {
       out = { ...base, dmg: (base.dmg || 8) + Math.floor(Math.max(0, player.maxHp - player.hp) / 5) };
+    } else if (def.id === 'op_dip') {
+      out = { ...base, dmg: (base.dmg || 7) + Math.floor(Math.max(0, player.maxHp - player.hp) / (base.per || 4)) };
+    } else if (def.id === 'op_chain') {
+      out = { ...base, times: 1 + hitsThisTurn };
+    } else if (def.id === 'op_breath') {
+      out = { ...base, dmg: (base.dmg || 12) + (base.per || 6) * playsThisTurn };
     } else if (def.id === 'lq_run') {
       out = { ...base, dmg: (base.dmg || 12) + (base.per || 3) * Math.max(0, player.st.liq || 0) };
     } else if (def.id === 'fc_live' || def.id === 'fc_proof') {
@@ -340,6 +349,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   const anyServerPlayable = hand.some(c => c && c.playable);
   const canPlayCard = c => {
     if (!c) return false;
+    if (c.urge != null) return !haltedThisTurn && !rawB.over && !snap.over;
     if (c.playable) return true;
     // Defensive probe when `bv.ended === true`: if the server masks `c.playable = false` across
     // the entire hand while waiting on teammates, evaluate exact `BattleEngine.canPlay` rules
@@ -396,6 +406,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       usb: usbFlag,
       tabbed: tabbedFlag,
       rescued: rescuedFlag,
+      hits: hitsThisTurn,
       front: ch3Front,
       levered: ch3Levered,
       guarded: ch3Guarded,

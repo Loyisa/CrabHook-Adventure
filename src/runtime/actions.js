@@ -18,6 +18,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     ACH_MAP,
     ACH_MAP2,
     ACH_MAP3,
+    ACH_MAP_OPS,
     GATES,
     STATE,
     META,
@@ -29,6 +30,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     KEY_HARD,
     KEY_DARK,
     KEY_DARK_NG,
+    KEY_OPS,
     KEY_META,
     makeCard,
     addRelic,
@@ -46,6 +48,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     fightFinalBoss,
     CH2,
     CH3,
+    OPS,
     DARK,
   } = S;
 
@@ -88,11 +91,13 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
               ? (KEY_DARK_NG || 'crab-dark-ng')
               : mode === 'dark'
                 ? (KEY_DARK || 'crab-dark')
-                : mode === 'ch3'
-                  ? (KEY_SAVE3 || 'crab-save-3')
-                  : mode === 'ch2'
-                    ? (KEY_SAVE2 || 'crab-save-2')
-                    : (KEY_SAVE || 'crab-save');
+                : mode === 'ops'
+                  ? (KEY_OPS || 'crab-ops')
+                  : mode === 'ch3'
+                    ? (KEY_SAVE3 || 'crab-save-3')
+                    : mode === 'ch2'
+                      ? (KEY_SAVE2 || 'crab-save-2')
+                      : (KEY_SAVE || 'crab-save');
       let saved = null;
       try { saved = JSON.parse(store?.getItem(key) || 'null'); } catch {}
       if (!saved?.run || !saved?.world || !adopt || !openMap) {
@@ -101,6 +106,9 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       try { audioUnlock?.(); } catch {}
       if ((mode === 'dark' || mode === 'dark-ng') && DARK?.resume) {
         return DARK.resume(saved);
+      }
+      if (mode === 'ops' && OPS?.resume) {
+        return OPS.resume(saved);
       }
       if (mode === 'ch3' && CH3?.resume) {
         return CH3.resume(saved);
@@ -156,7 +164,8 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         achTotal:
           (ACH_MAP ? Object.keys(ACH_MAP).length : 0) +
           (ACH_MAP2 ? Object.keys(ACH_MAP2).length : 0) +
-          (ACH_MAP3 ? Object.keys(ACH_MAP3).length : 0),
+          (ACH_MAP3 ? Object.keys(ACH_MAP3).length : 0) +
+          (ACH_MAP_OPS ? Object.keys(ACH_MAP_OPS).length : 0),
       };
     },
 
@@ -507,7 +516,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         for (const g of GATES) STATE.world.s.gates[g.id] = 1;
       }
       if (STATE.run?.ch === 3 || STATE.world?.map?.ch === 3) {
-        for (const id of ['tsla', 'clawd', 'hall', 'hotlist', 'deepfake', 'chief']) {
+        for (const id of ['tsla', 'clawd', 'hall', 'hotlist', 'deepfake', 'chief', 'office']) {
           STATE.world.s.gates[id] = 1;
         }
       }
@@ -627,6 +636,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         ...Object.keys(ACH_MAP),
         ...(ACH_MAP2 ? Object.keys(ACH_MAP2) : []),
         ...(ACH_MAP3 ? Object.keys(ACH_MAP3) : []),
+        ...(ACH_MAP_OPS ? Object.keys(ACH_MAP_OPS) : []),
       ]) {
         if (!META.achieved.includes(id)) META.achieved.push(id);
       }
@@ -641,6 +651,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       if (!META.loop) META.loop = { best: 0, runs: 0 };
       META.ch2 = { ...(META.ch2 || {}), wins: Math.max(1, META.ch2?.wins || 0) };
       META.ch3 = { ...(META.ch3 || {}), wins: Math.max(1, META.ch3?.wins || 0) };
+      META.ops = { ...(META.ops || {}), wins: Math.max(1, META.ops?.wins || 0) };
       META.dark = { ...(META.dark || {}), wins: Math.max(1, META.dark?.wins || 0), harness: true };
       saveMeta?.();
     },
@@ -655,6 +666,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         store?.removeItem(KEY_HARD || 'crab-hard');
         store?.removeItem(KEY_DARK || 'crab-dark');
         store?.removeItem(KEY_DARK_NG || 'crab-dark-ng');
+        store?.removeItem(KEY_OPS || 'crab-ops');
       } catch {}
       loc?.reload();
     },
@@ -669,6 +681,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         delete META.hard;
         delete META.ch2;
         delete META.ch3;
+        delete META.ops;
         delete META.dark;
       }
       try { store?.removeItem(KEY_META || 'crab-meta'); } catch {}

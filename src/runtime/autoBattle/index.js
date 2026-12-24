@@ -29,7 +29,7 @@ export function createAutoBattle(H, S, env = {}) {
 
   const buildRemoteStateSig = b => {
     const handSig = (b.hand || [])
-      .map(c => `${c.uid}:${c.id}:${c.cost}:${c.playable ? 1 : 0}:${c.lock ? 1 : 0}:${c.neg ? 1 : 0}`)
+      .map(c => `${c.uid}:${c.id}:${c.cost}:${c.playable ? 1 : 0}:${c.lock ? 1 : 0}:${c.neg ? 1 : 0}:${c.urge != null ? 1 : 0}`)
       .join(',');
     const st = b.player?.st || {};
     const stSig = Object.keys(st)
@@ -37,7 +37,7 @@ export function createAutoBattle(H, S, env = {}) {
       .map(k => `${k}=${st[k]}`)
       .join(',');
     const foeSig = (b.alive?.() || [])
-      .map(e => `${e.i}:${e.hp}:${e.block || 0}:${e.st?.vuln || 0}:${e.st?.shell || 0}`)
+      .map(e => `${e.i}:${e.hp}:${e.block || 0}:${e.st?.vuln || 0}:${e.st?.shell || 0}:${e.st?.siren || 0}`)
       .join(',');
     const meIdx = b.meSeat ?? 0;
     const seatSig = Array.isArray(b.seats)
@@ -114,7 +114,7 @@ export function createAutoBattle(H, S, env = {}) {
     //   un-end ("反悔") and spend the newly available resources!
     const liveObj = bv.live && typeof bv.live === 'object' ? bv.live : null;
     if (rawB.far && ((liveObj ? !liveObj.on || liveObj.walking : !bv.live) || bv.down || bv.timeup)) return null;
-    if (!rawB.far && liveObj?.walking) return null;
+    if (!rawB.far && liveObj && (!liveObj.on || liveObj.walking)) return null;
     const isEndedHolding = Boolean(rawB.far && bv.ended);
     if (isEndedHolding && bv.endBtn?.disabled) return null;
 
@@ -498,7 +498,7 @@ export function createAutoBattle(H, S, env = {}) {
       const dragCard = b.hand.find(c => c.uid === bv.drag.uid);
       const dragDef = dragCard ? CARDS[dragCard.id] : null;
       if (dragCard && dragDef) {
-        if (dragDef.target === 'enemy') {
+        if (dragCard.urge == null && dragDef.target === 'enemy') {
           const dragEval =
             best && best.card.uid === dragCard.uid
               ? best

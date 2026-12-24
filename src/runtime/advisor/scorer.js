@@ -219,10 +219,46 @@ const CARD_POWER_DELTA = {
   st_hodl: 10,
   st_dip: 8,
   bankrupt: 12,
+  // Chapter 3 Hard Mode (`ops`: kill / blood / shade)
+  op_order: 20,
+  op_four: 18,
+  op_reap: 17,
+  op_focus: 16,
+  op_twin: 16,
+  op_pain: 15,
+  op_tempo: 15,
+  op_adren: 15,
+  op_sleeve: 15,
+  op_scout: 14,
+  op_leech: 14,
+  op_ghost: 14,
+  op_breath: 13,
+  op_chain: 13,
+  op_pop: 13,
+  op_last: 12,
+  op_rush: 12,
+  op_exec: 12,
+  op_back: 12,
+  op_vein: 12,
+  op_share: 12,
+  op_smoke: 12,
+  op_mark: 11,
+  op_quiet: 11,
+  op_heavy: 11,
+  op_wire: 10,
+  op_fan: 10,
+  op_double: 10,
+  op_dip: 10,
+  op_both: 10,
+  op_drink: 10,
+  op_throw: 9,
+  op_cut: 8,
+  op_stab: -14,
+  op_duck: -12,
 };
 
-const NON_STACK_POWERS = new Set(['static_life', 'x_runs', 'hand_artisan', 't_anchor', 'p_shared', 'st_diamond']);
-const BASIC_FILLERS = new Set(['println', 'borrowck', 'dk_baidu', 'dk_water', 'x_hit', 'x_def']);
+const NON_STACK_POWERS = new Set(['static_life', 'x_runs', 'hand_artisan', 't_anchor', 'p_shared', 'st_diamond', 'op_four']);
+const BASIC_FILLERS = new Set(['println', 'borrowck', 'dk_baidu', 'dk_water', 'x_hit', 'x_def', 'op_stab', 'op_duck']);
 
 function createReasonTracker() {
   const list = [];
@@ -555,6 +591,46 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
   if (id === 'd_quit' && (profile.hasMultiHitFoes || profile.hasZombies)) {
     add(12, 'Cancels Intent');
+  }
+  // Chapter 3 Hard Mode (`ops` / Hitman) synergies
+  if (def.ops) {
+    const hasPain = profile.idCounts.has('op_pain');
+    const hasFourOrChain =
+      profile.idCounts.has('op_four') ||
+      profile.idCounts.has('op_chain') ||
+      profile.idCounts.has('op_tempo') ||
+      profile.idCounts.has('op_breath');
+    if (id === 'op_pain') {
+      if (profile.godMode || profile.opsSelfDmg === 0) add(-14, profile.godMode ? 'God Mode' : 'No Self-Dmg');
+      else if (profile.opsSelfDmg >= 3) add(16, 'Blood Engine');
+      else add(8, 'Blood Synergy');
+    } else if ((stats.hp || 0) > 0 || id === 'op_both') {
+      if (hasPain && !profile.godMode) add(12, 'Pain +Pride');
+      if (!profile.godMode && profile.hpPct < 0.48 && profile.heals < 1 && (id === 'op_both' || id === 'op_share' || id === 'op_vein')) {
+        add(-10, 'Low HP Risk');
+      }
+    }
+    if (id === 'op_sleeve') {
+      if (hasFourOrChain) add(16, 'Combo Enabler');
+      else if (profile.opsKill >= 2) add(8, '0E Knives');
+    } else if (id === 'op_four' || id === 'op_chain' || id === 'op_tempo' || id === 'op_breath') {
+      if (profile.idCounts.has('op_sleeve') || profile.opsCheapAtks >= 5) add(14, 'Attack Chain');
+      else if (profile.opsCheapAtks >= 3) add(6, 'Hit Scaling');
+    }
+    if (id === 'op_pop') {
+      if (profile.vulns >= 2) add(14, 'Vuln Burst');
+      else if (profile.vulns === 0) add(-10, 'Needs Vuln');
+    }
+    if ((id === 'op_quiet' || id === 'op_wire') && profile.isOps) {
+      add(id === 'op_quiet' ? 8 : 6, 'Delays Alarm');
+    }
+    if (id === 'op_back' && profile.isOps) add(8, 'Sneak 2x Dmg');
+    if (id === 'op_heavy' && (profile.hasShell || profile.isOps)) add(10, 'Strips Block');
+    if ((id === 'op_reap' || id === 'op_order' || id === 'op_rush' || id === 'op_last') && (profile.isOps || profile.hasSwarmOrBossAdds)) {
+      add(8, 'On-Kill Value');
+    }
+    if (id === 'op_twin' && profile.attacks >= 4) add(10, '2x Attack');
+    if (id === 'op_focus' && profile.attacks >= 4) add(10, '2x Turn Dmg');
   }
   if (stats.wear != null) {
     if (profile.isDark && profile.nonWearAttacks < 3 && def.type === 'attack') add(-6, 'Finite Wear');
@@ -1212,7 +1288,13 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
     }
   }
   const vGain = (n1.v || 0) - (n0.v || 0);
-  if (vGain > 0) add(vGain * 14, `+${vGain} Power`);
+  if (id === 'op_four' && n1.v != null && n0.v != null && n1.v < n0.v) {
+    add(24, `${n0.v}th->${n1.v}rd 3x`);
+  } else if (vGain > 0) {
+    add(vGain * 14, `+${vGain} Power`);
+  }
+  const lateGain = (n1.late || 0) - (n0.late || 0);
+  if (lateGain > 0) add(lateGain * 10, `+${lateGain} Alarm Delay`);
 
   const timesGain = (n1.times || 1) - (n0.times || 1);
   const suiteMul = id === 'p_suite' && (profile.weaks >= 1 || profile.vulns >= 1) ? 2 : 1;
@@ -1363,6 +1445,8 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
     (id === 'own_system' && profile.move === 0) ||
     (id === 'arcmutex' && profile.borrow === 0) ||
     (id === 'pain' && (profile.unsafe === 0 || profile.godMode)) ||
+    (id === 'op_pain' && (profile.opsSelfDmg === 0 || profile.godMode)) ||
+    (id === 'op_pop' && profile.vulns === 0) ||
     (id === 'dk_highbeam' && profile.vulns === 0) ||
     (id === 'dk_generator' && (!profile.isDark || profile.infLight))
   ) {
@@ -1687,6 +1771,15 @@ export function scoreEventChoice(choiceInput, profile, S) {
       break;
     case 'camp_skip':
       set(20, 'Save Rest');
+      break;
+    case 'ops_bluff_pass':
+      if (hpPct < 0.65 || profile.deckSize >= 13) set(86, 'Skip / Ghost Route');
+      else set(80, 'Safe / Ghost Route');
+      break;
+    case 'ops_bluff_fight':
+      if (!god && hpPct < 0.45) set(34, 'Low HP Risk');
+      else if (profile.deckSize < 12 && hpPct >= 0.75) set(76, 'Fight For Loot');
+      else set(62, 'Fight / Breaks Ghost');
       break;
 
     // --- Hard Mode ATM (`atm`) ---

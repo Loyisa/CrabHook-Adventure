@@ -3,6 +3,24 @@
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const compressHigh = v => (v <= 85 ? v : 85 + (v - 85) * 0.45);
 
+export function getCardSkipThreshold(deckSize) {
+  if (deckSize < 12) return 38;
+  if (deckSize <= 14) return 48;
+  if (deckSize <= 17) return 54;
+  if (deckSize <= 20) return 60;
+  if (deckSize <= 24) return 66;
+  return 72;
+}
+
+export function isHardBillTight(profile, price, maxLeft = 18) {
+  const hard = profile?.run?.hard;
+  if (!hard || hard.free || !(price > 0) || hard.left == null) return false;
+  const left = Number(hard.left);
+  const no = Number(hard.no || 1);
+  const nextBill = 35 + Math.max(0, no - 1) * 4;
+  return left <= maxLeft && (profile.gold || 0) - price < nextBill;
+}
+
 export const RARITY_BASE = {
   common: 42,
   uncommon: 53,

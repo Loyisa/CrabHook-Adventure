@@ -224,7 +224,7 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
     }
   }
 
-  // Dead conditional card in current build
+  // Dead conditional card in current build (including cross-mode dead cards)
   if (
     (id === 'martyr' && profile.riir === 0) ||
     (id === 'bench' && profile.riir === 0) ||
@@ -233,6 +233,9 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
     (id === 'pain' && (profile.unsafe === 0 || profile.godMode)) ||
     (id === 'op_pain' && (profile.opsSelfDmg === 0 || profile.godMode)) ||
     (id === 'op_pop' && profile.vulns === 0) ||
+    (id === 'op_wire' && !profile.isOps) ||
+    ((id === 'fc_retract' || id === 'fc_chain') && !profile.hasCh3FakeMakers) ||
+    ((id === 'drop' || id === 'raii') && profile.exhaust === 0) ||
     (normRmId === 'dk_highbeam' && profile.vulns === 0) ||
     (normRmId === 'dk_generator' && (!profile.isDark || profile.infLight))
   ) {

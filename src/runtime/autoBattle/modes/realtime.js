@@ -60,9 +60,48 @@ export const realtimeMode = {
       }
     }
 
+    // Also check whether we have >1.9s before the soonest imminent enemy strike and waiting 1 energy tick (~1.364s)
+    // unlocks a much stronger block card or hit-dodge (`op_ghost` / `d_catch`) instead of panic-playing a weak 1E block!
+    let realtimeWaitingBlock = false;
+    if (core.isLiveBattle && !H.cfg.infEnergy && core.needBlock > 0 && core.minIncomingCd > 1.9 && !core.energyNearCap && b.energy > 0) {
+      let bestPlayableBlock = 0;
+      let hasPlayableDodge = false;
+      for (const pc of b.hand) {
+        if (pc.urge != null || pc.neg || !b.canPlay(pc)) continue;
+        const pd = CARDS[pc.id];
+        if (!pd || pd.type === 'junk') continue;
+        if ((pd.id === 'op_ghost' || pd.id === 'd_catch') && !b.player?.st?.catcher) hasPlayableDodge = true;
+        const pst = getCardStats(b, pc, pd);
+        const pb = (pst.block || 0) + (pst.tb || 0);
+        if (pb > bestPlayableBlock) bestPlayableBlock = pb;
+      }
+      if (!hasPlayableDodge && bestPlayableBlock < core.needBlock) {
+        for (const oc of b.hand) {
+          if (oc.urge != null || oc.neg || helpers.isCardLocked(b, oc)) continue;
+          const od = CARDS[oc.id];
+          if (!od || od.type === 'junk' || od.fake || od.trade || od.kw?.includes('unplayable')) continue;
+          const ocst = b.cost(oc);
+          if (ocst === 'X') continue;
+          const wCost = Number(ocst) || 0;
+          if (wCost !== b.energy + 1 || wCost > core.realtimeEnergyCap) continue;
+          if ((od.id === 'op_ghost' || od.id === 'd_catch') && !b.player?.st?.catcher && core.needBlock >= 8) {
+            realtimeWaitingBlock = true;
+            break;
+          }
+          const ost = getCardStats(b, oc, od);
+          const ob = (ost.block || 0) + (ost.tb || 0);
+          if (ob >= bestPlayableBlock + 6 && ob > bestPlayableBlock * 1.4) {
+            realtimeWaitingBlock = true;
+            break;
+          }
+        }
+      }
+    }
+
     return {
       realtimeEvictCard: core.realtimeEvictCard,
       realtimeWaitingBig,
+      realtimeWaitingBlock,
     };
   },
 
@@ -114,7 +153,32 @@ export const realtimeMode = {
         rt.realtimeWaitingBig.waitBestDmgPerE > curDmgPerE * 1.15
       ) {
         c.abort = 'realtime:wait-big';
+        return;
       }
+    }
+
+    // Hold scarce energy 1 tick (~1.36s) when >1.9s remain before enemy strike and a bigger shield / dodge unlocks at +1E
+    if (
+      rt.realtimeWaitingBlock &&
+      costNum > 0 &&
+      !H.cfg.infEnergy &&
+      !off.killsAny &&
+      !off.killsThreat &&
+      !off.breaksTurret &&
+      !off.flinchesSniper &&
+      !off.interruptsLunge &&
+      !off.interruptsMysql &&
+      !off.cracksIndieShell &&
+      !off.cracksWrapperShell &&
+      def.id !== 'op_ghost' &&
+      def.id !== 'd_catch' &&
+      !(stats.en || stats.e) &&
+      card !== rt.realtimeEvictCard &&
+      surv.cardBlockNow > 0 &&
+      surv.cardBlockNow < ctx.needBlock &&
+      c.score > 0
+    ) {
+      c.abort = 'realtime:wait-big-block';
     }
   },
 

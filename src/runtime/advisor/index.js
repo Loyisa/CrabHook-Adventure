@@ -1,6 +1,7 @@
 // AGI Pick / Upgrade / Remove / Copy / Relic / Event / Forge Advisor entry point.
 
 import { analyzeRunProfile } from './profile.js';
+import { getCardSkipThreshold } from './shared.js';
 import { scoreCardPick } from './cardPick.js';
 import { scoreRelicPick } from './relics.js';
 import { scoreCardUpgrade, scoreCardRemove, scoreCardCopy } from './upgradeRemove.js';
@@ -8,6 +9,7 @@ import { scoreRouteChoice, scoreEventChoice, scoreShopService, evaluateForgeResu
 
 export {
   analyzeRunProfile,
+  getCardSkipThreshold,
   scoreCardPick,
   scoreRelicPick,
   scoreCardUpgrade,
@@ -18,15 +20,6 @@ export {
   scoreShopService,
   evaluateForgeResult,
 };
-
-export function getCardSkipThreshold(deckSize) {
-  if (deckSize < 12) return 38;
-  if (deckSize <= 14) return 48;
-  if (deckSize <= 17) return 54;
-  if (deckSize <= 20) return 60;
-  if (deckSize <= 24) return 66;
-  return 72;
-}
 
 export function evaluateChoices(H, S, kind, items, opts = {}) {
   const profile = analyzeRunProfile(H, S);

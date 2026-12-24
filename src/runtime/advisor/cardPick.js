@@ -1,7 +1,7 @@
 // Card reward / shop / forge candidate scoring for the AGI Advisor.
 
 import { isJunkCard, normCardId, NON_STACK_POWERS, BASIC_FILLERS, HARD_BUG_BOOST } from '../cards/meta.js';
-import { clamp, compressHigh, RARITY_BASE, BUG_PENALTIES, createReasonTracker } from './shared.js';
+import { clamp, compressHigh, RARITY_BASE, BUG_PENALTIES, createReasonTracker, isHardBillTight } from './shared.js';
 import { CARD_POWER_DELTA } from './cardWeights.js';
 
 export function scoreCardPick(cardInput, profile, S, opts = {}) {
@@ -40,8 +40,14 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
       tag = 'Heal Tonic';
     }
     if (price > 0 && score >= 50) {
-      if (price <= 40) score += 4;
-      else if (price >= 95) score -= 12;
+      if (isHardBillTight(profile, price) && profile.hpPct >= 0.45) {
+        score -= 12;
+        tag = 'Save For Bill';
+      } else if (price <= 40) {
+        score += 4;
+      } else if (price >= 95) {
+        score -= 12;
+      }
     }
     const rawScore = Math.round(score);
     return {
@@ -589,8 +595,9 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   const price = Number(opts.price) || 0;
   const affordable = opts.poor ? false : (price <= 0 || profile.gold >= price);
   if (price > 0) {
-    // Reward high value-per-gold in shops
-    if (price >= 110 && score < 68) add(-10, 'Pricey');
+    // Protect Hard Mode Pro subscription bill & reward high value-per-gold in shops
+    if (isHardBillTight(profile, price)) add(-24, 'Save For Bill');
+    else if (price >= 110 && score < 68) add(-10, 'Pricey');
     else if (price <= 55 && score >= 60) add(6, 'Good Deal');
   }
 

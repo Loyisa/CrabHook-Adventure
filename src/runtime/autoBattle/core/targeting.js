@@ -429,13 +429,15 @@ export function createTargetingHelper(S, damageHelpers) {
       if (dodgeFoe) return dodgeFoe.i;
     }
 
-    // Weak skills in real-time battles: prioritize the soonest-attacking non-weak enemy!
-    if (stats.weak && isLiveTarget) {
+    // Weak skills: prioritize highest-threat attacking non-weak enemy (with countdown urgency in real-time battles)!
+    if (stats.weak) {
       const weakCands = alive.filter(e => getEnemyThreat(b, e) > 0 && !(e.st?.weak > 0));
-      if (weakCands.length) {
+      const poolWeak = weakCands.length ? weakCands : alive.filter(e => getEnemyThreat(b, e) > 0);
+      if (poolWeak.length) {
         const weakScore = e =>
-          getEnemyThreat(b, e) * 2 + (Number.isFinite(e.cd) ? Math.max(0, 40 - e.cd * 8) : 0);
-        return weakCands.reduce((best, e) => (weakScore(e) > weakScore(best) ? e : best), weakCands[0]).i;
+          getEnemyThreat(b, e) * 2 +
+          (isLiveTarget && Number.isFinite(e.cd) ? Math.max(0, 40 - e.cd * 8) : 0);
+        return poolWeak.reduce((best, e) => (weakScore(e) > weakScore(best) ? e : best), poolWeak[0]).i;
       }
     }
 

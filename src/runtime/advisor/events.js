@@ -1,8 +1,8 @@
 // Route selection, camp/event choices, shop services, and Hard Mode AI Forge evaluation.
 
-import { isJunkCard, BASIC_FILLERS, NON_STACK_POWERS } from '../cards/meta.js';
+import { isJunkCard, BASIC_FILLERS } from '../cards/meta.js';
 import { analyzeRunProfile } from './profile.js';
-import { clamp, compressHigh, createReasonTracker } from './shared.js';
+import { clamp, compressHigh, createReasonTracker, getCardSkipThreshold, isHardBillTight } from './shared.js';
 import { scoreCardPick } from './cardPick.js';
 import { scoreCardUpgrade, scoreCardRemove, scoreCardCopy } from './upgradeRemove.js';
 
@@ -30,10 +30,14 @@ export function scoreRouteChoice(routeInput, profile, S) {
       add(upgradeableCount >= 2 ? 20 : 10, 'Upgrade 2x');
       break;
     case 'trim':
-      add(profile.junks > 0 || profile.deckSize >= 14 ? 22 : 8, 'Thin 2 Cards');
+      if (profile.junks > 0 || profile.deckSize >= 20) add(26, 'Thin 2 Cards');
+      else if (profile.deckSize >= 14) add(22, 'Thin 2 Cards');
+      else add(8, 'Thin 2 Cards');
       break;
     case 'card':
-      add(17, 'Epic+ Card');
+      if (profile.deckSize >= 24) add(8, 'Thick Deck');
+      else if (profile.deckSize >= 18) add(12, 'Epic+ Card');
+      else add(17, 'Epic+ Card');
       break;
     case 'heal':
       if (profile.godMode || profile.isDarkSlay) add(-12, profile.godMode ? 'God Mode' : 'Full Heal Mode');
@@ -133,16 +137,36 @@ export function scoreEventChoice(choiceInput, profile, S) {
   const upgradeableGood = upgradeableAll.filter(c => !BASIC_FILLERS.has(c.id));
   const basicCount = deck.filter(c => c.id === 'println' || c.id === 'borrowck').length;
   const debtCount = deck.filter(c => c.id === 'debt').length;
-  const copyableGems = deck.filter(c => {
-    const d = CARDS?.[c.id];
-    return d && !NON_STACK_POWERS.has(c.id) && !BASIC_FILLERS.has(c.id) && (d.rarity === 'epic' || d.rarity === 'legendary' || d.rarity === 'rare');
-  }).length;
 
   const hardBillLeft = hard?.left != null ? Number(hard.left) : null;
   const hardBillNo = Number(hard?.no || 1);
   const hardNextBill = 35 + Math.max(0, hardBillNo - 1) * 4;
-  const billRiskAfterSpend = spend =>
-    Boolean(hard && !hard.free && hardBillLeft != null && hardBillLeft <= 18 && profile.gold - spend < hardNextBill);
+  const billRiskAfterSpend = spend => isHardBillTight(profile, spend);
+
+  const bestUpgradeInDeck = () => {
+    let best = null;
+    for (const c of upgradeableAll) {
+      const r = scoreCardUpgrade(c, profile, S);
+      if (!best || r.score > best.score) best = r;
+    }
+    return best;
+  };
+  const bestRemoveInDeck = () => {
+    let best = null;
+    for (const c of deck) {
+      const r = scoreCardRemove(c, profile, S);
+      if (!best || r.score > best.score) best = r;
+    }
+    return best;
+  };
+  const bestCopyInDeck = () => {
+    let best = null;
+    for (const c of deck) {
+      const r = scoreCardCopy(c, profile, S);
+      if (!best || r.score > best.score) best = r;
+    }
+    return best;
+  };
 
   let score = 50;
   let tag = 'Balanced';
@@ -176,11 +200,27 @@ export function scoreEventChoice(choiceInput, profile, S) {
       else if (profile.junks >= 1 || profile.deckSize >= 14) set(76, 'Thin Deck');
       else set(60, 'Remove Card');
       break;
-    case 'camp_remove':
-      if (profile.junks >= 1) set(86, 'Remove Junk');
-      else if (profile.deckSize >= 14) set(78, 'Thin Deck');
-      else set(66, 'Remove Starter');
+    case 'camp_remove': {
+      const bestRm = bestRemoveInDeck();
+      if (profile.junks >= 1 || (bestRm && (bestRm.id === 'debt' || isJunkCard(CARDS, bestRm.id)))) {
+        set(Math.min(92, 86 + (profile.junks >= 2 ? 4 : 0)), 'Remove Junk');
+      } else if (deck.length <= 5) {
+        set(20, 'Deck Too Thin');
+      } else {
+        const deckBonus = profile.deckSize >= 20 ? 12 : profile.deckSize >= 14 ? 6 : 0;
+        if (
+          bestRm?.reasons?.some(r => r === 'Halt Bug' || r === 'Deletes Deck' || r === 'Blood Bug' || r === 'Bad Bug')
+        ) {
+          set(clamp(Math.round(bestRm.score + 2), 82, 91), 'Shred Bug Card');
+        } else if (bestRm?.reasons?.includes('Dead Card') || bestRm?.reasons?.includes('Duplicate Power')) {
+          set(clamp(Math.round(bestRm.score + 4), 76, 86), bestRm.reasons[0]);
+        } else {
+          const baseRm = bestRm ? Math.max(66, bestRm.score) : 66;
+          set(clamp(Math.round(baseRm + deckBonus), 58, 86), profile.deckSize >= 14 ? 'Thin Deck' : 'Remove Starter');
+        }
+      }
       break;
+    }
     case 'camp_heal':
       if (god || profile.isDarkSlay) set(18, god ? 'God Mode' : 'Full Heal Mode');
       else if (hpPct < 0.45) set(92, 'Critical Heal');
@@ -188,12 +228,21 @@ export function scoreEventChoice(choiceInput, profile, S) {
       else if (hpPct < 0.8) set(56, 'Top Off HP');
       else set(26, 'High HP');
       break;
-    case 'camp_up':
-      if (upgradeableGood.length >= 2) set(82, 'Upgrade Core');
-      else if (upgradeableGood.length === 1) set(74, 'Upgrade Card');
-      else if (upgradeableAll.length >= 1) set(52, 'Starter Up');
-      else set(15, 'Nothing To Up');
+    case 'camp_up': {
+      const bestUp = bestUpgradeInDeck();
+      if (!bestUp || bestUp.score <= 5) {
+        set(15, 'Nothing To Up');
+      } else if (bestUp.score >= 82) {
+        set(clamp(Math.round(bestUp.score + 4), 84, 91), bestUp.reasons?.[0] ? `Up: ${bestUp.reasons[0]}` : 'Upgrade Core');
+      } else if (bestUp.score >= 68) {
+        set(clamp(Math.round(bestUp.score + 10), 78, 86), bestUp.reasons?.[0] ? `Up: ${bestUp.reasons[0]}` : 'Upgrade Core');
+      } else if (upgradeableGood.length >= 1) {
+        set(Math.max(74, Math.round(bestUp.score + 12)), 'Upgrade Card');
+      } else {
+        set(clamp(Math.round(bestUp.score + 4), 48, 62), 'Starter Up');
+      }
       break;
+    }
     case 'camp_max':
       set(god ? 36 : (hpPct >= 0.72 ? 73 : 62), '+MaxHP & Heal');
       break;
@@ -243,23 +292,52 @@ export function scoreEventChoice(choiceInput, profile, S) {
     case 'ev_sudo_yes':
       set(god || maxHp >= 45 ? 86 : 42, '-7 MaxHP Relic');
       break;
-    case 'ev_stable_rm':
-      set(profile.deckSize >= 8 ? 88 : 68, 'Thin +45G');
+    case 'ev_stable_rm': {
+      const bestRm = bestRemoveInDeck();
+      const extra = profile.deckSize >= 18 || (bestRm && bestRm.score >= 82) ? 5 : 0;
+      set(profile.deckSize >= 8 ? Math.min(94, 88 + extra) : 68, 'Thin +45G');
       break;
+    }
     case 'ev_crash_yes':
-      if (god) set(88, 'Free Epic+');
-      else if (hp >= 36 && hpPct >= 0.55) set(74, 'Epic+ Pick');
-      else set(32, 'Costs Half HP');
+      if (god) set(profile.deckSize >= 24 ? 68 : 88, 'Free Epic+');
+      else if (hp >= 36 && hpPct >= 0.55) {
+        set(
+          profile.deckSize >= 24 ? 54 : profile.deckSize >= 18 ? 64 : 74,
+          profile.deckSize >= 24 ? 'Thick Deck' : 'Epic+ Pick'
+        );
+      } else {
+        set(32, 'Costs Half HP');
+      }
       break;
     case 'ev_crash_heal':
       set(god || profile.isDarkSlay ? 20 : (hpPct < 0.55 ? 78 : 54), god ? 'God Mode' : profile.isDarkSlay ? 'Full Heal Mode' : 'Heal +8 HP');
       break;
-    case 'ev_any_copy':
-      set(copyableGems >= 1 ? 82 : 58, copyableGems >= 1 ? 'Copy Core' : 'Copy Card');
+    case 'ev_any_copy': {
+      const bestCp = bestCopyInDeck();
+      const skipThresh = getCardSkipThreshold(profile.deckSize);
+      if (!bestCp) {
+        set(40, 'Copy Card');
+      } else if (profile.deckSize >= 18 && bestCp.score < skipThresh) {
+        set(clamp(bestCp.score - 12, 28, 52), 'Thick Deck Copy');
+      } else {
+        const copyDilute = profile.deckSize >= 22 ? -6 : profile.deckSize >= 18 ? -3 : 0;
+        set(clamp(Math.round(bestCp.score + copyDilute), 45, 92), bestCp.score >= 75 ? 'Copy Core' : 'Copy Card');
+      }
       break;
-    case 'ev_any_up':
-      set(upgradeableGood.length >= 1 ? 76 : 50, 'Upgrade Card');
+    }
+    case 'ev_any_up': {
+      const bestUp = bestUpgradeInDeck();
+      if (!bestUp || bestUp.score <= 5) {
+        set(15, 'Nothing To Up');
+      } else if (bestUp.score >= 76) {
+        set(clamp(Math.round(bestUp.score + 4), 80, 90), bestUp.reasons?.[0] ? `Up: ${bestUp.reasons[0]}` : 'Upgrade Core');
+      } else if (upgradeableGood.length >= 1) {
+        set(clamp(Math.round(bestUp.score + 12), 72, 82), 'Upgrade Card');
+      } else {
+        set(50, 'Starter Up');
+      }
       break;
+    }
     case 'ev_oneline_mut':
       set(basicCount >= 2 ? 84 : (basicCount === 1 ? 70 : 20), 'Transform 2');
       break;
@@ -284,6 +362,8 @@ export function scoreEventChoice(choiceInput, profile, S) {
     case 'ev_fund_buy':
       if (!affordable || profile.gold < 60) set(12, 'Need 60G');
       else if (billRiskAfterSpend(60)) set(28, 'Save For Bill');
+      else if (profile.deckSize >= 24) set(54, 'Thick Deck');
+      else if (profile.deckSize >= 18) set(68, 'Epic+ Pick');
       else set(78, 'Epic+ Pick');
       break;
     case 'ev_fund_gold':
@@ -333,13 +413,7 @@ export function scoreShopService(serviceInput, profile, S) {
   const price = Number(serviceInput?.price) || 0;
   const affordable = serviceInput?.poor ? false : (price <= 0 || profile.gold >= price);
   const deck = profile.run?.deck || [];
-  const hard = profile.run?.hard || null;
-  const hardBillLeft = hard?.left != null ? Number(hard.left) : null;
-  const hardBillNo = Number(hard?.no || 1);
-  const hardNextBill = 35 + Math.max(0, hardBillNo - 1) * 4;
-  const billTight = Boolean(
-    hard && !hard.free && hardBillLeft != null && hardBillLeft <= 18 && price > 0 && profile.gold - price < hardNextBill
-  );
+  const billTight = isHardBillTight(profile, price);
 
   let score = 40;
   let tag = 'Service';
@@ -471,9 +545,14 @@ export function evaluateForgeResult(H, S, cardId, bugs = [], opts = {}) {
     }
   }
 
+  const skipThresh = getCardSkipThreshold(profile.deckSize);
+  const takeFloor = Math.max(52, skipThresh);
+  const solidTake = Math.max(62, skipThresh);
+  const strongTake = Math.max(68, skipThresh + 4);
+
   let action = 'take';
   let sub = 'GOOD CARD';
-  if (actual.score >= 68 && !hasSevereBug) {
+  if (actual.score >= strongTake && !hasSevereBug) {
     action = 'take';
     sub = 'GOOD CARD';
   } else if (worthRedo) {
@@ -481,25 +560,32 @@ export function evaluateForgeResult(H, S, cardId, bugs = [], opts = {}) {
       action = 'redo';
       sub = hasSevereBug ? 'FIX FATAL BUG' : isMech ? 'SAFE REDO' : `BAD BUGS (-${redoCost}G)`;
     } else if (billTight) {
-      action = actual.score >= 54 && !hasSevereBug ? 'take' : 'drop';
+      action = actual.score >= Math.max(54, skipThresh - 4) && !hasSevereBug ? 'take' : 'drop';
       sub = 'SAVE FOR BILL';
-    } else if (actual.score >= 62 && !hasSevereBug) {
+    } else if (actual.score >= solidTake && !hasSevereBug) {
       action = 'take';
       sub = 'GOOD CARD';
-    } else if (actual.score >= 52 && !hasSevereBug && profile.deckSize < 16) {
+    } else if (actual.score >= takeFloor && !hasSevereBug && profile.deckSize < 16) {
       action = 'take';
       sub = 'OK PICK';
     } else {
       action = 'drop';
-      sub = bugs.length ? 'AVOID BUGS' : 'WEAK CARD';
+      sub = profile.deckSize >= 16 && actual.score >= 52 && !hasSevereBug ? 'THICK DECK' : (bugs.length ? 'AVOID BUGS' : 'WEAK CARD');
     }
-  } else if (actual.score >= 62 && !hasSevereBug) {
+  } else if (actual.score >= solidTake && !hasSevereBug) {
     action = 'take';
     sub = 'GOOD CARD';
-  } else if (actual.score < 52 || (hasSevereBug && actual.score < 62)) {
+  } else if (actual.score < 52 || (hasSevereBug && actual.score < solidTake)) {
     action = 'drop';
-    sub = tier >= 2 && canRedo ? 'HEAT TOO HIGH' : (bugs.length ? 'AVOID BUGS' : 'WEAK CARD');
-  } else if (profile.deckSize >= 16) {
+    sub =
+      tier >= 2 && canRedo
+        ? 'HEAT TOO HIGH'
+        : !hasHeavyBug && actual.reasons?.includes('Thick Deck')
+          ? 'THICK DECK'
+          : bugs.length
+            ? 'AVOID BUGS'
+            : 'WEAK CARD';
+  } else if (profile.deckSize >= 16 || actual.score < takeFloor) {
     action = 'drop';
     sub = 'THICK DECK';
   } else {

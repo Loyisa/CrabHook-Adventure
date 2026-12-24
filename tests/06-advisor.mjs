@@ -1245,6 +1245,90 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   const vendScanLeave = scanActiveChoices(mkDoc([vendModalWithLeave]), new Map());
   assert.equal(vendScanLeave?.skipBtn, fakeLeaveBtn, 'scanActiveChoices captures Vending Machine button.btn.leave as skipBtn');
 
-  console.log('  [PASS] all 213 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
+  // 6y. Event real upgrade/remove/copy scoring, Hard Mode shop billTight, Forge thick-deck threshold, & cross-mode Dead Card removal!
+  advCards.fc_retract = { id: 'fc_retract', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'check', kw: ['exhaust'], n: { draw: 2 } };
+  advCards.op_wire = { id: 'op_wire', ops: true, type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'shade', kw: ['exhaust'], n: { late: 2 } };
+  advState.world.s.foes = [];
+
+  // Campfire `camp_up` evaluates real best upgrade (`clone` loop -> -1 Cost) over ordinary starter `camp_remove`!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'clone' }, { id: 'clone' }, { id: 'drop' }, { id: 'println' }, { id: 'println' }, { id: 'borrowck' }, { id: 'borrowck' }],
+  };
+  r = advApi.evaluatePicks('choice', [{ id: 'camp_up' }, { id: 'camp_remove' }]);
+  assert.equal(r.best.id, 'camp_up', 'camp_up prioritizes high-value clone loop upgrade over ordinary starter camp_remove');
+  assert.ok(r.results[0].tag.startsWith('Up:'), `camp_up labels real top upgrade reason (got ${r.results[0].tag})`);
+
+  // Campfire `camp_remove` recognizes `halt`-bugged card (`Shred Bug Card`) and beats ordinary `camp_up`!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 1, hard: { left: 30, no: 1, free: false }, relics: [], beaten: [],
+    deck: [{ id: 'x_burst' }, { id: 'println', bugs: ['halt'] }, { id: 'println' }, { id: 'println' }, { id: 'borrowck' }, { id: 'borrowck' }],
+  };
+  r = advApi.evaluatePicks('choice', [{ id: 'camp_up' }, { id: 'camp_remove' }]);
+  assert.equal(r.best.id, 'camp_remove', 'camp_remove prioritizes shredding halt-bugged card over ordinary x_burst upgrade');
+  assert.equal(r.results[1].tag, 'Shred Bug Card', 'labels halt-bug campfire remove as Shred Bug Card');
+
+  // Thick 24-card deck dilution on events: `ev_any_up` beats `ev_any_copy` (no worthy copy target), `ev_fund_gold` beats `ev_fund_buy`!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 100, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'static_life' }, ...Array.from({ length: 23 }, (_, i) => ({ id: i % 2 ? 'println' : 'borrowck' }))],
+  };
+  r = advApi.evaluatePicks('choice', [{ id: 'ev_any_copy' }, { id: 'ev_any_up' }]);
+  assert.equal(r.best.id, 'ev_any_up', 'thick 24-card deck chooses ev_any_up (-1 Cost static_life) over bloating with ev_any_copy');
+  assert.equal(r.results[0].tag, 'Thick Deck Copy', 'labels bloated deck weak copy event as Thick Deck Copy');
+
+  r = advApi.evaluatePicks('choice', [{ id: 'ev_fund_buy', price: 60 }, { id: 'ev_fund_gold' }]);
+  assert.equal(r.best.id, 'ev_fund_gold', 'thick 24-card deck takes +25 Gold instead of paying 60G to bloat deck');
+  assert.equal(r.results[0].tag, 'Thick Deck', 'labels thick-deck ev_fund_buy penalty as Thick Deck');
+
+  // Hard Mode `isHardBillTight` applied consistently to Shop Cards and Shop Relics (`Save For Bill`)!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 70, ch: 1, hard: { left: 10, no: 1, free: false }, relics: [], beaten: [],
+    deck: [{ id: 'println' }, { id: 'borrowck' }],
+  };
+  const billShopCard = advApi.evaluatePicks('card', [{ id: 'zero_cost', price: 50 }], { shop: true }).results[0];
+  const billShopRelic = advApi.evaluatePicks('relic', [{ id: 'ssd', price: 50 }], { shop: true }).results[0];
+  assert.ok(billShopCard.reasons.includes('Save For Bill'), 'Hard Mode billTight flags shop card with Save For Bill');
+  assert.ok(billShopRelic.reasons.includes('Save For Bill'), 'Hard Mode billTight flags shop relic with Save For Bill');
+  advState.run.gold = 150;
+  const safeShopCard = advApi.evaluatePicks('card', [{ id: 'zero_cost', price: 50 }], { shop: true }).results[0];
+  const safeShopRelic = advApi.evaluatePicks('relic', [{ id: 'ssd', price: 50 }], { shop: true }).results[0];
+  assert.ok(safeShopCard.score > billShopCard.score + 10, 'shop card scores significantly higher once gold safely covers Pro bill');
+  assert.ok(safeShopRelic.score > billShopRelic.score + 10, 'shop relic scores significantly higher once gold safely covers Pro bill');
+
+  // Forge Stage 2 uses `getCardSkipThreshold(deckSize)`: thick 24-card deck drops mediocre Forge cards as `THICK DECK`,
+  // while still taking S-tier non-diluting engine `x_token`!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 90, ch: 1, hard: { left: 40, no: 1, heat: 2.8, free: false }, relics: [], beaten: [],
+    deck: Array.from({ length: 24 }, (_, i) => ({ id: i % 2 ? 'println' : 'borrowck' })),
+  };
+  const thickForgeDrop = advApi.evaluateForge('x_wall', ['patch2'], { canRedo: false, attempts: 1, degraded: true });
+  assert.equal(thickForgeDrop.action, 'drop', 'thick 24-card deck drops mediocre forged x_wall instead of diluting deck');
+  assert.equal(thickForgeDrop.sub, 'THICK DECK', 'labels thick-deck Forge drop as THICK DECK');
+  const thickForgeJabDrop = advApi.evaluateForge('x_jab', ['patch2'], { canRedo: false, attempts: 1, degraded: true });
+  assert.equal(thickForgeJabDrop.action, 'drop', 'thick 24-card deck drops forged x_jab');
+  assert.equal(thickForgeJabDrop.sub, 'THICK DECK', 'labels lightly-bugged thick-deck Forge drop as THICK DECK instead of AVOID BUGS');
+  const thickForgeTake = advApi.evaluateForge('x_token', ['patch2'], { canRedo: false, attempts: 1, degraded: true });
+  assert.equal(thickForgeTake.action, 'take', 'thick 24-card deck still takes S-tier 0E +2E x_token from Forge');
+
+  // Expanded `Dead Card` detection in `scoreCardRemove`: cross-mode `fc_retract`, `fc_chain`, `op_wire`, and 0-exhaust `drop`!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'fc_retract' }, { id: 'fc_chain' }, { id: 'op_wire' }, { id: 'println' }],
+  };
+  r = advApi.evaluatePicks('remove', advState.run.deck);
+  assert.ok(r.results[0].reasons.includes('Dead Card'), 'flags cross-mode fc_retract outside Ch3 as Dead Card');
+  assert.ok(r.results[1].reasons.includes('Dead Card'), 'flags cross-mode fc_chain outside Ch3 as Dead Card');
+  assert.ok(r.results[2].reasons.includes('Dead Card'), 'flags cross-mode op_wire outside Ops as Dead Card');
+
+  advState.run.deck = [{ id: 'drop' }, { id: 'println' }, { id: 'borrowck' }];
+  r = advApi.evaluatePicks('remove', advState.run.deck);
+  assert.ok(r.results[0].reasons.includes('Dead Card'), 'flags 0-exhaust drop as Dead Card');
+
+  advState.run.ch = 3;
+  r = advApi.evaluatePicks('remove', [{ id: 'fc_retract' }, { id: 'println' }]);
+  assert.ok(!r.results[0].reasons.includes('Dead Card'), 'does NOT flag fc_retract as Dead Card inside Ch3');
+
+  console.log('  [PASS] all 235 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
 }
 }

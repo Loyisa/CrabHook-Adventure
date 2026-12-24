@@ -68,6 +68,42 @@ export function evalTabCardValue(H, S, helpers, b, alive, ctx, c) {
   return dmgVal + blkVal + drawVal + enVal + craftVal + riirVal + confuseVal + specialVal + rarityVal;
 }
 
+export function checkCh2TabLethal(H, S, helpers, b, alive, ctx) {
+  const { CARDS } = S;
+  if (!b.ch2 || b.gen || !b.last || typeof b.canTab !== 'function' || !b.canTab() || typeof b.tab !== 'function') return null;
+  if (!alive.length || ctx.hasMoreWaves || alive.some(e => e.def?.ultra || helpers.willEnemyRevive(b, e))) return null;
+  const st = b.player?.st || {};
+  const safeTab = Boolean(st.tabsure || st.yolo || (b.has?.('duck') && !b.flags?.tabbed));
+  if (!safeTab) return null;
+  const ld = CARDS[b.last.id];
+  if (!ld || ld.type !== 'attack' || ld.cost === 'X' || ld.tabless || ld.pick || b.last.neg || b.last.bugs?.includes('json')) return null;
+  if (ld.target !== 'all' && alive.length > 1) return null;
+  const fullPower = Boolean(st.tabfull || st.tabsure || st.yolo);
+  const rawStats = helpers.getCardStats(b, b.last, ld);
+  const tabStats = fullPower
+    ? rawStats
+    : { ...rawStats, dmg: rawStats.dmg != null ? Math.max(1, Math.floor(rawStats.dmg * 0.7)) : rawStats.dmg };
+  if (!H.cfg.godMode && !ctx.isLastStand) {
+    const tabSelfHp =
+      (ld.kw?.includes('unsafe') ? (tabStats.hp || 0) : 0) +
+      (ctx.ch2?.hasRuleAtk ? 2 : 0) +
+      (ctx.ch2?.hasRuleMany && (b.playedThisTurn || 0) >= 3 ? 3 : 0);
+    if (tabSelfHp > 0 && ctx.playerHp <= tabSelfHp) return null;
+    if (alive.some(e => e.id === 'c') && ctx.playerHp + ctx.curBlock <= 10) return null;
+  }
+  const killsAll = alive.every(e => {
+    if (helpers.canMissTarget(ld, e)) return false;
+    const effHp = helpers.cracksShellInstant(ld.id)
+      ? e.hp
+      : helpers.stripsBlock(ld.id)
+        ? e.hp + (e.st?.shell || 0)
+        : e.hp + (e.block || 0) + (e.st?.shell || 0);
+    const dmg = helpers.estimateCardDamage(b, b.last, ld, tabStats, e, ctx.junkCount, b.cost(b.last), ctx.handJunkCount);
+    return dmg >= effHp;
+  });
+  return killsAll ? { type: 'tab', cardId: b.last.id, reason: 'TAB LETHAL' } : null;
+}
+
 export function decideCh2TabAction(H, S, helpers, b, alive, ctx, best, beforeEnd) {
   const { CARDS } = S;
   const ch2 = ctx.ch2;

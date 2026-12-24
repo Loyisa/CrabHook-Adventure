@@ -1,6 +1,6 @@
 // Relic reward and shop scoring for the AGI Advisor.
 
-import { clamp, compressHigh, createReasonTracker } from './shared.js';
+import { clamp, compressHigh, createReasonTracker, isHardBillTight } from './shared.js';
 
 export const RELIC_BASE = {
   // S-tier engines
@@ -298,7 +298,8 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
   const price = Number(opts.price) || 0;
   const affordable = opts.poor ? false : (price <= 0 || profile.gold >= price);
   if (price > 0) {
-    if (price >= 140 && score < 72) add(-8, 'Expensive');
+    if (isHardBillTight(profile, price)) add(-24, 'Save For Bill');
+    else if (price >= 140 && score < 72) add(-8, 'Expensive');
     else if (price <= 80 && score >= 68) add(6, 'Great Value');
   }
 

@@ -1,13 +1,15 @@
 // Thin local multi-card combination planner (Phase 2 extension plugged into `PLANNERS`).
 // Solves deterministic 2-4 card sequences that single-card scoring + DAG cannot see:
-//   1. `planMultiCardLethal`: exact multi-card full-battle kill (energy + amp/vuln/lever + attacks)
-//   2. `planThresholdInterrupt`: unified multi-card interrupt for `lunge`, `sniper`, `mysql`, `tsla`, `hotlist`, `indie`/`spcx`
+//   1. `planMultiCardLethal`: exact multi-card full-battle kill (energy + amp/vuln/lever + attacks + `op_order` reset)
+//   2. `planThresholdInterrupt`: unified multi-card interrupt for `lunge`, `sniper`, `mysql`, `tsla`, `hotlist`, `indie`/`spcx` (incl. safe Ch3 lever)
+//   3. `planEnergyBudget`: exact mixed-cost pure-attack energy packer (incl. `flash` loan reserve & `rule_save`)
 // Reuses core `estimateCardDamage` & `computeSelfHpCosts` directly — zero simulation drift, <0.2ms bounded search.
 
 import { enemyKind, normCardId, stripsBlock, cracksShellInstant } from '../../cards/meta.js';
 import { computeSelfHpCosts } from '../core/survival.js';
 
 const CONDITIONAL_ENERGY = new Set(['later', 'dk_shutdown', 'dk_nap', 'ds_upper', 'op_last']);
+const ORDER_SENSITIVE_ATTACKS = new Set(['fork_army', 'op_chain', 'op_breath', 'op_pop', 'op_back', 'op_order', 'op_rush', 'op_last', 'drop', 'raii', 'bench', 'st_halving', 't_slam', 't_switch']);
 const MAX_LETHAL_DEPTH = 4;
 const MAX_LETHAL_NODES = 120;
 const MAX_INT_DEPTH = 3;
@@ -281,7 +283,7 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
     else if (isAmp && !isAttack) prio = 95;
     else if (isAmp && isAttack) prio = 85;
     else if (isSlamBlock) prio = 80;
-    else prio = 40 + (baseStats.dmg || 0) * (baseStats.times || 1) + (baseCostNum === 0 ? 18 : 0);
+    else prio = 40 + (baseStats.dmg || 0) * (baseStats.times || 1) + (baseCostNum === 0 ? 18 : 0) + (def.id === 'op_order' && !b.flags?.again ? 18 : 0);
 
     pool.push({
       card,
@@ -375,6 +377,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   let nextReap = state.reap;
   let nextLever = state.lever;
   let nextLevered = state.levered;
+  let nextOrderResetAvail = state.orderResetAvail;
   let nextKeyed = state.keyed;
   let nextUsbUsed = state.usbUsed || Boolean(init.hasUsb && typeof entry.defBaseCost === 'number' && entry.defBaseCost >= 2);
   let nextAllFree = state.allFree || def.id === 'ds_price';
@@ -557,10 +560,14 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     }
   }
 
-  // On-kill energy rewards (`ds_upper`, `op_last`)
+  // On-kill energy rewards (`ds_upper`, `op_last`, `op_order` once-per-turn full energy reset)
   if (anyKill) {
     if (def.id === 'ds_upper') nextEnergy += 1;
     else if (def.id === 'op_last') nextEnergy += stats.en || 1;
+    else if (def.id === 'op_order' && nextOrderResetAvail) {
+      nextEnergy = Math.max(nextEnergy, b.maxEnergy || 3);
+      nextOrderResetAvail = false;
+    }
   }
 
   // Consume Ch3 `lever` on dmg/block card
@@ -633,6 +640,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     reap: nextReap,
     lever: nextLever,
     levered: nextLevered,
+    orderResetAvail: nextOrderResetAvail,
     keyed: nextKeyed,
     usbUsed: nextUsbUsed,
     allFree: nextAllFree,
@@ -694,6 +702,7 @@ function createInitialState(b, helpers, alive, ctx) {
     reap: b.player?.st?.reap || 0,
     lever: b.lever || 0,
     levered: Boolean(b.flags?.levered),
+    orderResetAvail: Boolean(!b.flags?.again),
     keyed: Boolean(b.flags?.keyed),
     usbUsed: Boolean(b.flags?.usb),
     allFree: false,
@@ -756,7 +765,7 @@ function planMultiCardLethal({ H, S, helpers, b, alive, ctx, candidates, debug }
   const seenBestHp = new Map();
 
   const stateKey = (cur, lev) =>
-    `${cur.usedMask}|${lev ? 1 : 0}|${cur.energy}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.pride}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln}`).join(';')}`;
+    `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderResetAvail ? 1 : 0}|${cur.energy}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.pride}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln}`).join(';')}`;
 
   const dfs = (cur, depth, leverPulled) => {
     if (nodesExplored >= MAX_LETHAL_NODES) return;
@@ -926,8 +935,9 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
   // Taunt check: if another alive enemy has taunt, single-target attacks can't hit `targetEnemy` directly
   const otherTaunt = alive.some((e, i) => i !== targetLocal && e.def?.taunt);
   const wantBlockForSlam = b.hand.some(c => (c.id === 't_slam' || c.id === 't_switch') && !c.neg);
+  const canPullLever = Boolean(b.ch3 && !ctx.isLiveBattle && typeof b.canLever === 'function' && b.canLever());
   const pool = buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam);
-  if (pool.length < 2) return null;
+  if (pool.length < (canPullLever ? 1 : 2)) return null;
   for (let i = 0; i < pool.length; i++) pool[i]._poolIdx = i;
 
   const { init, state: root } = createInitialState(b, helpers, alive, ctx);
@@ -935,19 +945,77 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
 
   let bestSolution = null;
   let nodesExplored = 0;
+  const seenBestHp = new Map();
   const baselineUnblocked = Math.max(0, ctx.incomingDmg - ctx.curBlock - ctx.endTurnPassiveBlock);
   const baselineProjHp = ctx.playerHp - ctx.endTurnSelfDmg - baselineUnblocked;
+  const freeWhitepaper = Boolean(b.has?.('whitepaper') && !b.flags?.paper);
+  const hasMarginAlready = Boolean((b.player?.st?.margin || 0) > 0);
 
-  const isSafeInterrupt = st => {
+  const isSafeInterrupt = (st, leverPulled) => {
     if (H.cfg.godMode || ctx.isLastStand) return true;
-    const remInc = Math.max(0, ctx.incomingDmg - obj.threat);
-    const projHp = st.playerHp - ctx.endTurnSelfDmg - Math.max(0, remInc - st.playerBlock - ctx.endTurnPassiveBlock);
+    let stoppedThreat = obj.threat;
+    for (let i = 0; i < st.enemies.length; i++) {
+      if (i !== targetLocal && st.enemies[i].hp <= 0) {
+        stoppedThreat += helpers.getEnemyThreat(b, st.enemies[i].ref);
+      }
+    }
+    const remInc = Math.max(0, ctx.incomingDmg - stoppedThreat);
+    let effRemInc = remInc;
+    if (leverPulled) {
+      if (!b.flags?.levered && st.enemies.some(se => se.hp > 0 && se.ref.id === 'liquid' && se.ref.key === 'call')) {
+        return false;
+      }
+      const usedMarginClear = st.steps.some(
+        s => s.type === 'play' && (s.cardId === 'lv_stop' || S.CARDS?.[s.cardId]?.whale)
+      );
+      const canPlayLvStopAfter = Boolean(
+        !st.halted &&
+          b.hand.some(
+            c =>
+              c.id === 'lv_stop' &&
+              !c.neg &&
+              !c.bugs?.includes('json') &&
+              (Number(b.cost(c)) || 0) <= st.energy &&
+              !st.steps.some(s => s.uid === c.uid)
+          )
+      );
+      const addsMargin = !freeWhitepaper && !hasMarginAlready && !usedMarginClear && !canPlayLvStopAfter;
+      if (addsMargin && remInc > 0) {
+        effRemInc = remInc * 2;
+        if (st.playerBlock + ctx.endTurnPassiveBlock < effRemInc) return false;
+      }
+    }
+    const projHp = st.playerHp - ctx.endTurnSelfDmg - Math.max(0, effRemInc - st.playerBlock - ctx.endTurnPassiveBlock);
     return projHp > 4 || (projHp > 0 && projHp > baselineProjHp);
   };
 
-  const dfs = (cur, depth) => {
-    if (nodesExplored >= MAX_INT_NODES || depth >= MAX_INT_DEPTH || cur.halted) return;
+  const intStateKey = (cur, lev) => {
+    const t = cur.enemies[targetLocal];
+    return `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderResetAvail ? 1 : 0}|${cur.energy}|${cur.focus}|${cur.macro}|${cur.lever}|${t.hp},${t.block},${t.shell},${t.vuln},${t.lunge},${t.sniperTook},${t.mysqlScan},${t.tslaBrakes},${t.hotlistHurt}`;
+  };
+
+  const dfs = (cur, depth, leverPulled) => {
+    if (nodesExplored >= MAX_INT_NODES || cur.halted) return;
+    if (depth > 0) {
+      const k = intStateKey(cur, leverPulled);
+      const prev = seenBestHp.get(k);
+      if (prev != null && prev >= cur.playerHp) return;
+      seenBestHp.set(k, cur.playerHp);
+    }
     nodesExplored++;
+
+    if (canPullLever && !leverPulled && depth < MAX_INT_DEPTH - 1) {
+      const levState = {
+        ...cur,
+        energy: cur.energy + (b.player?.st?.perp || 0),
+        lever: cur.lever + 1,
+        levered: true,
+        steps: [...cur.steps, { type: 'lever', cardId: '', uid: null, targetIdx: -1 }],
+      };
+      dfs(levState, depth + 1, true);
+    }
+
+    if (depth >= MAX_INT_DEPTH) return;
 
     for (let i = 0; i < pool.length; i++) {
       if (nodesExplored >= MAX_INT_NODES) return;
@@ -961,28 +1029,32 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
       const next = simulateStep(H, helpers, b, ctx, cur, init, entry, tLocal, { forbidReviveKill: false });
       if (!next) continue;
 
-      if (obj.check(next.enemies[targetLocal]) && isSafeInterrupt(next)) {
+      if (obj.check(next.enemies[targetLocal]) && isSafeInterrupt(next, leverPulled)) {
         if (isBetterLethal(next, bestSolution)) bestSolution = next;
         continue;
       }
-      dfs(next, depth + 1);
+      dfs(next, depth + 1, leverPulled);
     }
   };
 
-  dfs(root, 0);
+  dfs(root, 0, false);
   if (!bestSolution || bestSolution.steps.length < 2) return null;
 
   const first = bestSolution.steps[0];
+  const action =
+    first.type === 'lever'
+      ? { type: 'lever', reason: 'LEVER INTERRUPT' }
+      : {
+          type: 'play',
+          card: first.card,
+          targetIdx: first.targetIdx,
+          pickUid: null,
+          score: 1200,
+          reason: obj.reason,
+          giftAllyBlock: false,
+        };
   return {
-    action: {
-      type: 'play',
-      card: first.card,
-      targetIdx: first.targetIdx,
-      pickUid: null,
-      score: 1200,
-      reason: obj.reason,
-      giftAllyBlock: false,
-    },
+    action,
     plannerTrace: debug
       ? {
           id: 'comboPlanner',
@@ -994,9 +1066,183 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
   };
 }
 
+function planEnergyBudget({ H, b, alive, ctx, candidates, debug }) {
+  if (!alive.length || ctx.isLiveBattle || ctx.needBlock > 0) return null;
+  if (b.energy < 2 || b.energy > 5 || H.cfg.infEnergy) return null;
+  if (b.player?.st?.macro || ctx.ops?.fourReady || ctx.ch3?.ch3LeverActive) return null;
+  if (b.playedThisTurn === 0 && alive.some(e => e.id === 'nginx')) return null;
+  if ((b.has?.('usb') && !b.flags?.usb) || (b.has?.('keyboard') && !b.flags?.keyed)) return null;
+  if (b.flags?.front === 'claw' || ctx.ch3?.hasExpertAnon) return null;
+  if (
+    alive.some(
+      e =>
+        enemyKind(e) === 'clonecrab' ||
+        e.slim ||
+        e.id === 'stim' ||
+        e.id === 'react' ||
+        e.id === 'bsod' ||
+        e.id === 'sandwich' ||
+        e.id === 'feed' ||
+        e.id === 'uturn' ||
+        e.def?.ultra ||
+        e.def?.zombie
+    )
+  ) {
+    return null;
+  }
+
+  for (const c of candidates) {
+    if (c.score <= 0) continue;
+    if (c.score >= 260 || c.specialHandled) return null;
+    if (
+      c.off?.killsAll ||
+      c.off?.killsThreat ||
+      c.off?.killsAny ||
+      c.off?.clearsCurrentWave ||
+      c.off?.interruptsLunge ||
+      c.off?.flinchesSniper ||
+      c.off?.interruptsMysql ||
+      c.off?.cracksIndieShell ||
+      c.off?.cracksWrapperShell ||
+      c.off?.unlocksDeadlockCard ||
+      c.off?.breaksTurret
+    ) {
+      return null;
+    }
+    if (c.def.type === 'power' || c.def.pick || ORDER_SENSITIVE_ATTACKS.has(c.def.id)) return null;
+    if (
+      (c.stats.draw || 0) > 0 ||
+      (c.stats.td || 0) > 0 ||
+      (c.stats.en || 0) > 0 ||
+      (c.stats.e || 0) > 0 ||
+      (c.stats.vuln || 0) > 0 ||
+      (c.stats.weak || 0) > 0 ||
+      (c.stats.confuse || 0) > 0 ||
+      (c.stats.craft || 0) > 0 ||
+      (c.stats.liq || 0) > 0 ||
+      (c.stats.riir || 0) > 0
+    ) {
+      return null;
+    }
+    if (
+      c.bugs?.includes('halt') ||
+      c.bugs?.includes('n2') ||
+      c.bugs?.includes('limit') ||
+      c.bugs?.includes('json') ||
+      c.card.temp ||
+      c.stats.wear != null
+    ) {
+      return null;
+    }
+  }
+
+  const flashReserve =
+    !H.cfg.godMode && (ctx.ch3?.flashLoanDebt || 0) > 0 ? Math.min(b.energy, ctx.ch3.flashLoanDebt) : 0;
+  const budget = b.energy - flashReserve;
+  if (budget < 1) return null;
+
+  const pureAttacks = candidates.filter(
+    c =>
+      c.score > 0 &&
+      c.def.type === 'attack' &&
+      c.costNum >= 1 &&
+      c.rawCost !== 'X' &&
+      c.off?.totalDmg > 0 &&
+      (H.cfg.godMode || (c.selfCosts?.totalSelfHp || 0) === 0)
+  );
+  if (pureAttacks.length < 2) return null;
+  const distinctCosts = new Set(pureAttacks.map(c => c.costNum));
+  if (distinctCosts.size < 2) return null;
+
+  // Never override when a non-attack candidate (e.g., low-HP heal or utility) already outscores every attack
+  let topCand = candidates[0];
+  for (let i = 1; i < candidates.length; i++) {
+    if (candidates[i].score > topCand.score) topCand = candidates[i];
+  }
+  if (!pureAttacks.includes(topCand)) return null;
+
+  const items = pureAttacks.slice().sort((a, c) => c.off.totalDmg - a.off.totalDmg).slice(0, 8);
+  const savePen = ctx.ch2?.hasRuleSave && !H.cfg.godMode ? 12 : 0;
+
+  let bestSub = null;
+  const totalMasks = 1 << items.length;
+  for (let mask = 1; mask < totalMasks; mask++) {
+    let costSum = 0;
+    let dmgSum = 0;
+    let count = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (!(mask & (1 << i))) continue;
+      costSum += items[i].costNum;
+      if (costSum > budget) break;
+      dmgSum += items[i].off.totalDmg;
+      count++;
+    }
+    if (costSum > budget || count === 0) continue;
+    const unspent = budget - costSum;
+    const val = dmgSum - unspent * savePen;
+    if (
+      !bestSub ||
+      val > bestSub.val ||
+      (val === bestSub.val && (dmgSum > bestSub.dmg || (dmgSum === bestSub.dmg && count < bestSub.count)))
+    ) {
+      bestSub = { mask, val, dmg: dmgSum, cost: costSum, count };
+    }
+  }
+  if (!bestSub) return null;
+
+  // Compare against default greedy follow-up starting from `topCand`
+  let greedyVal = -Infinity;
+  let greedyDmg = 0;
+  if (topCand.costNum <= budget) {
+    let rem = budget - topCand.costNum;
+    greedyDmg = topCand.off.totalDmg;
+    const byScore = items.filter(c => c !== topCand).sort((a, c) => c.score - a.score);
+    for (const c of byScore) {
+      if (c.costNum <= rem) {
+        rem -= c.costNum;
+        greedyDmg += c.off.totalDmg;
+      }
+    }
+    greedyVal = greedyDmg - rem * savePen;
+  }
+
+  if (bestSub.val < greedyVal + 4) return null;
+
+  const chosen = [];
+  for (let i = 0; i < items.length; i++) {
+    if (bestSub.mask & (1 << i)) chosen.push(items[i]);
+  }
+  chosen.sort((a, c) => c.costNum - a.costNum || c.off.totalDmg - a.off.totalDmg);
+  const pick = chosen[0];
+
+  return {
+    plannerKind: 'budget',
+    action: {
+      type: 'play',
+      card: pick.card,
+      targetIdx: pick.targetIdx,
+      pickUid: null,
+      score: pick.score,
+      reason: 'FULL ENERGY',
+      giftAllyBlock: false,
+    },
+    plannerTrace: debug
+      ? {
+          id: 'comboPlanner',
+          kind: 'budget',
+          budget,
+          flashReserve,
+          bestDmg: bestSub.dmg,
+          greedyDmg,
+          steps: chosen.map(c => ({ type: 'play', cardId: c.card.id, uid: c.card.uid, targetIdx: c.targetIdx })),
+        }
+      : null,
+  };
+}
+
 export const comboPlanner = {
   id: 'comboPlanner',
   plan(env) {
-    return planMultiCardLethal(env) || planThresholdInterrupt(env) || null;
+    return planMultiCardLethal(env) || planThresholdInterrupt(env) || planEnergyBudget(env) || null;
   },
 };

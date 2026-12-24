@@ -8,7 +8,7 @@ import { evaluateCard } from './core/evaluate.js';
 import { selectBestCandidate } from './core/ordering.js';
 import { PLANNERS } from './modes/index.js';
 import { ch1HardMode } from './modes/ch1Hard.js';
-import { evalTabCardValue, decideCh2TabAction } from './modes/ch2.js';
+import { evalTabCardValue, checkCh2TabLethal, decideCh2TabAction } from './modes/ch2.js';
 import { decideCh3LeverAction } from './modes/ch3.js';
 import { adaptBattle, chooseBestCoopMate, chooseBestShieldGiftMate, V7_MATE_TO_CARDS } from './remote.js';
 
@@ -405,7 +405,12 @@ export function createAutoBattle(H, S, env = {}) {
     }
 
     // 6. Chapter 2 Tab completion (`copilot` replay / `deepseek` generate)
-    if (!plannerResult) {
+    // Free zero-hallucination Copilot `Tab` lethal takes priority over non-lethal plays even when `best.score >= 800`!
+    if (best?.reason !== 'KILL ALL' && best?.reason !== 'LETHAL LINE') {
+      const tabLethal = checkCh2TabLethal(effH, S, helpers, b, alive, ctx);
+      if (tabLethal) return finalizeAction(tabLethal, buildTrace(tabLethal, orderTrace, plannerTrace));
+    }
+    if (!plannerResult || plannerResult.plannerKind === 'budget') {
       const locksOutTab = (ch2.craft || 0) === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
       const canGenIgniteLoopNow = Boolean(
         (cl.genIgniteCloneIdx ?? -1) >= 0 && best?.reason !== 'KILL ALL' && best?.reason !== 'CLEAR WAVE'

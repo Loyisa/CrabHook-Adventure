@@ -13,19 +13,19 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
   const {
     junkCount,
     handJunkCount,
-    hasPlayableRiir,
-    lungeFoe,
-    canBreakLungeThisTurn,
     isPurgeBoss,
     hasMoreWaves,
     isImminentFoe,
-    fakeInHand,
-    fakeInAllPiles,
-    unsplitCloneCrab,
-    sniperShootingFoe,
-    sniperFlinchThreshold,
-    canFlinchSniperThisTurn,
   } = ctx;
+  const hasPlayableRiir = Boolean(ctx.ch1Hard?.hasPlayableRiir);
+  const unsplitCloneCrab = Boolean(ctx.ch2?.unsplitCloneCrab);
+  const lungeFoe = ctx.dark?.lungeFoe || null;
+  const canBreakLungeThisTurn = Boolean(ctx.dark?.canBreakLungeThisTurn);
+  const fakeInHand = ctx.ch3?.fakeInHand || 0;
+  const fakeInAllPiles = ctx.ch3?.fakeInAllPiles || 0;
+  const sniperShootingFoe = ctx.ops?.sniperShootingFoe || null;
+  const sniperFlinchThreshold = ctx.ops?.sniperFlinchThreshold || 12;
+  const canFlinchSniperThisTurn = Boolean(ctx.ops?.canFlinchSniperThisTurn);
   const { card, def, baseId, stats, rawCost, targetObj, hasJsonBug, blameRawAoeDmg, blameKillsAllNow } = evalCtx;
 
   // Pre-compute offense lethal, wave clears, lunge interrupts, shell-crack stuns, `loopagent` 15-dmg reset, `deadlock` unlock & `mate` rage, and exact recoil!

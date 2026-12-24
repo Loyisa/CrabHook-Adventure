@@ -49,8 +49,13 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     const playerMaxHp = b.player?.maxHp || 75;
     const curBlock = b.player?.block || 0;
     const needBlock = ctx ? ctx.needBlock : 0;
-    const mateNeedsBlock = ctx ? ctx.mateNeedsBlock : false;
-    const fallenMate = ctx ? ctx.fallenMate : false;
+    const co = ctx?.coop || {};
+    const ch1 = ctx?.ch1Hard || {};
+    const ch2 = ctx?.ch2 || {};
+    const ch3 = ctx?.ch3 || {};
+    const dk = ctx?.dark || {};
+    const mateNeedsBlock = Boolean(co.mateNeedsBlock);
+    const fallenMate = Boolean(co.fallenMate);
     const freeHandSlots = Math.max(0, 10 - (b.hand.length - 1));
     const junkCount = ctx ? ctx.junkCount : countAllJunk(b);
     const handJunkCount = ctx ? ctx.handJunkCount : countHandShipJunk(b);
@@ -72,17 +77,17 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     if (d.id === 't_freeze' && (b.player?.st?.half || (needBlock === 0 && !mateNeedsBlock))) return -1;
     if (d.id === 'p_shared' && b.player?.st?.bond) return -1;
     if (d.id === 'st_diamond' && b.player?.st?.diamond) return -1;
-    if (d.id === 'fc_retract' && ctx && ctx.fakeInAllPiles <= 0) return -1;
-    if (d.id === 'lq_51' && ctx && ctx.totalEnemyPride <= 0) return -1;
+    if (d.id === 'fc_retract' && ctx && (ch3.fakeInAllPiles || 0) <= 0) return -1;
+    if (d.id === 'lq_51' && ctx && (ch3.totalEnemyPride || 0) <= 0) return -1;
     if (d.id === 'martyr' && !hasAnyRiirSource(b)) return -1;
     if (d.id === 'own_system' && !hasDeckCard(b, (_hc, hd) => hd.kw?.includes('move'))) return -1;
     if (d.id === 'arcmutex' && !hasDeckCard(b, (_hc, hd) => hd.kw?.includes('borrow'))) return -1;
     if (d.id === 'pain' && (isCheatEnabled(H, S, 'godMode') || !hasAnySelfDmgSource(b))) return -1;
-    if (d.id === 'p_power' && ctx?.isCoopBattle && !ctx?.anyMateNotEnded) return -1;
+    if (d.id === 'p_power' && co.isCoopBattle && !co.anyMateNotEnded) return -1;
     if (d.id === 'x_short' && (b.hand.length > 4 || b.player?.st?.focus || !ctx?.hasPlayableAttack)) return -1;
     if (d.id === 'inj_system' && !alive.some(e => !e.st?.inject && !e.def?.ultra)) return -1;
     if (d.id === 'ds_r1' && b.player?.st?.focus) return -1;
-    if (d.id === 'ds_price' && !(ctx?.hasCostlyCardInHand)) return -1;
+    if (d.id === 'ds_price' && !dk.hasCostlyCardInHand) return -1;
     if (d.id === 'op_ghost' && (b.player?.st?.catcher || (ctx?.incomingDmg || 0) < 8)) return -1;
     if (d.id === 'op_focus' && b.player?.st?.focus) return -1;
     if (d.id === 'op_twin' && b.player?.st?.macro) return -1;
@@ -93,7 +98,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
 
     // `fork_upstream` (only reachable when `clone` copies it, since `fork_fork.pickOf` excludes `fork_upstream`):
     if (d.id === 'fork_upstream') {
-      const elig = ctx ? ctx.discardUpstreamEligible : (b.discard || []).length;
+      const elig = ctx ? (ch2.discardUpstreamEligible || 0) : (b.discard || []).length;
       return elig >= 2 && freeHandSlots >= 2 ? 130 + elig * 15 : -1;
     }
 
@@ -116,14 +121,14 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       else if (d.id === 't_zero') val += 160;
       else if (d.id === 'p_deploy') val += 155;
       else if (d.id === 'p_merge') val += 140;
-      else if (d.id === 'martyr') val += ctx?.hasPlayableRiir ? 145 : 120;
-      else if (d.id === 'own_system') val += ctx?.hasPlayableMove ? 125 : 90;
-      else if (d.id === 'arcmutex') val += ctx?.hasPlayableBorrow ? 125 : 90;
+      else if (d.id === 'martyr') val += ch1.hasPlayableRiir ? 145 : 120;
+      else if (d.id === 'own_system') val += ch1.hasPlayableMove ? 125 : 90;
+      else if (d.id === 'arcmutex') val += ch1.hasPlayableBorrow ? 125 : 90;
       else if (d.id === 'consensus') val += 115;
-      else if (d.id === 'p_shared') val += ctx?.isCoopBattle ? 115 : 25;
-      else if (d.id === 't_anchor') val += ctx?.isCoopBattle ? 110 : 25;
+      else if (d.id === 'p_shared') val += co.isCoopBattle ? 115 : 25;
+      else if (d.id === 't_anchor') val += co.isCoopBattle ? 110 : 25;
       else if (d.id === 'static_life') val += 95;
-      else if (d.id === 'x_runs') val += (ctx?.playerFlawCount || 0) >= 2 ? 120 : 40;
+      else if (d.id === 'x_runs') val += (ch1.playerFlawCount || 0) >= 2 ? 120 : 40;
       else if (d.id === 'x_blame') val += hasAnySelfDmgSource(b) ? 115 : 25;
       else val += 80 + Math.min(40, (st.v || 1) * 8);
     }
@@ -136,7 +141,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       val += (b.player.st.craft || 0) * 18;
     }
     if (d.id === 'p_restore' && fallenMate) val += 300;
-    if ((d.id === 'p_ward' || d.id === 'p_undo') && ctx?.mateInLethalDanger) val += 220;
+    if ((d.id === 'p_ward' || d.id === 'p_undo') && co.mateInLethalDanger) val += 220;
 
     // Real combat damage value (handles `d_important`, `d_select`, `ds_charge`, `x_rewrite`, `drop`, `fork_army`, `t_slam`, `t_switch`!)
     if (!soloUltra && (d.type === 'attack' || st.dmg != null || d.id === 'bench')) {
@@ -159,8 +164,8 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       (st.mb || 0) +
       ((d.pic || d.id) === 'matching' && b.anyAttack?.() ? (st.b2 || 0) : 0);
     if (blk > 0) {
-      const urgentBlk = needBlock >= 10 || (ctx?.tankSoakNeed || 0) >= 10 || ctx?.mateInLethalDanger;
-      val += blk * (urgentBlk ? 3.2 : (needBlock > 0 || (ctx?.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7));
+      const urgentBlk = needBlock >= 10 || (co.tankSoakNeed || 0) >= 10 || co.mateInLethalDanger;
+      val += blk * (urgentBlk ? 3.2 : (needBlock > 0 || (co.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7));
     }
     const en = d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last' ? 0 : (st.en || st.e || st.me || 0);
     const draw = Math.min((st.draw || 0) + (st.td || 0), Math.max(1, freeHandSlots));
@@ -174,12 +179,12 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     if ((st.heal || 0) + (st.th || 0) > 0 && playerHp < playerMaxHp) val += ((st.heal || 0) + (st.th || 0)) * 5;
     if (d.id === 'd_catch') val += !b.player?.st?.catcher && (b.enemies?.[0]?.key === 'free' || needBlock >= 8) ? 145 : 15;
     if (d.id === 'inj_system') val += alive.some(e => e.id === 'agent' && !e.st?.inject) ? 180 : 110;
-    if (d.id === 'p_canary' && (!ctx?.isCoopBattle || ctx?.aliveMates?.length > 0)) val += 125;
+    if (d.id === 'p_canary' && (!co.isCoopBattle || co.aliveMates?.length > 0)) val += 125;
     if (d.id === 'p_power') val += 135;
     if (d.id === 'p_pair' && freeHandSlots >= 1) val += 115;
     if (d.id === 'x_short') val += 105;
     if (d.id === 'ds_price') val += 140;
-    if (d.id === 'ds_roar' && (ctx?.hasUnrisenNonVulnZombie || ctx?.hasPlayableHighbeam)) val += 45;
+    if (d.id === 'ds_roar' && (dk.hasUnrisenNonVulnZombie || dk.hasPlayableHighbeam)) val += 45;
     if (d.id === 'ds_open') val += freeHandSlots >= 2 ? 145 : 40;
     if (d.id === 'ds_distill') val += freeHandSlots >= 2 ? 135 : 40;
     if (d.id === 'macro' && ctx?.hasPlayableAttack) val += 110;
@@ -192,9 +197,9 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       val += Math.min(st.max || 50, Math.floor(maxHpFoe / 2)) * 2.4;
     }
     if (d.id === 'fc_unplug' && (ctx?.incomingDmg || 0) > 0) val += 140;
-    if (d.id === 'fc_retract' && (ctx?.fakeInAllPiles || 0) > 0) val += 100 + Math.min(4, ctx.fakeInAllPiles) * 30;
+    if (d.id === 'fc_retract' && (ch3.fakeInAllPiles || 0) > 0) val += 100 + Math.min(4, ch3.fakeInAllPiles) * 30;
     if (d.id === 'lq_add') val += (st.liq || 2) * 35;
-    if (d.id === 'lq_51' && (ctx?.totalEnemyPride || 0) >= 2) val += Math.min(5, ctx.totalEnemyPride) * 35;
+    if (d.id === 'lq_51' && (ch3.totalEnemyPride || 0) >= 2) val += Math.min(5, ch3.totalEnemyPride) * 35;
     if (d.id === 'st_airdrop' && freeHandSlots >= 2) val += (st.cards || 2) * 45;
     if (d.id === 'bankrupt' && playerHp < playerMaxHp * 0.7) val += (playerMaxHp - playerHp) * 4;
     if (d.id === 'st_genesis' || d.id === 'st_diamond' || d.id === 'fc_debunk' || d.id === 'fc_archive' || d.id === 'lq_farm' || d.id === 'lv_perp' || d.id === 'lv_100x') val += 55;

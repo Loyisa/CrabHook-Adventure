@@ -1,7 +1,10 @@
 // Self-damage accounting, block/heal projection, and strict anti-suicide simulation.
 
 export function computeSelfHpCosts(b, ctx, { card, def, baseId, stats, bugs }) {
-  const { playerHp, playerGold, conflictCount, hasRuleAtk, hasRuleSkill, hasRuleMany } = ctx;
+  const { playerHp, playerGold, conflictCount } = ctx;
+  const hasRuleAtk = Boolean(ctx.ch2?.hasRuleAtk);
+  const hasRuleSkill = Boolean(ctx.ch2?.hasRuleSkill);
+  const hasRuleMany = Boolean(ctx.ch2?.hasRuleMany);
   const conflictPenalty = def.id === 'conflict' ? 0 : conflictCount;
   const opsCardTriggers = (def.type === 'attack' && b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
   const opsSelfHp1 =
@@ -71,13 +74,13 @@ export function simulateSurvival(H, S, helpers, b, alive, ctx, evalCtx, off, sel
     panicSellEndDmg,
     endTurnSelfDmg,
     hpReserve,
-    reactTriggerNext,
-    hasRuleSave,
     isLastStand,
     isLiveBattle,
     isImminentFoe,
-    sandwichFirstAtk,
   } = ctx;
+  const reactTriggerNext = Boolean(ctx.ch1Hard?.reactTriggerNext);
+  const hasRuleSave = Boolean(ctx.ch2?.hasRuleSave);
+  const sandwichFirstAtk = Boolean(ctx.ch3?.sandwichFirstAtk);
   const { card, def, baseId, stats, bugs, hasJsonBug, costNum, targetObj } = evalCtx;
   const {
     primaryDmg,

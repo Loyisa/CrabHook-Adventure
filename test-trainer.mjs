@@ -10,6 +10,7 @@ const SUITES = [
   { id: '05a-auto-core', load: () => import('./tests/05a-auto-core.mjs') },
   { id: '05b-auto-ch2-dark', load: () => import('./tests/05b-auto-ch2-dark.mjs') },
   { id: '05c-auto-ch3-ops-realtime', load: () => import('./tests/05c-auto-ch3-ops-realtime.mjs') },
+  { id: '05d-ordering-trace', load: () => import('./tests/05d-ordering-trace.mjs') },
   { id: '06-advisor', load: () => import('./tests/06-advisor.mjs') },
   { id: '07-coop', load: () => import('./tests/07-coop.mjs') },
 ];

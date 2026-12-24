@@ -3,24 +3,20 @@
 import { stripsBlock } from '../../cards/meta.js';
 
 export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
-  const {
-    playerHp,
-    playerMaxHp,
-    needBlock,
-    ultraFoe,
-    hasUnrisenNonVulnZombie,
-    darkBiteCount,
-    isCoopBattle,
-    fallenMate,
-    mateNeedsBlock,
-    mateInLethalDanger,
-    mateHasDebuff,
-    hasPlayableSelfDmg,
-    fakeInHand,
-    fakeInAllPiles,
-    daoQuorumFoe,
-    opOrderResetAvailable,
-  } = ctx;
+  const { playerHp, playerMaxHp, needBlock } = ctx;
+  const ultraFoe = ctx.ch2?.ultraFoe || null;
+  const hasUnrisenNonVulnZombie = Boolean(ctx.dark?.hasUnrisenNonVulnZombie);
+  const darkBiteCount = ctx.dark?.darkBiteCount || 0;
+  const isCoopBattle = Boolean(ctx.coop?.isCoopBattle);
+  const fallenMate = Boolean(ctx.coop?.fallenMate);
+  const mateNeedsBlock = Boolean(ctx.coop?.mateNeedsBlock);
+  const mateInLethalDanger = Boolean(ctx.coop?.mateInLethalDanger);
+  const mateHasDebuff = Boolean(ctx.coop?.mateHasDebuff);
+  const hasPlayableSelfDmg = Boolean(ctx.ch1Hard?.hasPlayableSelfDmg);
+  const fakeInHand = ctx.ch3?.fakeInHand || 0;
+  const fakeInAllPiles = ctx.ch3?.fakeInAllPiles || 0;
+  const daoQuorumFoe = ctx.ch3?.daoQuorumFoe || null;
+  const opOrderResetAvailable = Boolean(ctx.ops?.opOrderResetAvailable);
   const { def, normId, stats, costNum, targetObj, isCloneLoopPlay } = evalCtx;
   const {
     totalDmg,

@@ -9,6 +9,7 @@ import { opsMode } from './ops.js';
 import { coopMode } from './coop.js';
 import { realtimeMode } from './realtime.js';
 import { cloneLoopMode } from './cloneLoop.js';
+import { comboPlanner } from '../planners/comboPlanner.js';
 
 export const MODES = [
   ch1HardMode,
@@ -21,8 +22,8 @@ export const MODES = [
   cloneLoopMode,
 ];
 
-// Reserved extension slot for future multi-card planners (e.g., Phase 2 exact lethal / energy-budget planner).
-export const PLANNERS = [];
+// Thin local multi-card combination planners (exact lethal + unified threshold interrupts).
+export const PLANNERS = [comboPlanner];
 
 export function getActiveModes(b, core, S) {
   const active = [];

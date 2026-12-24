@@ -274,21 +274,7 @@ export function createAutoBattle(H, S, env = {}) {
       if (candidate) candidates.push(candidate);
     }
 
-    // Optional pluggable multi-card planner extension slot (Phase 2 ready)
-    for (const planner of PLANNERS) {
-      if (typeof planner?.plan === 'function') {
-        const planned = planner.plan({ H: effH, S, helpers, b, alive, ctx, candidates, debug });
-        if (planned) return finalizeAction(planned);
-      }
-    }
-
-    const orderRules = [];
-    for (const mode of ctx.activeModes) {
-      if (mode.orderRules?.length) orderRules.push(...mode.orderRules);
-    }
-    const { winner: best, trace: orderTrace } = selectBestCandidate(b, ctx, candidates, orderRules, { debug });
-
-    const buildTrace = winnerAction =>
+    const buildTrace = (winnerAction, orderTrace = null, plannerTrace = null) =>
       debug
         ? {
             activeModes: ctx.activeModes.map(m => m.id),
@@ -301,6 +287,7 @@ export function createAutoBattle(H, S, env = {}) {
               targetIdx: c.targetIdx,
               pickUid: c.pickUid,
             })),
+            planner: plannerTrace,
             orderEdges: orderTrace?.orderEdges || [],
             droppedCycles: orderTrace?.droppedCycles || [],
             winner: winnerAction
@@ -389,19 +376,49 @@ export function createAutoBattle(H, S, env = {}) {
       }
     }
 
-    // 6. Chapter 2 Tab completion (`copilot` replay / `deepseek` generate)
-    const locksOutTab = (ch2.craft || 0) === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
-    const canGenIgniteLoopNow = Boolean(
-      (cl.genIgniteCloneIdx ?? -1) >= 0 && best?.reason !== 'KILL ALL' && best?.reason !== 'CLEAR WAVE'
-    );
-    if (!best || locksOutTab || canGenIgniteLoopNow || best.score < 800) {
-      const tabAct = decideCh2TabAction(effH, S, helpers, b, alive, ctx, best, !best || locksOutTab);
-      if (tabAct) return finalizeAction(tabAct, buildTrace(tabAct));
+    // 5b. Thin local combination planners (exact multi-card lethal & unified threshold interrupts)
+    let plannerResult = null;
+    for (const planner of PLANNERS) {
+      if (typeof planner?.plan === 'function') {
+        plannerResult = planner.plan({ H: effH, S, helpers, b, alive, ctx, candidates, debug });
+        if (plannerResult?.action) break;
+      }
     }
 
-    // 7. Chapter 3 Leverage (`Tab` -> `b.pullLever()`)
-    const leverAct = decideCh3LeverAction(effH, S, helpers, b, alive, ctx, best);
-    if (leverAct) return finalizeAction(leverAct, buildTrace(leverAct));
+    let best = null;
+    let orderTrace = null;
+    const plannerTrace = plannerResult?.plannerTrace || null;
+
+    if (plannerResult?.action?.type === 'lever') {
+      return finalizeAction(plannerResult.action, buildTrace(plannerResult.action, null, plannerTrace));
+    }
+    if (plannerResult?.action?.type === 'play') {
+      best = plannerResult.action;
+    } else {
+      const orderRules = [];
+      for (const mode of ctx.activeModes) {
+        if (mode.orderRules?.length) orderRules.push(...mode.orderRules);
+      }
+      const dagRes = selectBestCandidate(b, ctx, candidates, orderRules, { debug });
+      best = dagRes.winner;
+      orderTrace = dagRes.trace;
+    }
+
+    // 6. Chapter 2 Tab completion (`copilot` replay / `deepseek` generate)
+    if (!plannerResult) {
+      const locksOutTab = (ch2.craft || 0) === 0 && (best?.card?.id === 'hand_offline' || best?.card?.id === 'tab_reject');
+      const canGenIgniteLoopNow = Boolean(
+        (cl.genIgniteCloneIdx ?? -1) >= 0 && best?.reason !== 'KILL ALL' && best?.reason !== 'CLEAR WAVE'
+      );
+      if (!best || locksOutTab || canGenIgniteLoopNow || best.score < 800) {
+        const tabAct = decideCh2TabAction(effH, S, helpers, b, alive, ctx, best, !best || locksOutTab);
+        if (tabAct) return finalizeAction(tabAct, buildTrace(tabAct, orderTrace, plannerTrace));
+      }
+
+      // 7. Chapter 3 Leverage (`Tab` -> `b.pullLever()`)
+      const leverAct = decideCh3LeverAction(effH, S, helpers, b, alive, ctx, best);
+      if (leverAct) return finalizeAction(leverAct, buildTrace(leverAct, orderTrace, plannerTrace));
+    }
 
     // 8. Play winning candidate card
     if (best) {
@@ -451,14 +468,14 @@ export function createAutoBattle(H, S, env = {}) {
         reason: best.reason || 'PLAY',
         dragging: false,
       };
-      return finalizeAction(playAct, buildTrace(playAct));
+      return finalizeAction(playAct, buildTrace(playAct, orderTrace, plannerTrace));
     }
 
     // Real-time Alameda / Dash battles have no End Turn button
     if (isRealtimeBattle) return null;
 
     const endAct = { type: 'end', reason: endReason() };
-    return finalizeAction(endAct, buildTrace(endAct));
+    return finalizeAction(endAct, buildTrace(endAct, orderTrace, plannerTrace));
   };
 
   const getBattleHint = ({ debug = false } = {}) => {

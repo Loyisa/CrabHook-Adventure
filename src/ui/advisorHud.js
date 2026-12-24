@@ -738,7 +738,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         const tr = hint.targetRect;
         const cx = Math.max(48, Math.min(window.innerWidth - 48, tr.cx));
         const targetReasons = new Set([
-          'KILL ALL', 'CLEAR WAVE', 'KILL', 'KILL +HEAL', 'KILL +1E',
+          'KILL ALL', 'LETHAL LINE', 'FULL ENERGY', 'CLEAR WAVE', 'KILL', 'KILL +HEAL', 'KILL +1E',
           'KILL +RESET', 'KILL +2E', 'KILL +DRAW', 'FLINCH SNIPER', 'BREAK TURRET', 'DELAY ALARM', 'POP VULN',
           'INTERRUPT', 'CRACK SHELL', 'STRIP BLOCK', 'ANTI-REVIVE',
           'APPLY VULN', 'WEAKEN FOE', 'CONFUSE', 'RESET LOOP', 'NO SPLIT', 'UNLOCK', 'REWRITE AI',

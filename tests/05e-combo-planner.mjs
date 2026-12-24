@@ -323,35 +323,42 @@ export async function run() {
   hint = autoApi.getBattleHint();
   check(hint.cardId === 'weak_skill' && hint.targetIdx === 2, `turn-based weak skips already-weak e1 to weaken attacking e2 (got target ${hint.targetIdx})`);
 
-  // 10. `op_order` kill energy reset unlocks 2nd-step lethal (`1E op_order` kills e0 -> refills to 3E -> `3E big_nuke` kills e1!)
-  autoCards.op_order = { id: 'op_order', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'kill', kw: [], n: { dmg: 12 } };
+  // 10. V13 `op_order` kill bounce (`card.back -> 0E free` in hand!):
+  // 10a. Single `op_order` (3E, 28 dmg) kills e0 (25 HP) -> bounces back at 0E -> kills e1 (26 HP) = exact 2-step 1-card lethal!
+  autoCards.op_order = { id: 'op_order', ops: true, type: 'attack', target: 'enemy', cost: 3, rarity: 'legendary', school: 'kill', kw: [], n: { dmg: 28 } };
   autoCards.big_nuke = { id: 'big_nuke', type: 'attack', target: 'enemy', cost: 3, rarity: 'epic', school: 'neutral', kw: [], n: { dmg: 35 } };
   resetBattle({
-    energy: 1,
+    energy: 3,
     maxEnergy: 3,
     run: { ops: true },
     enemies: [
-      { i: 0, id: 'e0', hp: 10, maxHp: 30, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 25, times: 1 }, def: {} },
-      { i: 1, id: 'e1', hp: 30, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 25, times: 1 }, def: {} },
+      { i: 0, id: 'e0', hp: 25, maxHp: 30, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 25, times: 1 }, def: {} },
+      { i: 1, id: 'e1', hp: 26, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 25, times: 1 }, def: {} },
     ],
     hand: [
       { uid: 150, id: 'borrowck' },
       { uid: 151, id: 'op_order' },
-      { uid: 152, id: 'big_nuke' },
     ],
   });
   hint = autoApi.getBattleHint({ debug: true });
-  check(hint.cardId === 'op_order' && hint.targetIdx === 0, `op_order kill-reset lethal kills e0 first (got ${hint.cardId}->${hint.targetIdx})`);
-  check(hint.trace?.planner?.kind === 'lethal', 'op_order reset sequence solved as lethal by comboPlanner');
+  check(hint.cardId === 'op_order' && hint.targetIdx === 0, `op_order 0E bounce kills e0 first (got ${hint.cardId}->${hint.targetIdx})`);
+  check(hint.trace?.planner?.kind === 'lethal', 'op_order bounce double-kill solved as lethal by comboPlanner');
   check(
-    hint.trace.planner.steps.map(s => s.cardId).join('>') === 'op_order>big_nuke',
-    `traces exact op_order>big_nuke lethal plan (got ${hint.trace.planner.steps.map(s => s.cardId).join('>')})`
+    hint.trace.planner.steps.map(s => `${s.cardId}@${s.targetIdx}`).join('>') === 'op_order@0>op_order@1',
+    `traces exact op_order@0>op_order@1 bounce lethal (got ${hint.trace.planner.steps.map(s => `${s.cardId}@${s.targetIdx}`).join('>')})`
   );
 
-  // When `flags.again` is already spent, `op_order` does NOT falsely claim energy refill lethal!
+  // 10b. `op_order` does NOT refill energy for OTHER 3E cards (e1 = 33 HP > 28 dmg -> big_nuke is unaffordable at 0E!)
+  ab.enemies[1].hp = 33;
+  ab.hand.push({ uid: 152, id: 'big_nuke' });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.trace?.planner === null, 'does NOT hallucinate op_order refilling energy to cast 3E big_nuke');
+
+  // 10c. When `flags.again` is already spent, `op_order` does NOT bounce a 2nd time!
+  ab.enemies[1].hp = 26;
   ab.flags = { again: true };
   hint = autoApi.getBattleHint({ debug: true });
-  check(hint.trace?.planner === null, 'does not claim op_order reset lethal when flags.again is already used');
+  check(hint.trace?.planner === null, 'does not claim op_order bounce lethal when flags.again is already used');
 
   // 11. Safe Ch3 `pullLever` inside `planThresholdInterrupt` (tsla brakes, perp+mysql, and unsafe-margin refusal!)
   resetBattle({
@@ -475,6 +482,135 @@ export async function run() {
   ab.enemies[0].cd = 1.4;
   hint = autoApi.getBattleHint();
   check(hint?.cardId === 'small_blk', `realtime plays 1E small_blk immediately when strike is imminent at cd=1.4s (got ${hint?.cardId})`);
+
+  // 15. `op_tempo` (0E +hitsThisTurn energy) + `op_breath` / `lq_51` + `lq_run` dynamic scaling + `lq_flash` safety in comboPlanner!
+  autoCards.op_tempo = { id: 'op_tempo', ops: true, type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'shade', kw: ['exhaust'], n: { draw: 0 } };
+  autoCards.op_breath = { id: 'op_breath', ops: true, type: 'attack', target: 'enemy', cost: 2, rarity: 'rare', school: 'kill', kw: [], n: { dmg: 12, per: 6 }, dyn: (b, t) => ({ dmg: t.dmg + t.per * (b.playedThisTurn || 0) }) };
+  autoCards.lq_51 = { id: 'lq_51', type: 'skill', target: 'all', cost: 1, rarity: 'legendary', school: 'pool', kw: ['exhaust'], n: { max: 5 } };
+  autoCards.lq_run = { id: 'lq_run', type: 'attack', target: 'all', cost: 2, rarity: 'epic', school: 'pool', kw: [], n: { dmg: 12, per: 3 }, dyn: (b, t) => ({ dmg: t.dmg + t.per * Math.max(0, b.player?.st?.liq || 0) }) };
+
+  // `op_stab (1E, 8) -> op_stab (1E, 8) -> op_tempo (0E, +2E!) -> op_breath (2E, 12 + 6*3 = 30)` = 46 >= 44 HP lethal!
+  resetBattle({
+    energy: 2,
+    run: { ops: true },
+    enemies: [{ i: 0, id: 'e0', hp: 44, maxHp: 60, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 28, times: 1 }, def: {} }],
+    hand: [
+      { uid: 200, id: 'borrowck' },
+      { uid: 201, id: 'op_stab' },
+      { uid: 202, id: 'op_stab' },
+      { uid: 203, id: 'op_tempo' },
+      { uid: 204, id: 'op_breath' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.cardId === 'op_stab' && hint.trace?.planner?.kind === 'lethal', `op_tempo+op_breath lethal chains op_stab>op_stab>op_tempo>op_breath (got ${hint.cardId}/${hint.trace?.planner?.kind})`);
+  check(
+    hint.trace.planner.steps.map(s => s.cardId).join('>') === 'op_stab>op_stab>op_tempo>op_breath',
+    `traces exact op_tempo+op_breath plan (got ${hint.trace.planner.steps.map(s => s.cardId).join('>')})`
+  );
+
+  // `lq_51` steals 4 enemy pride -> `+4 liq` -> `lq_run` scales `12 -> 12 + 3*4 = 24 >= 23` AoE lethal!
+  resetBattle({
+    energy: 3,
+    ch3: true,
+    enemies: [
+      { i: 0, id: 'e0', hp: 23, maxHp: 40, block: 0, alive: true, st: { pride: 2 }, key: 'atk', move: { dmg: 22, times: 1 }, def: {} },
+      { i: 1, id: 'e1', hp: 23, maxHp: 40, block: 0, alive: true, st: { pride: 2 }, key: 'atk', move: { dmg: 22, times: 1 }, def: {} },
+    ],
+    hand: [
+      { uid: 205, id: 'borrowck' },
+      { uid: 206, id: 'lq_51' },
+      { uid: 207, id: 'lq_run' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.cardId === 'lq_51' && hint.trace?.planner?.kind === 'lethal', `lq_51+lq_run steals pride into liq for AoE lethal (got ${hint.cardId}/${hint.trace?.planner?.kind})`);
+
+  // `lq_flash` unpaid flash-loan safety in `planThresholdInterrupt`: refuses suicidal `lq_flash` interrupt when 10 HP - 8 unpaid flash = 2 <= 4!
+  resetBattle({
+    energy: 0,
+    ch3: true,
+    player: { hp: 10, maxHp: 75, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'tsla', hp: 90, maxHp: 90, block: 0, alive: true, st: { brakes: 30 }, key: 'ram', move: { dmg: 24, times: 1 }, def: {} }],
+    hand: [
+      { uid: 208, id: 'lq_flash' },
+      { uid: 209, id: 'move_heavy' },
+      { uid: 210, id: 'move_heavy' },
+      { uid: 211, id: 'println' }, // 3 cards = 3E spent -> 0E left -> 8 unpaid flash dmg -> 10-8 = 2 HP!
+    ],
+  });
+  // Keep only 2E of cards (`move_heavy` + `move_heavy` = 34 >= 30) so 1E remains -> SAFE (0 unpaid flash);
+  // then make `move_heavy` + `lv_whale` (1+2 = 3E -> 0E left -> 8 unpaid flash -> 2 HP <= 4) -> UNSAFE!
+  ab.hand = [
+    { uid: 208, id: 'lq_flash' },
+    { uid: 209, id: 'move_heavy' },
+    { uid: 210, id: 'lv_whale' }, // 1 + 2 = 3E spent -> 0E left -> 8 flash dmg -> 2 HP <= 4 (Wait: baselineProjHp is 10 - 24 = -14! So 2 HP > -14 SAVES LIFE!)
+  ];
+  // Now test when baseline survives (e.g. `borrowck` 12 blk or enemy hits for 4? No, `tsla` hits for 12 and player has 10 block -> baselineProjHp = 8 > 2 HP!)
+  ab.player.block = 10;
+  ab.enemies[0].move.dmg = 12; // baseline unblocked = 2 -> baselineProjHp = 8; with lq_flash spending all 3E -> projHp = 10 - 8 = 2 <= 4 and 2 < 8 -> REJECTED!
+  hint = autoApi.getBattleHint({ debug: true });
+  check(hint.trace?.planner === null, `refuses lq_flash interrupt that leaves 2 HP vs 8 HP baseline due to unpaid flash debt (got ${hint.cardId}/${hint.trace?.planner?.kind})`);
+
+  // 16. `clippy` & `t_breaker` skip already-weakened attacking enemy to weaken non-weak attacking enemy!
+  autoCards.clippy = { id: 'clippy', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'riir', kw: [], n: { block: 6, weak: 1 } };
+  autoCards.t_breaker = { id: 't_breaker', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'tank', kw: [], n: { block: 7, weak: 2 } };
+  resetBattle({
+    energy: 1,
+    enemies: [
+      { i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, alive: true, st: { weak: 2 }, key: 'atk', move: { dmg: 22, times: 1 }, def: {} },
+      { i: 1, id: 'e1', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 16, times: 1 }, def: {} },
+    ],
+    hand: [{ uid: 220, id: 'clippy' }],
+  });
+  hint = autoApi.getBattleHint();
+  check(hint.cardId === 'clippy' && hint.targetIdx === 1, `clippy skips already-weak e0 to weaken attacking e1 (got target ${hint.targetIdx})`);
+
+  ab.hand = [{ uid: 221, id: 't_breaker' }];
+  hint = autoApi.getBattleHint();
+  check(hint.cardId === 't_breaker' && hint.targetIdx === 1, `t_breaker skips already-weak e0 to weaken attacking e1 (got target ${hint.targetIdx})`);
+
+  // 17. `st_cold` skips `stay` (`st_hodl`) & `borrow` (`mut_borrow`) to freeze unplayable 2E `lv_whale`,
+  //     AND `ch3:preserve-cold` preserves an already-cold card from casual non-urgent play!
+  autoCards.st_hodl = { id: 'st_hodl', type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'stake', kw: ['stay'], n: { block: 6, grow: 5 } };
+  resetBattle({
+    energy: 1,
+    ch3: true,
+    enemies: [{ i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} }],
+    hand: [
+      { uid: 230, id: 'st_cold' },
+      { uid: 231, id: 'st_hodl' },
+      { uid: 232, id: 'mut_borrow' },
+      { uid: 233, id: 'lv_whale' },
+    ],
+  });
+  hint = autoApi.getBattleHint();
+  check(hint.cardId === 'st_cold' && hint.pickUid === 233, `st_cold freezes 2E lv_whale instead of stay st_hodl or borrow mut_borrow (got pick ${hint.pickUid})`);
+
+  // Preserve `cold: true` card when battle is non-urgent (enemy idle, non-lethal)
+  resetBattle({
+    energy: 2,
+    ch3: true,
+    enemies: [{ i: 0, id: 'e0', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'wait', move: null, def: {} }],
+    hand: [{ uid: 234, id: 'lv_whale', cold: true }],
+  });
+  hint = autoApi.getBattleHint();
+  check(hint.type === 'end', `preserves cold-marked lv_whale for next-turn -1 cost when non-urgent (got ${hint.type}/${hint.cardId})`);
+
+  // 18. `lv_100x` plays BEFORE `lv_whale` when `levers === 0` and both affordable (unlocks 2x lever immediately!)
+  autoCards.lv_100x = { id: 'lv_100x', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'lever', kw: [], n: { v: 1 } };
+  resetBattle({
+    energy: 3,
+    ch3: true,
+    levers: 0,
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, alive: true, st: {}, key: 'wait', move: null, def: {} }],
+    hand: [
+      { uid: 240, id: 'lv_whale' },
+      { uid: 241, id: 'lv_100x' },
+    ],
+  });
+  hint = autoApi.getBattleHint();
+  check(hint.cardId === 'lv_100x', `plays lv_100x (+1 lever) BEFORE lv_whale when levers === 0 (got ${hint.cardId})`);
 
   console.log(`  [PASS] all ${passed} comboPlanner & tactical optimization assertions passed!`);
 }

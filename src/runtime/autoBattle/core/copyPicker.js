@@ -288,14 +288,24 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       return candidates[0].uid;
     }
     if (def.id === 'st_cold') {
-      // Cold-wallet retain with -1 cost next turn: prefer expensive bombs, unplayable cards, or growing `st_hodl`!
+      // Cold-wallet retain with -1 cost next turn: prefer expensive unplayable cards!
+      // In V13 endTurn, `kw: ['stay']` (e.g. `st_hodl`) & `diamond` short-circuit before `c.cold` (0 discount!),
+      // and `kw: ['borrow']` already retains & discounts -1 cost for free.
+      const coldCost = Number(b.cost(card)) || 0;
+      const remAfterCold = Math.max(0, (b.energy || 0) - coldCost);
       const coldVal = c => {
         const d = CARDS?.[c.id];
         if (!d || d.type === 'junk' || c.neg || c.temp) return -100;
         const curC = Number(b.cost(c)) || 0;
-        const unplayableBonus = !b.canPlay(c) ? 60 : 0;
+        const wastedCold = Boolean(
+          c.cold ||
+            d.kw?.includes('stay') ||
+            d.kw?.includes('borrow') ||
+            b.player?.st?.diamond
+        );
+        const unplayableBonus = !b.canPlay(c) || curC > remAfterCold ? 70 : 0;
         const val = Math.max(0, evalCopyTargetValue(b, c, ctx));
-        return curC * 45 + unplayableBonus + val * 0.5 + (d.id === 'st_hodl' ? 40 : 0);
+        return curC * 45 + unplayableBonus + val * 0.5 - (wastedCold ? 120 : 0);
       };
       const sorted = others.slice().sort((a, c) => coldVal(c) - coldVal(a));
       return sorted[0].uid;

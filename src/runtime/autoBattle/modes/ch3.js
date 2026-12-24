@@ -388,8 +388,17 @@ export const ch3Mode = {
     if (def.id === 'st_stake' && ctx.needBlock === 0) c.score += 65;
     if (def.id === 'st_cold' && pickUid != null) {
       const picked = b.hand.find(x => x.uid === pickUid);
+      const pDef = picked ? CARDS[picked.id] : null;
       const pCost = picked ? Number(b.cost(picked)) || 0 : 0;
-      if (picked && (pCost >= 2 || picked.id === 'st_hodl')) c.score += 75 + Math.min(3, pCost) * 25;
+      const coldWorks = Boolean(
+        picked &&
+          pDef &&
+          !picked.cold &&
+          !pDef.kw?.includes('stay') &&
+          !pDef.kw?.includes('borrow') &&
+          !b.player?.st?.diamond
+      );
+      if (coldWorks && pCost >= 2) c.score += 75 + Math.min(3, pCost) * 25;
     }
     if (def.id === 'bankrupt' && ctx.playerHp < ctx.playerMaxHp) {
       const missing = ctx.playerMaxHp - ctx.playerHp;
@@ -414,7 +423,24 @@ export const ch3Mode = {
   postScore({ H, b }, ctx, c) {
     if (c.specialHandled) return;
     const ch3 = ctx.ch3;
-    const { def, stats, costNum, off, surv } = c;
+    const { card, def, stats, costNum, off, surv } = c;
+    if (
+      card.cold &&
+      !ctx.isLiveBattle &&
+      !off.killsAll &&
+      !off.clearsCurrentWave &&
+      !off.killsThreat &&
+      !off.interruptsLunge &&
+      !off.interruptsMysql &&
+      !off.flinchesSniper &&
+      !off.cracksIndieShell &&
+      !(ctx.needBlock > 0 && surv.cardBlockNow > 0) &&
+      c.score > 0 &&
+      c.score < 260
+    ) {
+      c.abort = 'ch3:preserve-cold';
+      return;
+    }
     if (ch3.flashLoanDebt > 0 && !off.killsAll && costNum > 0 && b.energy - costNum < ch3.flashLoanDebt && c.score < 240 && !H.cfg.godMode) {
       c.score -= 220;
     }
@@ -426,6 +452,21 @@ export const ch3Mode = {
   },
 
   orderRules: [
+    // Play `lv_100x` (+1 lever immediately) BEFORE heavy lever payoffs when `levers === 0` and both affordable
+    {
+      id: 'ch3:lv-100x-before-lever-payoff',
+      priority: 85,
+      inheritScore: true,
+      before: (a, ctx) => a.def.id === 'lv_100x' && (ctx.b.levers || 0) === 0 && (ctx.b.lever || 0) === 0,
+      after: c =>
+        Boolean(
+          c.def.id !== 'lv_100x' &&
+            (c.def.whale ||
+              c.def.id === 'lv_hedge' ||
+              c.def.id === 'lv_long' ||
+              (c.def.type === 'attack' && (c.stats.dmg || 0) >= 14))
+        ),
+    },
     // Active lever: let heavy attack consume 2x lever BEFORE `lv_stop` when safe & both affordable
     {
       id: 'ch3:heavy-atk-before-lv-stop',

@@ -1,7 +1,7 @@
 // Thin local multi-card combination planner (Phase 2 extension plugged into `PLANNERS`).
 // Solves deterministic 2-4 card sequences that single-card scoring + DAG cannot see:
-//   1. `planMultiCardLethal`: exact multi-card full-battle kill (energy + amp/vuln/lever + attacks + `op_order` reset)
-//   2. `planThresholdInterrupt`: unified multi-card interrupt for `lunge`, `sniper`, `mysql`, `tsla`, `hotlist`, `indie`/`spcx` (incl. safe Ch3 lever)
+//   1. `planMultiCardLethal`: exact multi-card full-battle kill (energy + amp/vuln/lever + `op_order` 0E bounce + `op_tempo` + dyn scalers)
+//   2. `planThresholdInterrupt`: unified multi-card interrupt for `lunge`, `sniper`, `mysql`, `tsla`, `hotlist`, `indie`/`spcx` (incl. safe Ch3 lever & flash debt)
 //   3. `planEnergyBudget`: exact mixed-cost pure-attack energy packer (incl. `flash` loan reserve & `rule_save`)
 // Reuses core `estimateCardDamage` & `computeSelfHpCosts` directly — zero simulation drift, <0.2ms bounded search.
 
@@ -108,9 +108,50 @@ function getSimStats(b, entry, state, init) {
   if (def.id === 'drop' && state.exhaustDelta > 0) {
     cloneIfNeeded();
     out.dmg = (out.dmg || 0) + (out.per || 4) * state.exhaustDelta;
+  } else if (def.id === 'raii' && state.exhaustDelta > 0) {
+    cloneIfNeeded();
+    out.block = (out.block || 0) + (out.per || 3) * state.exhaustDelta;
   } else if (def.id === 'fork_army' && state.playedThisTurn !== init.playedThisTurn) {
     cloneIfNeeded();
     out.times = state.playedThisTurn + 1;
+  } else if (def.id === 'op_chain' && state.hitsThisTurn !== init.hitsThisTurn) {
+    cloneIfNeeded();
+    out.times = 1 + state.hitsThisTurn;
+  } else if (def.id === 'op_breath' && state.playedThisTurn !== init.playedThisTurn) {
+    cloneIfNeeded();
+    out.dmg = (out.dmg || 0) + (out.per || 6) * (state.playedThisTurn - init.playedThisTurn);
+  } else if (def.id === 'op_dip' && state.playerHp !== init.playerHp) {
+    const per = out.per || 4;
+    const delta =
+      Math.floor(Math.max(0, init.playerMaxHp - state.playerHp) / per) -
+      Math.floor(Math.max(0, init.playerMaxHp - init.playerHp) / per);
+    if (delta !== 0) {
+      cloneIfNeeded();
+      out.dmg = Math.max(0, (out.dmg || 0) + delta);
+    }
+  } else if (def.id === 'st_dip' && state.playerHp !== init.playerHp) {
+    const delta =
+      Math.floor(Math.max(0, init.playerMaxHp - state.playerHp) / 5) -
+      Math.floor(Math.max(0, init.playerMaxHp - init.playerHp) / 5);
+    if (delta !== 0) {
+      cloneIfNeeded();
+      out.dmg = Math.max(0, (out.dmg || 0) + delta);
+    }
+  } else if (def.id === 'lq_run' && state.liq !== init.liq) {
+    const delta = Math.max(0, state.liq) - Math.max(0, init.liq);
+    if (delta !== 0) {
+      cloneIfNeeded();
+      out.dmg = Math.max(0, (out.dmg || 0) + (out.per || 3) * delta);
+    }
+  } else if (def.id === 'hand_refactor' && state.craft !== init.craft) {
+    cloneIfNeeded();
+    out.dmg = Math.max(0, (out.dmg || 0) + (out.per || 3) * (state.craft - init.craft));
+  } else if (def.id === 'hand_kata' && (state.craft >= 3) !== (init.craft >= 3)) {
+    cloneIfNeeded();
+    out.times = Math.max(1, (out.times || 2) + (state.craft >= 3 ? 1 : -1));
+  } else if (def.id === 'd_select' && state.handLen !== init.handLen) {
+    cloneIfNeeded();
+    out.times = Math.max(1, state.handLen - 1);
   } else if ((def.id === 't_slam' || def.id === 't_switch') && state.playerBlock !== init.playerBlock) {
     cloneIfNeeded();
     out.dmg = state.playerBlock;
@@ -131,7 +172,7 @@ function getSimStats(b, entry, state, init) {
 }
 
 function getSimCardCost(b, entry, state, init) {
-  if (state.allFree) return 0;
+  if (state.allFree || state.freeOrderPoolIdx === entry._poolIdx) return 0;
   if (entry.rawCost === 'X') return state.energy > 0 ? state.energy : Infinity;
   let c = entry.baseCostNum;
   if (entry.hasN2) c += state.playedThisTurn - init.playedThisTurn;
@@ -153,6 +194,7 @@ function buildEnemySnap(b, helpers, e) {
     weak: e.st?.weak || 0,
     confuse: e.st?.confuse || 0,
     riir: e.st?.riir || 0,
+    pride: e.st?.pride || 0,
     slim: Boolean(e.slim),
     naked: Boolean(e.naked),
     lunge: e.st?.lunge || 0,
@@ -171,7 +213,7 @@ function buildEnemySnap(b, helpers, e) {
     slim: snap.slim,
     naked: snap.naked,
     alive: snap.hp > 0,
-    st: { ...(e.st || {}), vuln: snap.vuln, weak: snap.weak, confuse: snap.confuse, shell: snap.shell, riir: snap.riir },
+    st: { ...(e.st || {}), vuln: snap.vuln, weak: snap.weak, confuse: snap.confuse, shell: snap.shell, riir: snap.riir, pride: snap.pride },
   };
   return snap;
 }
@@ -185,7 +227,7 @@ function cloneEnemySnap(se) {
     slim: c.slim,
     naked: c.naked,
     alive: c.hp > 0,
-    st: { ...(se.ref.st || {}), vuln: c.vuln, weak: c.weak, confuse: c.confuse, shell: c.shell, riir: c.riir },
+    st: { ...(se.ref.st || {}), vuln: c.vuln, weak: c.weak, confuse: c.confuse, shell: c.shell, riir: c.riir, pride: c.pride },
   };
   return c;
 }
@@ -201,6 +243,7 @@ function refreshView(se) {
   se.view.st.confuse = se.confuse;
   se.view.st.shell = se.shell;
   se.view.st.riir = se.riir;
+  se.view.st.pride = se.pride;
 }
 
 function allEnemiesDead(state, isPurgeBoss) {
@@ -246,9 +289,10 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
 
     const immediateEn = CONDITIONAL_ENERGY.has(def.id) ? 0 : (baseStats.en || baseStats.e || 0);
     const isAttack = def.type === 'attack' || baseStats.dmg != null || baseId === 'bench';
-    const isEnergy = immediateEn > baseCostNum || def.id === 'ds_price' || normId === 'dk_generator';
+    const isEnergy = immediateEn > baseCostNum || def.id === 'ds_price' || def.id === 'op_tempo' || normId === 'dk_generator';
     const isAmp = Boolean(
       (baseStats.vuln || 0) > 0 ||
+        (baseStats.craft || 0) > 0 ||
         def.id === 'x_mock' ||
         def.id === 'ds_r1' ||
         def.id === 'op_focus' ||
@@ -260,10 +304,8 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
         (def.id === 'op_reap' && ctx.playerHp < ctx.playerMaxHp) ||
         def.id === 'd_btw' ||
         def.id === 'x_readme' ||
-        def.id === 'dk_paper' ||
-        def.id === 'hand_comment' ||
-        def.id === 'hand_offline' ||
         def.id === 'lq_add' ||
+        (def.id === 'lq_51' && (ctx.ch3?.totalEnemyPride || 0) > 0) ||
         def.id === 'x_blame' ||
         ((baseStats.confuse || 0) > 0 && b.hand.some(x => x.id === 'inj_jail')) ||
         ((baseStats.weak || 0) > 0 && b.hand.some(x => x.id === 'p_suite'))
@@ -279,11 +321,12 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
     // Static priority for branch ordering (enablers & energy first -> heavy / 0E attacks -> cheap attacks)
     let prio = 0;
     if (def.id === 'ds_price') prio = 120;
+    else if (def.id === 'op_tempo') prio = 92;
     else if (isEnergy) prio = 110 + immediateEn * 5;
     else if (isAmp && !isAttack) prio = 95;
     else if (isAmp && isAttack) prio = 85;
     else if (isSlamBlock) prio = 80;
-    else prio = 40 + (baseStats.dmg || 0) * (baseStats.times || 1) + (baseCostNum === 0 ? 18 : 0) + (def.id === 'op_order' && !b.flags?.again ? 18 : 0);
+    else prio = 40 + (baseStats.dmg || 0) * (baseStats.times || 1) + (baseCostNum === 0 ? 18 : 0) + (def.id === 'op_order' && !b.flags?.again ? 24 : 0);
 
     pool.push({
       card,
@@ -318,7 +361,8 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   const cost = getSimCardCost(b, entry, state, init);
   if (cost > state.energy) return null;
   if (entry.rawCost === 'X' && state.energy <= 0) return null;
-  if (def.id === 'x_short' && (b.hand.length - state.steps.filter(s => s.type === 'play').length > 3 || state.focus)) return null;
+  if (def.id === 'op_tempo' && state.hitsThisTurn <= 0) return null;
+  if (def.id === 'x_short' && (state.handLen > 3 || state.focus)) return null;
   if ((def.id === 't_slam' || def.id === 't_switch' || def.id === 't_double') && state.playerBlock <= 0) return null;
 
   const stats = getSimStats(b, entry, state, init);
@@ -361,7 +405,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
 
   let nextHp = state.playerHp - selfCosts.preDamageSelfHp;
   let nextBlock = state.playerBlock;
-  let nextEnergy = state.energy - cost + entry.immediateEn;
+  let nextEnergy = state.energy - cost + entry.immediateEn + (def.id === 'op_tempo' ? state.hitsThisTurn : 0);
   let nextLight = state.light - lightCost + (normId === 'dk_generator' ? 40 : 0);
   let nextPlayed = state.playedThisTurn + 1;
   let nextHits = state.hitsThisTurn + (def.type === 'attack' ? 1 : 0);
@@ -377,11 +421,15 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   let nextReap = state.reap;
   let nextLever = state.lever;
   let nextLevered = state.levered;
-  let nextOrderResetAvail = state.orderResetAvail;
+  let nextOrderBounceAvail = state.orderBounceAvail;
+  let nextFreeOrderPoolIdx = state.freeOrderPoolIdx === entry._poolIdx ? -1 : state.freeOrderPoolIdx;
+  let nextFlash = state.flash + (def.id === 'lq_flash' ? 1 : 0);
   let nextKeyed = state.keyed;
   let nextUsbUsed = state.usbUsed || Boolean(init.hasUsb && typeof entry.defBaseCost === 'number' && entry.defBaseCost >= 2);
   let nextAllFree = state.allFree || def.id === 'ds_price';
   let nextExhaustDelta = state.exhaustDelta + (entry.isExhaust ? 1 : 0);
+  let nextUsedMask = state.usedMask | (1 << entry._poolIdx);
+  let bouncedOrder = false;
 
   // `op_pain` pride gain from self-damage ops card
   if (nextOpPain > 0 && selfCosts.opsSelfHp > 0) {
@@ -560,13 +608,15 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     }
   }
 
-  // On-kill energy rewards (`ds_upper`, `op_last`, `op_order` once-per-turn full energy reset)
+  // On-kill rewards: `ds_upper` (+1E), `op_last` (+en), and `op_order` (returns ITSELF to hand as 0-cost `free`, once per turn!)
   if (anyKill) {
     if (def.id === 'ds_upper') nextEnergy += 1;
     else if (def.id === 'op_last') nextEnergy += stats.en || 1;
-    else if (def.id === 'op_order' && nextOrderResetAvail) {
-      nextEnergy = Math.max(nextEnergy, b.maxEnergy || 3);
-      nextOrderResetAvail = false;
+    else if (def.id === 'op_order' && nextOrderBounceAvail) {
+      nextOrderBounceAvail = false;
+      nextFreeOrderPoolIdx = entry._poolIdx;
+      nextUsedMask = state.usedMask & ~(1 << entry._poolIdx);
+      bouncedOrder = true;
     }
   }
 
@@ -588,7 +638,24 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   if (stats.craft) nextCraft += stats.craft;
   if (def.id === 'hand_masterpiece') nextCraft *= 2;
   if (def.id === 'lq_add') nextLiq += stats.liq || 2;
-  if (def.id === 'lq_drain') nextLiq += 1;
+  if (def.id === 'lq_drain') {
+    nextLiq += stats.liq || 1;
+    if (nextTarget && nextTarget.hp > 0 && nextTarget.pride > 0) {
+      nextTarget.pride = Math.max(0, nextTarget.pride - (stats.liq || 1));
+      refreshView(nextTarget);
+    }
+  }
+  if (def.id === 'lq_51') {
+    let stolen = 0;
+    for (const se of nextEnemies) {
+      if (se.hp > 0 && se.pride > 0) {
+        stolen += se.pride;
+        se.pride = 0;
+        refreshView(se);
+      }
+    }
+    if (stolen > 0) nextLiq += Math.min(stats.max || 5, stolen);
+  }
   if (def.id === 'x_blame') nextBlame += stats.mul || 2;
   if (entry.hasLimit && !b.has?.('headphone')) nextWeak = 1;
 
@@ -640,14 +707,17 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     reap: nextReap,
     lever: nextLever,
     levered: nextLevered,
-    orderResetAvail: nextOrderResetAvail,
+    orderBounceAvail: nextOrderBounceAvail,
+    freeOrderPoolIdx: nextFreeOrderPoolIdx,
+    flash: nextFlash,
+    handLen: Math.max(0, state.handLen - (bouncedOrder ? 0 : 1)),
     keyed: nextKeyed,
     usbUsed: nextUsbUsed,
     allFree: nextAllFree,
     exhaustDelta: nextExhaustDelta,
     halted: entry.hasHalt,
     enemies: nextEnemies,
-    usedMask: state.usedMask | (1 << entry._poolIdx),
+    usedMask: nextUsedMask,
     steps: [
       ...state.steps,
       {
@@ -668,6 +738,10 @@ function createInitialState(b, helpers, alive, ctx) {
   const init = {
     exhaustLen: b.far ? (b.exhaustCount || 0) : (b.exhaust?.length || 0),
     playedThisTurn: b.playedThisTurn || 0,
+    hitsThisTurn: b.flags?.hits || 0,
+    handLen: b.hand?.length || 0,
+    playerHp: ctx.playerHp,
+    playerMaxHp: ctx.playerMaxHp,
     playerBlock: ctx.curBlock,
     lever: b.lever || 0,
     pride: b.player?.st?.pride || 0,
@@ -690,6 +764,7 @@ function createInitialState(b, helpers, alive, ctx) {
     light: b.run?.dark?.light ?? 100,
     playedThisTurn: b.playedThisTurn || 0,
     hitsThisTurn: b.flags?.hits || 0,
+    handLen: b.hand?.length || 0,
     focus: b.player?.st?.focus || 0,
     macro: b.player?.st?.macro || 0,
     four: b.player?.st?.four || 0,
@@ -702,7 +777,9 @@ function createInitialState(b, helpers, alive, ctx) {
     reap: b.player?.st?.reap || 0,
     lever: b.lever || 0,
     levered: Boolean(b.flags?.levered),
-    orderResetAvail: Boolean(!b.flags?.again),
+    orderBounceAvail: Boolean(!b.flags?.again),
+    freeOrderPoolIdx: -1,
+    flash: b.player?.st?.flash || 0,
     keyed: Boolean(b.flags?.keyed),
     usbUsed: Boolean(b.flags?.usb),
     allFree: false,
@@ -754,7 +831,8 @@ function planMultiCardLethal({ H, S, helpers, b, alive, ctx, candidates, debug }
   const wantBlockForSlam = b.hand.some(c => (c.id === 't_slam' || c.id === 't_switch') && !c.neg);
   const canPullLever = Boolean(b.ch3 && !ctx.isLiveBattle && typeof b.canLever === 'function' && b.canLever());
   const pool = buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam);
-  if (pool.length < (canPullLever ? 1 : 2)) return null;
+  const hasOrderBounce = Boolean(!b.flags?.again && pool.some(p => p.def.id === 'op_order'));
+  if (pool.length < (canPullLever || hasOrderBounce ? 1 : 2)) return null;
   if (!pool.some(p => p.isAttack || p.def.id === 'x_blame')) return null;
   for (let i = 0; i < pool.length; i++) pool[i]._poolIdx = i;
   const { init, state: root } = createInitialState(b, helpers, alive, ctx);
@@ -765,7 +843,7 @@ function planMultiCardLethal({ H, S, helpers, b, alive, ctx, candidates, debug }
   const seenBestHp = new Map();
 
   const stateKey = (cur, lev) =>
-    `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderResetAvail ? 1 : 0}|${cur.energy}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.pride}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln}`).join(';')}`;
+    `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.pride}|${cur.craft}|${cur.liq}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln}`).join(';')}`;
 
   const dfs = (cur, depth, leverPulled) => {
     if (nodesExplored >= MAX_LETHAL_NODES) return;
@@ -937,7 +1015,8 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
   const wantBlockForSlam = b.hand.some(c => (c.id === 't_slam' || c.id === 't_switch') && !c.neg);
   const canPullLever = Boolean(b.ch3 && !ctx.isLiveBattle && typeof b.canLever === 'function' && b.canLever());
   const pool = buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam);
-  if (pool.length < (canPullLever ? 1 : 2)) return null;
+  const hasOrderBounce = Boolean(!b.flags?.again && pool.some(p => p.def.id === 'op_order'));
+  if (pool.length < (canPullLever || hasOrderBounce ? 1 : 2)) return null;
   for (let i = 0; i < pool.length; i++) pool[i]._poolIdx = i;
 
   const { init, state: root } = createInitialState(b, helpers, alive, ctx);
@@ -948,6 +1027,8 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
   const seenBestHp = new Map();
   const baselineUnblocked = Math.max(0, ctx.incomingDmg - ctx.curBlock - ctx.endTurnPassiveBlock);
   const baselineProjHp = ctx.playerHp - ctx.endTurnSelfDmg - baselineUnblocked;
+  const baseFlashEndDmg = H.cfg.godMode ? 0 : Math.max(0, (b.player?.st?.flash || 0) - b.energy) * 8;
+  const nonFlashEndSelfDmg = Math.max(0, ctx.endTurnSelfDmg - baseFlashEndDmg);
   const freeWhitepaper = Boolean(b.has?.('whitepaper') && !b.flags?.paper);
   const hasMarginAlready = Boolean((b.player?.st?.margin || 0) > 0);
 
@@ -985,13 +1066,15 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
         if (st.playerBlock + ctx.endTurnPassiveBlock < effRemInc) return false;
       }
     }
-    const projHp = st.playerHp - ctx.endTurnSelfDmg - Math.max(0, effRemInc - st.playerBlock - ctx.endTurnPassiveBlock);
+    const simFlashEndDmg = Math.max(0, st.flash - st.energy) * 8;
+    const simEndTurnSelfDmg = nonFlashEndSelfDmg + simFlashEndDmg;
+    const projHp = st.playerHp - simEndTurnSelfDmg - Math.max(0, effRemInc - st.playerBlock - ctx.endTurnPassiveBlock);
     return projHp > 4 || (projHp > 0 && projHp > baselineProjHp);
   };
 
   const intStateKey = (cur, lev) => {
     const t = cur.enemies[targetLocal];
-    return `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderResetAvail ? 1 : 0}|${cur.energy}|${cur.focus}|${cur.macro}|${cur.lever}|${t.hp},${t.block},${t.shell},${t.vuln},${t.lunge},${t.sniperTook},${t.mysqlScan},${t.tslaBrakes},${t.hotlistHurt}`;
+    return `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.flash}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.craft}|${cur.liq}|${t.hp},${t.block},${t.shell},${t.vuln},${t.lunge},${t.sniperTook},${t.mysqlScan},${t.tslaBrakes},${t.hotlistHurt}`;
   };
 
   const dfs = (cur, depth, leverPulled) => {
@@ -1025,15 +1108,38 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
       if (entry.def.target === 'enemy' && otherTaunt) continue;
       if (depth === MAX_INT_DEPTH - 1 && !entry.isAttack) continue;
 
-      const tLocal = entry.def.target === 'enemy' ? targetLocal : -1;
-      const next = simulateStep(H, helpers, b, ctx, cur, init, entry, tLocal, { forbidReviveKill: false });
-      if (!next) continue;
-
-      if (obj.check(next.enemies[targetLocal]) && isSafeInterrupt(next, leverPulled)) {
-        if (isBetterLethal(next, bestSolution)) bestSolution = next;
-        continue;
+      const tChoices = [];
+      if (entry.def.target !== 'enemy') {
+        tChoices.push(-1);
+      } else {
+        tChoices.push(targetLocal);
+        // Allow `op_order` to kill the lowest-HP non-reviving add first -> bounce back at 0E to smash `targetLocal`!
+        if (entry.def.id === 'op_order' && cur.orderBounceAvail && depth < MAX_INT_DEPTH - 1) {
+          let bestAdd = -1;
+          let bestAddHp = Infinity;
+          for (let j = 0; j < cur.enemies.length; j++) {
+            const se = cur.enemies[j];
+            if (j === targetLocal || se.hp <= 0 || se.revives) continue;
+            const eff = se.hp + se.block + se.shell;
+            if (eff < bestAddHp) {
+              bestAddHp = eff;
+              bestAdd = j;
+            }
+          }
+          if (bestAdd >= 0) tChoices.push(bestAdd);
+        }
       }
-      dfs(next, depth + 1, leverPulled);
+      for (const tLocal of tChoices) {
+        if (nodesExplored >= MAX_INT_NODES) return;
+        const next = simulateStep(H, helpers, b, ctx, cur, init, entry, tLocal, { forbidReviveKill: false });
+        if (!next) continue;
+
+        if (obj.check(next.enemies[targetLocal]) && isSafeInterrupt(next, leverPulled)) {
+          if (isBetterLethal(next, bestSolution)) bestSolution = next;
+          continue;
+        }
+        dfs(next, depth + 1, leverPulled);
+      }
     }
   };
 

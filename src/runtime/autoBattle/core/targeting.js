@@ -19,7 +19,7 @@ export function createTargetingHelper(S, damageHelpers) {
     if (def.target !== 'enemy') return -1;
     const id = def.pic || def.id;
 
-    if (id === 'd_quit' || id === 'inj_roleplay' || id === 'clippy' || id === 't_breaker' || id === 'fc_unplug') {
+    if (id === 'd_quit' || id === 'inj_roleplay' || id === 'fc_unplug') {
       const pool = alive.filter(e => e.id !== 'deepfake_x');
       const list = pool.length ? pool : alive;
       const cancelScore = e => {

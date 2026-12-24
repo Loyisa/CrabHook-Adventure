@@ -30,6 +30,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     KEY_HARD,
     KEY_DARK,
     KEY_DARK_NG,
+    KEY_DARK_RAW,
     KEY_OPS,
     KEY_META,
     makeCard,
@@ -89,22 +90,24 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
             ? (KEY_HARD || 'crab-hard')
             : mode === 'dark-ng'
               ? (KEY_DARK_NG || 'crab-dark-ng')
-              : mode === 'dark'
-                ? (KEY_DARK || 'crab-dark')
-                : mode === 'ops'
-                  ? (KEY_OPS || 'crab-ops')
-                  : mode === 'ch3'
-                    ? (KEY_SAVE3 || 'crab-save-3')
-                    : mode === 'ch2'
-                      ? (KEY_SAVE2 || 'crab-save-2')
-                      : (KEY_SAVE || 'crab-save');
+              : mode === 'dark-raw'
+                ? (KEY_DARK_RAW || 'crab-dark-0')
+                : mode === 'dark'
+                  ? (KEY_DARK || 'crab-dark')
+                  : mode === 'ops'
+                    ? (KEY_OPS || 'crab-ops')
+                    : mode === 'ch3'
+                      ? (KEY_SAVE3 || 'crab-save-3')
+                      : mode === 'ch2'
+                        ? (KEY_SAVE2 || 'crab-save-2')
+                        : (KEY_SAVE || 'crab-save');
       let saved = null;
       try { saved = JSON.parse(store?.getItem(key) || 'null'); } catch {}
       if (!saved?.run || !saved?.world || !adopt || !openMap) {
         return title ? title(true) : undefined;
       }
       try { audioUnlock?.(); } catch {}
-      if ((mode === 'dark' || mode === 'dark-ng') && DARK?.resume) {
+      if ((mode === 'dark' || mode === 'dark-ng' || mode === 'dark-raw') && DARK?.resume) {
         return DARK.resume(saved);
       }
       if (mode === 'ops' && OPS?.resume) {
@@ -652,7 +655,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       META.ch2 = { ...(META.ch2 || {}), wins: Math.max(1, META.ch2?.wins || 0) };
       META.ch3 = { ...(META.ch3 || {}), wins: Math.max(1, META.ch3?.wins || 0) };
       META.ops = { ...(META.ops || {}), wins: Math.max(1, META.ops?.wins || 0) };
-      META.dark = { ...(META.dark || {}), wins: Math.max(1, META.dark?.wins || 0), harness: true };
+      META.dark = { ...(META.dark || {}), wins: Math.max(1, META.dark?.wins || 0), raw: Math.max(1, META.dark?.raw || 0), harness: true };
       saveMeta?.();
     },
 
@@ -666,6 +669,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         store?.removeItem(KEY_HARD || 'crab-hard');
         store?.removeItem(KEY_DARK || 'crab-dark');
         store?.removeItem(KEY_DARK_NG || 'crab-dark-ng');
+        store?.removeItem(KEY_DARK_RAW || 'crab-dark-0');
         store?.removeItem(KEY_OPS || 'crab-ops');
       } catch {}
       loc?.reload();

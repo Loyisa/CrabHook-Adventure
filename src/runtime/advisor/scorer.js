@@ -116,6 +116,12 @@ const CARD_POWER_DELTA = {
   dk_water: -14,
   dk_oldpost: -6,
   dk_reboot: -4,
+  // Original Dark Mode (`dark0` / `run.dark.raw`) `dk0_*` adjustments
+  dk0_torch: 11,
+  dk0_strobe: 6,
+  dk0_highbeam: 7,
+  dk0_generator: 2,
+  dk0_reboot: -10,
   // DeepSeek NG+ `ds_*`
   ds_think: 20,
   ds_price: 18,
@@ -220,27 +226,27 @@ const CARD_POWER_DELTA = {
   st_dip: 8,
   bankrupt: 12,
   // Chapter 3 Hard Mode (`ops`: kill / blood / shade)
-  op_order: 20,
+  op_order: 17,
   op_four: 18,
-  op_reap: 17,
+  op_reap: 16,
   op_focus: 16,
   op_twin: 16,
-  op_pain: 15,
+  op_pain: 13,
   op_tempo: 15,
-  op_adren: 15,
+  op_adren: 13,
   op_sleeve: 15,
   op_scout: 14,
-  op_leech: 14,
+  op_leech: 12,
   op_ghost: 14,
   op_breath: 13,
   op_chain: 13,
   op_pop: 13,
-  op_last: 12,
+  op_last: 10,
   op_rush: 12,
   op_exec: 12,
   op_back: 12,
   op_vein: 12,
-  op_share: 12,
+  op_share: 10,
   op_smoke: 12,
   op_mark: 11,
   op_quiet: 11,
@@ -258,7 +264,7 @@ const CARD_POWER_DELTA = {
 };
 
 const NON_STACK_POWERS = new Set(['static_life', 'x_runs', 'hand_artisan', 't_anchor', 'p_shared', 'st_diamond', 'op_four']);
-const BASIC_FILLERS = new Set(['println', 'borrowck', 'dk_baidu', 'dk_water', 'x_hit', 'x_def', 'op_stab', 'op_duck']);
+const BASIC_FILLERS = new Set(['println', 'borrowck', 'dk_baidu', 'dk_water', 'dk0_baidu', 'dk0_water', 'x_hit', 'x_def', 'op_stab', 'op_duck']);
 
 function createReasonTracker() {
   const list = [];
@@ -376,6 +382,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
 
   const baseId = def.pic || def.id;
+  const normId = id.startsWith('dk0_') ? 'dk_' + id.slice(4) : id;
   const stats = up && def.up ? { ...(def.n || {}), ...def.up } : (def.n || {});
   const kw = def.kw || [];
   const baseCost = up && def.up?.cost != null ? def.up.cost : def.cost;
@@ -383,7 +390,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   const owned = Math.max(0, (profile.idCounts.get(id) || 0) - (opts.inDeck ? 1 : 0));
   const reasons = createReasonTracker();
 
-  const baseDelta = CARD_POWER_DELTA[id] ?? CARD_POWER_DELTA[baseId] ?? 0;
+  const baseDelta = CARD_POWER_DELTA[id] ?? CARD_POWER_DELTA[normId] ?? CARD_POWER_DELTA[baseId] ?? 0;
   let score = (RARITY_BASE[def.rarity] ?? 48) + baseDelta;
   if (up) {
     score += 7;
@@ -525,19 +532,19 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     if (id === 'st_halving' && profile.aliveBossCount >= 1) add(14, 'Boss Half-HP');
   }
 
-  // Dark Mode `dk_*` & DeepSeek NG+ `ds_*` synergies
+  // Dark Mode `dk_*` / `dk0_*` & DeepSeek NG+ `ds_*` synergies
   const isUnprimedAttack =
-    (id === 'dk_highbeam' && profile.vulns === 0) ||
+    (normId === 'dk_highbeam' && profile.vulns === 0) ||
     (id === 'bench' && profile.riir === 0) ||
     (baseId === 'gc' && profile.unsafe === 0 && profile.junks === 0 && !profile.hasJunkMakers) ||
     (id === 'x_ship' && profile.junks === 0 && !profile.hasJunkMakers);
 
-  if (id === 'dk_highbeam') {
+  if (normId === 'dk_highbeam') {
     if (profile.vulns >= 2) add(18, 'Vuln AoE');
     else if (profile.vulns === 1) add(-4, 'Needs Vuln');
     else add(-34, 'No Vuln');
   }
-  if (id === 'dk_generator') {
+  if (normId === 'dk_generator') {
     if (!profile.isDark || profile.infLight) add(-45, 'No Light Need');
     else if (profile.darkLight < 50) add(26, 'Low Battery');
     else if (profile.darkLight < 80) add(12, 'Battery Refill');
@@ -560,7 +567,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (id === 'ds_r1' || id === 'macro') {
     if (profile.attacks >= 4) add(12, id === 'ds_r1' ? '2x Focus' : '2x Burst');
   }
-  if (id === 'dk_reboot' && profile.hasMadIndie) {
+  if (normId === 'dk_reboot' && profile.hasMadIndie) {
     add(-16, 'Slop Risk');
   }
   if (id === 'x_short' && (profile.draws >= 3 || profile.relics.has('ssd') || profile.relics.has('one_index'))) {
@@ -602,6 +609,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
       profile.idCounts.has('op_breath');
     if (id === 'op_pain') {
       if (profile.godMode || profile.opsSelfDmg === 0) add(-14, profile.godMode ? 'God Mode' : 'No Self-Dmg');
+      else if (def.n?.max && owned >= 1) add(-22, `Capped at ${def.n.max}`);
       else if (profile.opsSelfDmg >= 3) add(16, 'Blood Engine');
       else add(8, 'Blood Synergy');
     } else if ((stats.hp || 0) > 0 || id === 'op_both') {
@@ -1292,7 +1300,7 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   if (id === 'op_four' && n1.v != null && n0.v != null && n1.v < n0.v) {
     add(24, `${n0.v}th->${n1.v}rd 3x`);
   } else if (vGain > 0) {
-    add(vGain * 14, `+${vGain} Power`);
+    add(vGain * (id === 'op_pain' && n0.max ? 9 : 14), `+${vGain} Power`);
   }
   const lateGain = (n1.late || 0) - (n0.late || 0);
   if (lateGain > 0) add(lateGain * 10, `+${lateGain} Alarm Delay`);
@@ -1362,7 +1370,8 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
 
   if (def.up.upRare) add(20, 'Upgraded Pool');
 
-  if (BASIC_FILLERS.has(id)) add(-14, 'Basic Starter');
+  const normUpId = id.startsWith('dk0_') ? 'dk_' + id.slice(4) : id;
+  if (BASIC_FILLERS.has(normUpId)) add(-14, 'Basic Starter');
   if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-18, '1 Wear Left');
 
   const rawScore = Math.round(score);
@@ -1423,8 +1432,9 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
     else if (bug === 'forget' || bug === 'slow' || bug === 'json' || bug === 'owe') add(12, 'Bad Bug');
   }
 
+  const normRmId = id.startsWith('dk0_') ? 'dk_' + id.slice(4) : id;
   // Basic starters are classic deck-thinning targets; prioritize excess role!
-  if (BASIC_FILLERS.has(id)) {
+  if (BASIC_FILLERS.has(normRmId)) {
     const atkRatio = profile.deckSize ? profile.attacks / profile.deckSize : 0.4;
     const blkRatio = profile.deckSize ? profile.blocks / profile.deckSize : 0.4;
     add(up ? 4 : 10, 'Basic Starter');
@@ -1448,13 +1458,13 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
     (id === 'pain' && (profile.unsafe === 0 || profile.godMode)) ||
     (id === 'op_pain' && (profile.opsSelfDmg === 0 || profile.godMode)) ||
     (id === 'op_pop' && profile.vulns === 0) ||
-    (id === 'dk_highbeam' && profile.vulns === 0) ||
-    (id === 'dk_generator' && (!profile.isDark || profile.infLight))
+    (normRmId === 'dk_highbeam' && profile.vulns === 0) ||
+    (normRmId === 'dk_generator' && (!profile.isDark || profile.infLight))
   ) {
     add(18, 'Dead Card');
   }
 
-  if (up && !BASIC_FILLERS.has(id)) add(-10, 'Upgraded');
+  if (up && !BASIC_FILLERS.has(normRmId)) add(-10, 'Upgraded');
   if (typeof cardInput === 'object' && cardInput?.wear === 1) add(-14, 'Breaks Soon');
   if (baseEval.score >= 76 && !bugs.length) add(-12, 'Keep Core');
 

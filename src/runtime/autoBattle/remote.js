@@ -222,6 +222,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   const waveLastFlag = Boolean(bv?._chaWaveLast);
   const rescuedFlag = Boolean(bv?._chaRescued);
   const hitsThisTurn = bv?._chaHitsTurn || 0;
+  const orderAgainThisTurn = Boolean(bv?._chaOrderAgainTurn != null && bv._chaOrderAgainTurn === snapTurn);
   const ch3Mode = Boolean(snap.lev || (run.ch === 3 && !run.ops));
   const ch3Lever = snap.lev?.on || 0;
   const ch3Front = bv?._chaFront || null;
@@ -407,6 +408,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       tabbed: tabbedFlag,
       rescued: rescuedFlag,
       hits: hitsThisTurn,
+      again: orderAgainThisTurn ? 1 : 0,
       front: ch3Front,
       levered: ch3Levered,
       guarded: ch3Guarded,

@@ -158,6 +158,7 @@ export function extractGameSymbols(code) {
     KEY_HARD: pick(/([A-Za-z0-9_$]+)=`crab-hard`/),
     KEY_DARK: pick(/([A-Za-z0-9_$]+)=`crab-dark`/),
     KEY_DARK_NG: pick(/([A-Za-z0-9_$]+)=`crab-dark-ng`/),
+    KEY_DARK_RAW: pick(/([A-Za-z0-9_$]+)=`crab-dark-0`/),
     KEY_OPS: pick(/([A-Za-z0-9_$]+)=`crab-ops`/),
     KEY_META: keyMeta,
     makeCard: pick(/this\.hand\.push\(([A-Za-z0-9_$]+)\(`d_todo`\)\)/),

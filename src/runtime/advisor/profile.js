@@ -353,6 +353,7 @@ export function analyzeRunProfile(H, S) {
     isCh3,
     isOps,
     isDark,
+    isDarkRaw: Boolean(run?.dark?.raw),
     isDarkSlay,
     isHard,
     isLoop,

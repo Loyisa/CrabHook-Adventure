@@ -15,6 +15,8 @@ export function createAutoHelpers(H, S) {
     zb_loop: 'loopagent',
   };
   const enemyKind = e => ZOMBIE_BASE[e?.id] || e?.id;
+  // Normalize Chapter 2 Dark Mode original-version (`dark0`) card IDs (`dk0_*` -> `dk_*`) for rule matching.
+  const normCardId = id => (typeof id === 'string' && id.startsWith('dk0_') ? 'dk_' + id.slice(4) : id);
   // `strip(e)` removes ONLY `e.block`; ONLY `fork_alt` also calls `crackShell(e)` to remove `e.st.shell`!
   const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge' || id === 'd_important' || id === 'fc_audit' || id === 'op_heavy';
   const cracksShellInstant = id => id === 'fork_alt';
@@ -285,13 +287,15 @@ export function createAutoHelpers(H, S) {
       return target ? Math.min(stats.max || 50, Math.floor((target.hp || 0) / 2)) : 0;
     }
     if (target?.id === 'uturn' && (target.st?.flip || 0) > 0) return 0; // Flipped `uturn` heals on hit instead of taking damage!
-    if (def.id === 'dk_highbeam' && !target?.st?.vuln) return 0; // `dk_highbeam` hits ONLY vulnerable enemies
+    if (normCardId(def.id) === 'dk_highbeam' && !target?.st?.vuln) return 0; // `dk_highbeam`/`dk0_highbeam` hit ONLY vulnerable enemies
     const id = def.pic || def.id;
     const k8sHalf =
       target?.id === 'kubernetes' && b.alive().some(e => e.id === 'pod') ? 0.5 : 1;
     const agentHalf = target?.id === 'agent' && !target?.st?.inject ? 0.5 : 1;
     const ch3Half = (target?.id === 'clawd' && (target.st?.pages || 0) > 0) || (target?.id === 'expert' && (target.st?.anon || 0) > 0) ? 0.5 : 1;
-    const painterFanRed = target?.id === 'painter' ? b.alive().filter(e => e.def?.fan).length : 0;
+    // Original Dark Mode (`run.dark.raw`) Painter (`sE.painter`) reduces incoming hit damage by `2 * fans` instead of `1 * fans`!
+    const painterFanRed =
+      target?.id === 'painter' ? b.alive().filter(e => e.def?.fan).length * (b.run?.dark?.raw ? 2 : 1) : 0;
     const nakedMul = target?.naked ? 1.5 : 1;
     const dodgeFactor = canMissTarget(def, target) ? 0.5 : 1;
     const pegStacks = target?.id === 'stable' ? (target.st?.peg || 0) : 0;
@@ -447,7 +451,7 @@ export function createAutoHelpers(H, S) {
     if (id === 'x_same') {
       return alive.reduce((best, e) => ((e.block || 0) > (best.block || 0) ? e : best), alive[0]).i;
     }
-    if (def.id === 'dk_torch') {
+    if (normCardId(def.id) === 'dk_torch') {
       // Prioritize applying `vuln` onto un-risen non-vuln zombies (prevents 50% revive!), else highest-threat non-vuln foe
       const zombies = alive.filter(e => e.def?.zombie && willEnemyRevive(b, e));
       if (zombies.length) {
@@ -817,8 +821,8 @@ export function createAutoHelpers(H, S) {
     if (d.id === 'gc' && junkCount <= 0) return -1;
     if (d.id === 'x_ship' && handJunkCount <= 0) return -1;
     if ((d.id === 'x_heal' || d.id === 'dk_candle') && playerHp >= playerMaxHp) return -1;
-    if (d.id === 'dk_highbeam' && !alive.some(e => e.st?.vuln)) return -1;
-    if (d.id === 'dk_generator' && (!b.run?.dark || b.run.dark.slay || (b.run.dark.light ?? 100) >= 85)) return -1;
+    if (normCardId(d.id) === 'dk_highbeam' && !alive.some(e => e.st?.vuln)) return -1;
+    if (normCardId(d.id) === 'dk_generator' && (!b.run?.dark || b.run.dark.slay || (b.run.dark.light ?? 100) >= 85)) return -1;
     if (d.id === 'x_blame' && b.player?.st?.blame) return -1;
     if (d.id === 'x_runs' && b.player?.st?.runs) return -1;
     if (d.id === 'static_life' && b.player?.st?.static_life) return -1;
@@ -1076,6 +1080,7 @@ export function createAutoHelpers(H, S) {
 
   return {
     enemyKind,
+    normCardId,
     stripsBlock,
     cracksShellInstant,
     isCardLocked,

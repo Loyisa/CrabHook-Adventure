@@ -276,7 +276,10 @@ export function installHooks(H, S) {
     const snapTurn = ev.snap?.turn ?? bv.b?.turn ?? 0;
     const foes = bv.b?.enemies;
     if (ev.type === 'turn' && Array.isArray(foes)) {
-      if (!bv?.b?.rule?.dash && !bv?.dash) bv._chaHitsTurn = 0;
+      // V12 `EV.round()` resets `flags.hits = flags.again = 0` on every turn/beat (including realtime `dash`/`purge`)!
+      bv._chaHitsTurn = 0;
+      bv._chaOrderAgainTurn = null;
+      bv._chaPendingOrderUid = null;
       for (const foe of foes) {
         if (!foe) continue;
         foe.took = 0;
@@ -317,6 +320,7 @@ export function installHooks(H, S) {
     } else if (ev.type === 'play') {
       if (isMe) {
         if (ev.kind === 'attack') bv._chaPendingAtkUid = ev.uid;
+        if (ev.id === 'op_order') bv._chaPendingOrderUid = ev.uid;
         const cDef = CARDS?.[ev.id];
         if (cDef) {
           const baseC = ev.view?.up && cDef.up?.cost != null ? cDef.up.cost : cDef.cost;
@@ -332,11 +336,18 @@ export function installHooks(H, S) {
           }
         }
       }
+    } else if (ev.type === 'die') {
+      if (bv._chaPendingOrderUid != null) {
+        bv._chaOrderAgainTurn = snapTurn;
+      }
     } else if (ev.type === 'played' && isMe) {
       if (ev.uid != null && ev.uid === bv._chaPendingAtkUid) {
         bv._chaKeyed = true;
         bv._chaHitsTurn = (bv._chaHitsTurn || 0) + 1;
         bv._chaPendingAtkUid = null;
+      }
+      if (ev.uid != null && ev.uid === bv._chaPendingOrderUid) {
+        bv._chaPendingOrderUid = null;
       }
       if (ev.uid != null && ev.uid === bv._chaPendingUsbUid) {
         bv._chaUsbUsed = true;

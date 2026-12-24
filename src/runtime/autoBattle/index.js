@@ -319,12 +319,13 @@ export function createAutoBattle(H, S, env = {}) {
       const d = CARDS[c.id];
       if (!d || (d.type !== 'attack' && d.type !== 'skill')) return 0;
       if (d.cost === 'X' || d.rarity === 'special' || d.tabless) return 0;
-      if (d.id === 'transmute' || d.id === 'x_reset' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'dk_reboot') return 0;
+      const nid = helpers.normCardId(d.id);
+      if (d.id === 'transmute' || d.id === 'x_reset' || d.id === 'dk_slop' || d.id === 'dk_bite' || nid === 'dk_reboot') return 0;
       if (d.rarity === 'short' && d.id !== 's_plug' && !ctx.hasUltraFoe) return 0;
       if (d.id === 's_report' && !(ctx.ultraFoe?.st?.hype > 0)) return 0;
       if ((d.id === 'x_heal' || d.id === 'dk_candle') && ctx.playerHp >= ctx.playerMaxHp) return 0;
-      if (d.id === 'dk_highbeam' && !ctx.hasVulnEnemy) return 0;
-      if (d.id === 'dk_generator' && (!b.run?.dark || ctx.isDarkSlay || ctx.darkLight >= 85)) return 0;
+      if (nid === 'dk_highbeam' && !ctx.hasVulnEnemy) return 0;
+      if (nid === 'dk_generator' && (!b.run?.dark || ctx.isDarkSlay || ctx.darkLight >= 85)) return 0;
       if (d.id === 'gc' && ctx.junkCount <= 0) return 0;
       if (d.id === 'x_ship' && ctx.handJunkCount <= 0) return 0;
       if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return 0;

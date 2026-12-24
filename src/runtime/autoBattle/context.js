@@ -105,10 +105,11 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     if (!c || c.urge != null) return false;
     const d = CARDS[c.id];
     if (!d || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
+    const nid = helpers.normCardId(d.id);
     if (d.id === 'gc' && junkCount <= 0) return false;
     if (d.id === 'x_ship' && handJunkCount <= 0) return false;
     if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
-    if (d.id === 'dk_highbeam' && !hasVulnEnemy) return false;
+    if (nid === 'dk_highbeam' && !hasVulnEnemy) return false;
     if ((d.id === 't_slam' || d.id === 't_switch') && curBlock <= 0) return false;
     if (d.cost === 'X' && (b.cost(c) !== 'X' || b.energy <= 0)) return false;
     return true;
@@ -163,16 +164,23 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       return b.energy >= curC + distillCost;
     });
 
-  const hasPlayableHighbeam = b.hand.some(c => c.id === 'dk_highbeam' && !c.neg && b.canPlay(c));
+  const hasPlayableHighbeam = b.hand.some(c => helpers.normCardId(c.id) === 'dk_highbeam' && !c.neg && b.canPlay(c));
   const highbeamLightCost = (() => {
-    const hb = b.hand.find(c => c.id === 'dk_highbeam' && !c.neg && b.canPlay(c));
-    return hb ? (getCardStats(b, hb, CARDS.dk_highbeam).light || 4) : 4;
+    const hb = b.hand.find(c => helpers.normCardId(c.id) === 'dk_highbeam' && !c.neg && b.canPlay(c));
+    return hb ? (getCardStats(b, hb, CARDS[hb.id]).light || 4) : 4;
   })();
-  const isVulnMakerId = id =>
-    id === 'dk_strobe' || id === 'dk_torch' || id === 'ds_roar' || id === 'x_mock' || id === 'dk_smack' || id === 'ds_kick' || id === 'deprecated' || id === 'k_deprecated' || id === 'inj_tokens' || id === 'p_light' || id === 'fc_report' || id === 'op_mark';
-  const hasPlayablePureVulnMaker = b.hand.some(
-    c => (c.id === 'dk_strobe' || c.id === 'dk_torch' || c.id === 'ds_roar' || c.id === 'x_mock' || c.id === 'op_mark') && c.urge == null && !c.neg && b.canPlay(c)
-  );
+  const isVulnMakerId = id => {
+    const nid = helpers.normCardId(id);
+    return (
+      nid === 'dk_strobe' || nid === 'dk_torch' || nid === 'ds_roar' || nid === 'x_mock' || nid === 'dk_smack' ||
+      nid === 'ds_kick' || nid === 'deprecated' || nid === 'k_deprecated' || nid === 'inj_tokens' ||
+      nid === 'p_light' || nid === 'fc_report' || nid === 'op_mark'
+    );
+  };
+  const hasPlayablePureVulnMaker = b.hand.some(c => {
+    const nid = helpers.normCardId(c.id);
+    return (nid === 'dk_strobe' || nid === 'dk_torch' || nid === 'ds_roar' || nid === 'x_mock' || nid === 'op_mark') && c.urge == null && !c.neg && b.canPlay(c);
+  });
   const hasPlayableVulnMaker = b.hand.some(c => isVulnMakerId(c.id) && c.urge == null && !c.neg && b.canPlay(c));
   const hasLightSafeVulnMakerForHighbeam = b.hand.some(c => {
     if (!isVulnMakerId(c.id) || c.neg || !b.canPlay(c)) return false;
@@ -227,10 +235,11 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       }
       return false;
     };
-    // 1) Pure attacks (and if a 0-cost pure vuln maker like dk_torch/dk_strobe is playable, apply 1.5x!)
-    const hasFreePureVuln = b.hand.some(
-      c => (c.id === 'dk_torch' || c.id === 'dk_strobe') && !c.neg && b.canPlay(c)
-    );
+    // 1) Pure attacks (and if a 0-cost pure vuln maker like dk_torch/dk_strobe/dk0_torch is playable, apply 1.5x!)
+    const hasFreePureVuln = b.hand.some(c => {
+      const nid = helpers.normCardId(c.id);
+      return (nid === 'dk_torch' || nid === 'dk_strobe') && !c.neg && b.canPlay(c) && (Number(b.cost(c)) || 0) === 0;
+    });
     if (evalBudget(b.energy, alreadyVuln || hasFreePureVuln)) return true;
     // 2) Vuln attack (`dk_smack`/`ds_kick`/`deprecated`) first -> remaining attacks get 1.5x!
     if (!alreadyVuln) {
@@ -582,7 +591,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     if (d.rarity === 'short') return Boolean(hasUltraFoe && (d.id !== 's_report' || ultraFoe?.st?.hype > 0));
     const st = getCardStats(b, c, d);
     if (!soloUltra && (d.type === 'attack' || st.dmg != null)) {
-      if (d.id === 'dk_highbeam' && !hasVulnEnemy) return false;
+      if (helpers.normCardId(d.id) === 'dk_highbeam' && !hasVulnEnemy) return false;
       if ((d.id === 't_slam' || d.id === 't_switch') && curBlock <= 0) return false;
       if (d.id === 'gc' && junkCount <= 0) return false;
       if (d.id === 'x_ship' && handJunkCount <= 0) return false;
@@ -622,8 +631,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     if (d.rarity === 'short' && d.id !== 's_plug' && !hasUltraFoe) return false;
     if (d.id === 's_report' && !(ultraFoe?.st?.hype > 0)) return false;
     if ((d.id === 'x_heal' || d.id === 'dk_candle') && playerHp >= playerMaxHp) return false;
-    if (d.id === 'dk_highbeam' && !hasVulnEnemy) return false;
-    if (d.id === 'dk_generator' && (!b.run?.dark || isDarkSlay || darkLight >= 85)) return false;
+    if (helpers.normCardId(d.id) === 'dk_highbeam' && !hasVulnEnemy) return false;
+    if (helpers.normCardId(d.id) === 'dk_generator' && (!b.run?.dark || isDarkSlay || darkLight >= 85)) return false;
     if (d.id === 'gc' && junkCount <= 0) return false;
     if (d.id === 'x_ship' && handJunkCount <= 0) return false;
     if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
@@ -883,8 +892,16 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     }
     return false;
   })();
-  const hasPlayableOpPain = b.hand.some(c => c.id === 'op_pain' && c.urge == null && !c.neg && b.canPlay(c));
-  const hasPlayableOpReap = b.hand.some(c => c.id === 'op_reap' && c.urge == null && !c.neg && b.canPlay(c));
+  // V12 `op_pain` caps pride gain at `max` (4) in `ops` mode; `op_reap` ignores minions/turrets/copies; `op_order` resets once per turn (`!b.flags.again`).
+  const opPainMax = isOps ? (CARDS.op_pain?.n?.max || 0) : 0;
+  const opPainCapped = Boolean(opPainMax > 0 && (b.player?.st?.pride || 0) >= opPainMax);
+  const hasNonMinionAlive = alive.some(e => !e.def?.minion && !e.def?.hang && !e.copy);
+  const opOrderResetAvailable = !b.flags?.again;
+  const hasPlayableOpPain =
+    !opPainCapped && !H.cfg.godMode && b.hand.some(c => c.id === 'op_pain' && c.urge == null && !c.neg && b.canPlay(c));
+  const hasPlayableOpReap =
+    (hasNonMinionAlive || (hasMoreWaves && !isPurgeBoss)) &&
+    b.hand.some(c => c.id === 'op_reap' && c.urge == null && !c.neg && b.canPlay(c));
   const hasPlayableOpFour = b.hand.some(c => c.id === 'op_four' && c.urge == null && !c.neg && b.canPlay(c));
   const hasPlayableOpFocus = b.hand.some(c => c.id === 'op_focus' && c.urge == null && !c.neg && b.canPlay(c));
   const hasPlayableOpTwin = b.hand.some(c => c.id === 'op_twin' && c.urge == null && !c.neg && b.canPlay(c));
@@ -1081,6 +1098,9 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     sniperShootingFoe,
     sniperFlinchThreshold,
     canFlinchSniperThisTurn,
+    opPainCapped,
+    hasNonMinionAlive,
+    opOrderResetAvailable,
     hasPlayableOpPain,
     hasPlayableOpReap,
     hasPlayableOpFour,

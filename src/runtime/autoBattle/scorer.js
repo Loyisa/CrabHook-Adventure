@@ -6,6 +6,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const { CARDS } = S;
   const {
     enemyKind,
+    normCardId,
     stripsBlock,
     cracksShellInstant,
     getCardStats,
@@ -185,6 +186,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     sniperShootingFoe,
     sniperFlinchThreshold,
     canFlinchSniperThisTurn,
+    opPainCapped,
+    hasNonMinionAlive,
+    opOrderResetAvailable,
     hasPlayableOpPain,
     hasPlayableOpReap,
     hasPlayableOpFour,
@@ -210,6 +214,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const def = CARDS[card.id];
   if (!def || !b.canPlay(card)) return null;
   const baseId = def.pic || def.id;
+  const normId = normCardId(def.id);
   if (card.neg) return null; // Skip C++ negated attacks that heal enemies
   if (def.id === 'node_modules') return null; // Pure junk waste of energy
   if (def.id === 'ai_api') return null; // 1-cost junk exhaust; skip unless user manually wants it
@@ -225,7 +230,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'x_short' && (b.hand.length > 3 || b.player?.st?.focus)) return null; // x_short requires hand.length - 1 < 3
   if (def.id === 'x_reset' && (b.hand.length <= 2 || b.hand.some(c => c.id === 'd_todo' || c.id === 'd_catch' || c.id === 'nullptr'))) return null;
   if (
-    def.id === 'dk_reboot' &&
+    normId === 'dk_reboot' &&
     (((b.far ? (b.drawCount || 0) + (b.discardCount || 0) : (b.draw_?.length || 0) + (b.discard?.length || 0)) <= 0 && b.hand.length <= 1) ||
       (darkSlopCount >= 2 && b.hand.length <= darkSlopCount + 1) ||
       b.hand.some(c => c.id === 'd_todo' || c.id === 'd_catch' || c.id === 'nullptr'))
@@ -236,10 +241,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'dk_medkit' && playerHp >= playerMaxHp && darkBiteCount === 0) return null;
   if (def.id === 'dk_bun' && playerHp >= playerMaxHp && needBlock === 0) return null;
   if (def.id === 'dk_nap' && playerHp >= playerMaxHp && !hasMoreWaves && totalEnemyHp <= 25) return null;
-  if (def.id === 'dk_highbeam' && !hasVulnEnemy) return null; // Hits ONLY vulnerable enemies!
-  if (def.id === 'dk_generator' && (!b.run?.dark || isDarkSlay || darkLight >= 85)) return null; // Conserve 1-use flashlight recharge
+  if (normId === 'dk_highbeam' && !hasVulnEnemy) return null; // Hits ONLY vulnerable enemies!
+  if (normId === 'dk_generator' && (!b.run?.dark || isDarkSlay || darkLight >= 85)) return null; // Conserve 1-use flashlight recharge
   const coopAllyCanAttack = Boolean(isCoopBattle && anyMateNotEnded);
-  if (def.id === 'dk_strobe' && (allEnemiesVuln || (!hasPlayableAttack && !hasPlayableHighbeam && !hasPlayableFreeDraw && !coopAllyCanAttack))) return null;
+  if (normId === 'dk_strobe' && (allEnemiesVuln || (!hasPlayableAttack && !hasPlayableHighbeam && !hasPlayableFreeDraw && !coopAllyCanAttack))) return null;
   if (def.id === 'ds_price' && !hasCostlyCardInHand && !hasPlayableDsThink && !hasPlayableFreeDraw) return null;
   if ((def.id === 't_slam' || def.id === 't_switch' || def.id === 't_double') && curBlock <= 0) return null;
   if (def.id === 't_freeze' && (b.player?.st?.half || (incomingDmg < 12 && needBlock < 10 && !mateInLethalDanger && teamUnblockedDmg < 14))) return null;
@@ -291,7 +296,9 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'op_wire' && !hasSirenFoe) return null;
   if (def.id === 'op_ghost' && (H.cfg.godMode || b.player?.st?.catcher || incomingDmg < 8)) return null;
   if (def.id === 'op_four' && (b.player?.st?.four || 9) <= (card.up && def.up?.v != null ? def.up.v : (def.n?.v || 4))) return null;
-  if (def.id === 'op_pain' && (H.cfg.godMode || !hasAnySelfDmgSource(b))) return null;
+  if (def.id === 'op_pain' && (H.cfg.godMode || opPainCapped || !hasAnySelfDmgSource(b))) return null;
+  if (def.id === 'op_reap' && !hasNonMinionAlive && (!hasMoreWaves || isPurgeBoss)) return null;
+  if (def.id === 'op_adren' && def.kw?.includes('exhaust') && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
   if (def.id === 'op_focus' && b.player?.st?.focus) return null;
   if (def.id === 'op_twin' && b.player?.st?.macro) return null;
   if (def.id === 'op_tempo') {
@@ -307,7 +314,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   );
   if (stats.wear != null && def.type === 'skill' && needBlock === 0 && !wearSkillHelpsTeam && (incomingDmg === 0 || !stats.weak)) return null;
   if (
-    def.id === 'dk_strobe' &&
+    normId === 'dk_strobe' &&
     b.run?.dark &&
     !isDarkSlay &&
     darkLight <= (stats.light || 5) &&
@@ -346,7 +353,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'arcmutex' && !hasDeckCard(b, (_c, d) => d.kw?.includes('borrow'))) return null;
   if (def.id === 'pain' && (H.cfg.godMode || !hasAnySelfDmgSource(b))) return null;
   const costNum = rawCost === 'X' ? b.energy : (Number(rawCost) || 0);
-  if (def.id === 'dk_reboot' && costNum > 0 && b.energy <= costNum && !hasZeroCostInDeck) return null;
+  if (normId === 'dk_reboot' && costNum > 0 && b.energy <= costNum && !hasZeroCostInDeck) return null;
   if (def.id === 'dk_soda' && playerHp >= playerMaxHp && (freeHandSlots < 1 || (b.energy <= 0 && !hasCostlyCardInHand && !hasPlayableFreeDraw))) return null;
   const hasFollowUpAttack = hasFollowUpAttackAfter(card, costNum);
   // `x_short` / `op_focus` / `op_twin` boost attacks -> never waste energy/exhaust if no follow-up attack is playable!
@@ -464,7 +471,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'd_quit' && Math.max(...alive.map(e => getEnemyThreat(b, e))) <= 0) return null;
   if (def.id === 'inj_roleplay' && costNum > 0 && Math.max(...alive.map(e => getEnemyThreat(b, e))) <= 0) return null;
   if (
-    def.id === 'dk_torch' &&
+    normId === 'dk_torch' &&
     ((!hasPlayableAttack && !hasPlayableHighbeam && !hasPlayableFreeDraw && needBlock === 0 && !coopAllyCanAttack && !mateNeedsBlock) ||
       (targetObj && (targetObj.st?.vuln || 0) >= 2 && ((needBlock === 0 && !mateNeedsBlock) || (targetObj.st?.weak || 0) >= 1)) ||
       (b.run?.dark && !isDarkSlay && darkLight <= (stats.light || 2) && !hasUnrisenNonVulnZombie && !hasPlayableHighbeam && needBlock === 0 && !mateNeedsBlock && !hasMoreWaves && totalEnemyHp <= 18))
@@ -515,6 +522,15 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             ? Math.max(0, b.energy) * cardPlayTriggers
             : cardPlayTriggers;
   const addMateRage = deadEnemy => {
+    // Original Dark Mode (`run.dark.raw`): killing `fan_sign`/`fan_torch` gives `painter` +1 pride!
+    if (b.run?.dark?.raw && deadEnemy?.def?.fan) {
+      const painter = alive.find(m => m !== deadEnemy && m.id === 'painter');
+      if (painter && !painter.st?.inject && painter.move?.dmg != null) {
+        const rawTimes = typeof painter.move.times === 'function' ? painter.move.times(b, painter) : (painter.move.times || 1);
+        const effTimes = Math.max(0, Math.max(1, rawTimes) - (painter.st?.confuse || 0));
+        if (effTimes > 0) mateRageExtraDmg += effTimes;
+      }
+    }
     const mateId = deadEnemy?.def?.mate;
     if (!mateId) return;
     const mate = alive.find(m => m !== deadEnemy && m.id === mateId);
@@ -547,7 +563,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             }
           } else {
             killsAny = true;
-            if (!solo.def?.minion) killsNonMinion = true;
+            if (!solo.def?.minion && !solo.def?.hang && !solo.copy) killsNonMinion = true;
             clearsCurrentWave = true;
             if (solo.id === 'c') deathBlastRaw += 10;
             if (enemyKind(solo) === 'cite') killsLastCite = true;
@@ -579,7 +595,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           } else {
             deadCnt++;
             killsAny = true;
-            if (!e.def?.minion) killsNonMinion = true;
+            if (!e.def?.minion && !e.def?.hang && !e.copy) killsNonMinion = true;
             deadSet.add(e);
             if (kind === 'cite') deadCites++;
             if (e.id === 'c') deathBlastRaw += 10;
@@ -663,7 +679,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           }
         } else {
           killsAny = true;
-          if (!targetObj.def?.minion) killsNonMinion = true;
+          if (!targetObj.def?.minion && !targetObj.def?.hang && !targetObj.copy) killsNonMinion = true;
           if (targetObj.id === 'c') deathBlastRaw += 10;
           if (targetKind === 'cite' && aliveCites.length === 1) killsLastCite = true;
           if (targetObj.st?.holding || (b.hand || []).some(c => c.lock === targetObj.i)) unlocksDeadlockCard = true;
@@ -1036,17 +1052,17 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       score += hasUnrisenNonVulnZombie || hasPlayableHighbeam || hasFollowUpAttack || needBlock > 0 ? 680 : 120;
     }
     const starvesHighbeam = !!(
-      (def.id === 'dk_strobe' || def.id === 'dk_torch') &&
+      (normId === 'dk_strobe' || normId === 'dk_torch') &&
       hasPlayableHighbeam &&
       hasVulnEnemy &&
       b.run?.dark &&
       !isDarkSlay &&
       darkLight - (stats.light || 0) < highbeamLightCost
     );
-    if (def.id === 'dk_strobe') {
+    if (normId === 'dk_strobe') {
       score += starvesHighbeam ? 10 : (hasUnrisenNonVulnZombie || hasPlayableHighbeam || hasPlayableAttack || coopAllyCanAttack ? 670 : 40);
     }
-    if (def.id === 'dk_torch') {
+    if (normId === 'dk_torch') {
       score += starvesHighbeam ? 10 : (hasUnrisenNonVulnZombie || hasPlayableHighbeam || hasPlayableAttack || needBlock > 0 || coopAllyCanAttack || mateNeedsBlock ? 660 : 40);
     }
     if (def.id === 'dk_paper') {
@@ -1055,10 +1071,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
     if (def.id === 'dk_bandage' && darkBiteCount > 0) score += 260;
     if (def.id === 'dk_medkit' && darkBiteCount > 0) score += 180 * darkBiteCount;
-    if (def.id === 'dk_generator') {
+    if (normId === 'dk_generator') {
       score += darkLight < 35 ? 380 : darkLight < 70 ? 180 : 60;
     }
-    if (def.id === 'dk_reboot') {
+    if (normId === 'dk_reboot') {
       // Note: `dk_slop` has `temp: true` so leaving it in hand auto-exhausts it at endTurn;
       // only count non-temp junk (`dk_bite`, `conflict`) as positive reboot clog!
       const junkClog = darkBiteCount + conflictCount;
@@ -1151,7 +1167,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     // Synergy powers & setup buffs
     const macroActive = !!b.player?.st?.macro;
     if (baseId === 'deprecated' && hasFollowUpAttack && !macroActive && !hasKeyboardMultiHit) score += 660;
-    if ((def.id === 'dk_smack' || def.id === 'ds_kick' || def.id === 'p_light' || def.id === 'fc_report') && !triggersUnrisenZombieRevive) {
+    if ((normId === 'dk_smack' || def.id === 'ds_kick' || def.id === 'p_light' || def.id === 'fc_report') && !triggersUnrisenZombieRevive) {
       if (targetObj?.def?.zombie && willEnemyRevive(b, targetObj)) {
         score += hasFollowUpAttack ? 360 : 140;
       } else if (!(targetObj?.st?.vuln >= 2)) {
@@ -1399,8 +1415,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           pDef.id === 'ds_r1' ||
           pDef.id === 'ds_price' ||
           pDef.id === 'ds_roar' ||
-          pDef.id === 'dk_strobe' ||
-          pDef.id === 'dk_torch' ||
+          normCardId(pDef.id) === 'dk_strobe' ||
+          normCardId(pDef.id) === 'dk_torch' ||
           pDef.id === 'dk_paper' ||
           pDef.id === 'x_mock' ||
           pDef.id === 'inj_tokens' ||
@@ -1605,11 +1621,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       else if (targetNeedsVuln && (hasPlayableFreeDraw || b.energy > 0)) score += 85;
       else score -= 40;
     }
-    if (def.id === 'op_order' && killsAny) score += 340;
+    if (def.id === 'op_order' && killsAny && opOrderResetAvailable) score += 340;
     if (def.id === 'op_last' && killsAny) score += 220;
     if (def.id === 'op_rush' && killsAny) score += 180;
     if (def.id === 'op_pain' && hasPlayableOpSelfDmg) score += 520;
-    if (def.id === 'op_reap' && (hasPlayableAttack || alive.length >= 2)) score += 280;
+    if (def.id === 'op_reap' && hasNonMinionAlive && (hasPlayableAttack || alive.length >= 2)) score += 280;
     if (def.id === 'op_four' && totalEnemyHp >= 25) score += 260;
     if (def.id === 'op_focus') score += hasBigOpsAttackInHand ? 340 : 210;
     if (def.id === 'op_twin') score += hasBigOpsAttackInHand ? 310 : 190;
@@ -1741,7 +1757,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         });
       if (hasNonLethalVulnMaker) delayScore(550);
     }
-    if (def.id === 'dk_highbeam' && hasLightSafeVulnMakerForHighbeam && !allEnemiesVuln && !killsAll) {
+    if (normId === 'dk_highbeam' && hasLightSafeVulnMakerForHighbeam && !allEnemiesVuln && !killsAll) {
       delayScore(300);
     }
     // `ds_distill`: if discard has no 2-cost `ds` attack yet AND a 2-cost `ds` attack is playable alongside `ds_distill`,
@@ -1760,7 +1776,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         def.id === 'ds_upper' ||
         def.id === 'op_rush' ||
         def.id === 'op_last' ||
-        def.id === 'op_order') &&
+        (def.id === 'op_order' && opOrderResetAvailable)) &&
       !killsAny &&
       targetObj &&
       !willEnemyRevive(b, targetObj) &&
@@ -1874,7 +1890,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       }
     }
     // Play other good cards before discarding hand with `dk_reboot`
-    if (def.id === 'dk_reboot' && playableNonJunkCount >= 2 && darkBiteCount + conflictCount < 2) {
+    if (normId === 'dk_reboot' && playableNonJunkCount >= 2 && darkBiteCount + conflictCount < 2) {
       delayScore(240);
     }
 
@@ -2239,8 +2255,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (daoQuorumFoe && def.type !== 'attack' && daoQuorumFoe.st?.quorum === 1) reason = 'VETO FOE';
   else if (def.id === 'dk_frisk' && killsAny && playerHp < playerMaxHp) reason = 'KILL +HEAL';
   else if (def.id === 'ds_upper' && killsAny) reason = 'KILL +1E';
-  else if (def.id === 'op_order' && killsAny) reason = 'KILL +RESET';
-  else if (def.id === 'op_last' && killsAny) reason = 'KILL +2E';
+  else if (def.id === 'op_order' && killsAny && opOrderResetAvailable) reason = 'KILL +RESET';
+  else if (def.id === 'op_last' && killsAny) reason = `KILL +${stats.en || 1}E`;
   else if (def.id === 'op_rush' && killsAny) reason = 'KILL +DRAW';
   else if (unlocksDeadlockCard) reason = 'UNLOCK';
   else if (killsThreat || killsAny || benchFinishesTarget) reason = 'KILL';
@@ -2259,7 +2275,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 'macro' || def.id === 'op_twin') reason = '2X NEXT ATK';
   else if (def.id === 'x_blame' && hasPlayableSelfDmg) reason = 'REFLECT DMG';
   else if (def.id === 's_audit') reason = '2X SHORT';
-  else if (def.id === 'dk_generator') reason = 'RECHARGE';
+  else if (normId === 'dk_generator') reason = 'RECHARGE';
   else if (def.id === 'dk_bandage' && darkBiteCount > 0) reason = 'CLEAN BITE';
   else if (hasUnrisenNonVulnZombie && ((stats.vuln || 0) > 0 || def.id === 'x_mock')) reason = 'ANTI-REVIVE';
   else if (def.id === 'p_power') reason = 'GIVE ENERGY';

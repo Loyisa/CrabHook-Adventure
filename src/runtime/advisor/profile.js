@@ -1,16 +1,7 @@
 // Analyzes current run deck, relics, player state, mode, and remaining map foes/bosses for Pick Advisor.
 
-import { isJunkCard } from '../hooks.js';
+import { isJunkCard, ZOMBIE_BASE, stripsBlock, isSureOrAoe } from '../cards/meta.js';
 import { isOnlineMode, isCheatEnabled } from '../online.js';
-
-const ZOMBIE_BASE = {
-  zb_wrapper: 'wrapper',
-  zb_gradient: 'gradient',
-  zb_clone: 'clonecrab',
-  zb_deadlock: 'deadlock',
-  zb_cite: 'cite',
-  zb_loop: 'loopagent',
-};
 
 const MULTI_HIT_FOES = new Set([
   'react', 'cplusplus', 'indie', 'viberust', 'agent', 'painter', 'archlinux',
@@ -144,8 +135,8 @@ export function analyzeRunProfile(H, S) {
     if (Array.isArray(c.bugs) && c.bugs.includes('blood')) bloodBugs++;
     if ((n.weak || 0) > 0) weaks++;
     if ((n.heal || 0) > 0 || (n.th || 0) > 0 || d.id === 'bankrupt' || d.id === 'op_leech' || d.id === 'op_reap') heals++;
-    if (d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge' || d.id === 'fc_audit' || d.id === 'op_heavy') strips++;
-    if (kw.includes('sure') || d.target === 'all' || d.id === 'bench' || baseId === 'turbofish') sures++;
+    if (stripsBlock(d.id) && d.id !== 'd_important') strips++;
+    if (isSureOrAoe(d)) sures++;
     if (n.wear != null) wearCards++;
 
     if (baseCost === 0) zeroCost++;

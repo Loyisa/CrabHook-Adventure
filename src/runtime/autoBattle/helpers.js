@@ -1,25 +1,18 @@
 // Pure combat evaluation helpers for Auto Battle: card stats, enemy threats, damage, targeting, secondary picks.
 
-import { isJunkCard } from '../hooks.js';
+import {
+  isJunkCard,
+  enemyKind,
+  normCardId,
+  stripsBlock,
+  cracksShellInstant,
+  isSureOrAoe,
+  isDeckSelfDmgCard,
+} from '../cards/meta.js';
 import { isCheatEnabled } from '../online.js';
 
 export function createAutoHelpers(H, S) {
   const { CARDS } = S;
-
-  const ZOMBIE_BASE = {
-    zb_wrapper: 'wrapper',
-    zb_gradient: 'gradient',
-    zb_clone: 'clonecrab',
-    zb_deadlock: 'deadlock',
-    zb_cite: 'cite',
-    zb_loop: 'loopagent',
-  };
-  const enemyKind = e => ZOMBIE_BASE[e?.id] || e?.id;
-  // Normalize Chapter 2 Dark Mode original-version (`dark0`) card IDs (`dk0_*` -> `dk_*`) for rule matching.
-  const normCardId = id => (typeof id === 'string' && id.startsWith('dk0_') ? 'dk_' + id.slice(4) : id);
-  // `strip(e)` removes ONLY `e.block`; ONLY `fork_alt` also calls `crackShell(e)` to remove `e.st.shell`!
-  const stripsBlock = id => id === 'fork_alt' || id === 'dk_crowbar' || id === 'ds_charge' || id === 'd_important' || id === 'fc_audit' || id === 'op_heavy';
-  const cracksShellInstant = id => id === 'fork_alt';
 
   const isCardLocked = (b, c) =>
     Boolean(c && (c.lock === true || (typeof c.lock === 'number' && b.enemies?.[c.lock]?.alive)));
@@ -252,30 +245,7 @@ export function createAutoHelpers(H, S) {
 
   const hasAnySelfDmgSource = b =>
     (b.player?.st?.nightly || 0) > 0 ||
-    hasDeckCard(
-      b,
-      (c, d) =>
-        d.kw?.includes('unsafe') ||
-        (d.pic || d.id) === 'unwrap' ||
-        d.id === 'nightly' ||
-        d.id === 'lv_margin' ||
-        (d.ops && ((d.n?.hp || 0) > 0 || d.id === 'op_both')) ||
-        c.bugs?.includes('blood') ||
-        c.bugs?.includes('token')
-    );
-
-  const isSureOrAoe = def => {
-    const id = def.pic || def.id;
-    return !!(
-      def.kw?.includes('sure') ||
-      def.target === 'all' ||
-      id === 'bench' ||
-      id === 'ub' ||
-      id === 'turbofish' ||
-      id === 'd_important' ||
-      id === 'd_todo'
-    );
-  };
+    hasDeckCard(b, (c, d) => isDeckSelfDmgCard(c, d));
 
   const canMissTarget = (def, target) => !!(target?.st?.dodge && !isSureOrAoe(def));
 

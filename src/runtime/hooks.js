@@ -1,12 +1,10 @@
 // Prototype hooks on BattleEngine, 3D Engine FX, BattleView, World, and speed multiplier.
 // All balance-affecting cheat hooks are automatically bypassed in Online Co-op mode (`isOnlineMode`).
 
+import { isJunkCard } from './cards/meta.js';
 import { isOnlineMode, isCheatEnabled } from './online.js';
 
-export function isJunkCard(CARDS, id) {
-  const def = CARDS?.[id];
-  return !!(def && (def.fake || def.school === 'junk' || def.rarity === 'junk' || def.type === 'junk'));
-}
+export { isJunkCard };
 
 export function installHooks(H, S) {
   const {

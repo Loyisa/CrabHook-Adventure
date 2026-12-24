@@ -1,9 +1,9 @@
 // Runtime actions exposed to the ImGui overlay: Combat, Deck, Relics, World/Run, Bosses, Meta, Saves.
 // All balance-affecting actions are blocked in Online Co-op mode (`isOnlineMode`).
 
-import { isJunkCard } from './hooks.js';
+import { isJunkCard } from './cards/meta.js';
 import { isOnlineMode } from './online.js';
-import { evaluateChoices, evaluateForgeResult } from './advisor/scorer.js';
+import { evaluateChoices, evaluateForgeResult } from './advisor/index.js';
 
 export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, getBattleHint }, env = {}) {
   const {

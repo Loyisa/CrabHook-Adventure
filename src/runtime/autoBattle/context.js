@@ -1,5 +1,7 @@
 // Turn-level battlefield, hand, relic, and special-enemy context snapshot for Auto Battle scoring.
 
+import { isVulnMakerId, isPureVulnMakerId, isPlayableSelfDmgCard, isDebunkCardId } from '../cards/meta.js';
+
 export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const { CARDS, STATE } = S;
   const { enemyKind, getCardStats, getEnemyThreat, getSeatIncomingDmg, willEnemyRevive, countAllJunk, countHandShipJunk } = helpers;
@@ -225,18 +227,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     const hb = b.hand.find(c => helpers.normCardId(c.id) === 'dk_highbeam' && !c.neg && b.canPlay(c));
     return hb ? (getCardStats(b, hb, CARDS[hb.id]).light || 4) : 4;
   })();
-  const isVulnMakerId = id => {
-    const nid = helpers.normCardId(id);
-    return (
-      nid === 'dk_strobe' || nid === 'dk_torch' || nid === 'ds_roar' || nid === 'x_mock' || nid === 'dk_smack' ||
-      nid === 'ds_kick' || nid === 'deprecated' || nid === 'k_deprecated' || nid === 'inj_tokens' ||
-      nid === 'p_light' || nid === 'fc_report' || nid === 'op_mark'
-    );
-  };
-  const hasPlayablePureVulnMaker = b.hand.some(c => {
-    const nid = helpers.normCardId(c.id);
-    return (nid === 'dk_strobe' || nid === 'dk_torch' || nid === 'ds_roar' || nid === 'x_mock' || nid === 'op_mark') && c.urge == null && !c.neg && b.canPlay(c);
-  });
+  const hasPlayablePureVulnMaker = b.hand.some(c => isPureVulnMakerId(c.id) && c.urge == null && !c.neg && b.canPlay(c));
   const hasPlayableVulnMaker = b.hand.some(c => isVulnMakerId(c.id) && c.urge == null && !c.neg && b.canPlay(c));
   const hasLightSafeVulnMakerForHighbeam = b.hand.some(c => {
     if (!isVulnMakerId(c.id) || c.neg || !b.canPlay(c)) return false;
@@ -546,14 +537,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasPlayableSelfDmg = b.hand.some(c => {
     const d = CARDS[c.id];
     if (!d || c.neg || d.id === 'x_blame' || !b.canPlay(c)) return false;
-    return Boolean(
-      d.kw?.includes('unsafe') ||
-      (d.pic || d.id) === 'unwrap' ||
-      d.id === 'lv_margin' ||
-      (d.ops && ((d.n?.hp || 0) > 0 || d.id === 'op_both')) ||
-      c.bugs?.includes('blood') ||
-      (c.bugs?.includes('token') && playerGold < 3)
-    );
+    return isPlayableSelfDmgCard(c, d, playerGold);
   });
 
   // Chapter 3 context: fake news / debunk / panic sell, leverage, liquidity, special enemies, and Alameda live battle
@@ -564,9 +548,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     : fakeInHand +
       (b.draw_ || []).filter(c => CARDS[c.id]?.fake).length +
       (b.discard || []).filter(c => CARDS[c.id]?.fake).length;
-  const hasPlayableDebunk = b.hand.some(
-    c => !c.neg && b.canPlay(c) && (c.id === 'fc_paper' || c.id === 'fc_chain' || c.id === 'fc_source' || c.id === 'fc_retract')
-  );
+  const hasPlayableDebunk = b.hand.some(c => !c.neg && b.canPlay(c) && isDebunkCardId(c.id));
   const hasPlayableFakeImage = b.hand.some(c => c.id === 'fc_image' && !c.neg && b.canPlay(c));
   const hasShitcoinRug = alive.some(e => e.id === 'shitcoin' && e.key === 'rug');
   const shitcoinRugOnlyAttacker =

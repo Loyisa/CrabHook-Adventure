@@ -1,16 +1,7 @@
 // Adapter translating server-authoritative Co-op `RemoteBattle` (`b.far === true`)
 // into the read-only BattleEngine interface consumed by Auto Battle and Play Advisor.
 
-const HARD_BUG_BOOST = {
-  blood: 1.35,
-  vuln: 1.35,
-  limit: 1.35,
-  json: 1.3,
-  customs: 1.2,
-  n2: 1.2,
-  halt: 1.5,
-  rm: 1.25,
-};
+import { HARD_BUG_BOOST } from '../cards/meta.js';
 
 const NO_GIFT_BLOCK_CARDS = new Set(['t_cover', 't_keep', 't_check']);
 export const V7_MATE_TO_CARDS = new Set(['p_ward', 'p_power', 'p_undo', 'p_canary']);

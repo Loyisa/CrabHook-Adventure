@@ -1,0 +1,1130 @@
+import assert from 'node:assert/strict';
+
+import { attachCrabHookBridge } from '../src/runtime/bridge.js';
+import { scanActiveChoices, syncBenchDoneSlots } from '../src/ui/advisorHud.js';
+
+export async function run() {
+// 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
+console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
+{
+  const advCards = {
+    println: { id: 'println', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 6 }, up: { dmg: 9 } },
+    borrowck: { id: 'borrowck', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { block: 5 }, up: { block: 8 } },
+    debt: { id: 'debt', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} },
+    riir: { id: 'riir', type: 'skill', target: 'enemy', cost: 1, rarity: 'common', school: 'riir', kw: [], n: { riir: 6 }, up: { riir: 9 } },
+    flyer: { id: 'flyer', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'riir', kw: [], n: { riir: 4 }, up: { riir: 6 } },
+    martyr: { id: 'martyr', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'riir', kw: [], n: { v: 2 }, up: { v: 3 } },
+    pain: { id: 'pain', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'unsafe', kw: [], n: { v: 1 }, up: { v: 2 } },
+    bench: { id: 'bench', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'riir', kw: ['sure'], n: { mul: 2 }, up: { mul: 3 } },
+    zero_cost: { id: 'zero_cost', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: ['move'], n: { draw: 3 }, up: { draw: 4 } },
+    k_zero_cost: { id: 'k_zero_cost', pic: 'zero_cost', ch: 2, type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: ['move'], n: { draw: 3 }, up: { draw: 4 } },
+    static_life: { id: 'static_life', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'own', kw: [], n: {}, up: { cost: 0 } },
+    fork_alt: { id: 'fork_alt', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'fork', kw: [], n: { dmg: 8 }, up: { dmg: 12 } },
+    dk_baidu: { id: 'dk_baidu', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { dmg: 7 }, up: { dmg: 10 } },
+    dk_water: { id: 'dk_water', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { block: 6 }, up: { block: 9 } },
+    dk_torch: { id: 'dk_torch', type: 'skill', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'sense', kw: [], n: { light: 2, weak: 1, vuln: 3 }, up: { weak: 2 } },
+    dk_strobe: { id: 'dk_strobe', type: 'skill', target: 'all', cost: 1, rarity: 'uncommon', school: 'sense', kw: [], n: { light: 5, vuln: 3 }, up: { light: 3 } },
+    dk_highbeam: { id: 'dk_highbeam', type: 'attack', target: 'all', cost: 1, rarity: 'epic', school: 'sense', kw: [], n: { light: 4, dmg: 14 }, up: { dmg: 20 } },
+    dk_generator: { id: 'dk_generator', type: 'skill', target: 'self', cost: 0, rarity: 'legendary', school: 'sense', kw: ['exhaust'], n: { charge: 40 }, up: { charge: 60 } },
+    dk_medkit: { id: 'dk_medkit', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'sense', kw: ['exhaust'], n: { heal: 15 }, up: { heal: 20 } },
+    dk_ups: { id: 'dk_ups', type: 'power', target: 'self', cost: 2, rarity: 'epic', school: 'sense', kw: [], n: { v: 3 }, up: { cost: 1 } },
+    dk_kr: { id: 'dk_kr', type: 'attack', target: 'enemy', cost: 2, rarity: 'epic', school: 'sense', kw: [], n: { dmg: 30, wear: 2 }, up: { dmg: 38 } },
+    dk_unplug: { id: 'dk_unplug', type: 'attack', target: 'all', cost: 1, rarity: 'rare', school: 'sense', kw: [], n: { dmg: 6 }, up: { dmg: 9 } },
+    ds_charge: { id: 'ds_charge', type: 'attack', target: 'enemy', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 70 }, up: { dmg: 95 } },
+    ds_slam: { id: 'ds_slam', type: 'attack', target: 'all', cost: 2, rarity: 'rare', school: 'deepseek', ds: true, kw: [], n: { dmg: 32 }, up: { dmg: 44 } },
+    ds_combo: { id: 'ds_combo', type: 'attack', target: 'enemy', cost: 2, rarity: 'uncommon', school: 'deepseek', ds: true, kw: [], n: { dmg: 8, times: 5 }, up: { times: 6 } },
+    ds_open: { id: 'ds_open', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'deepseek', ds: true, kw: ['exhaust'], n: { n: 3 }, up: { n: 4 } },
+    ds_distill: { id: 'ds_distill', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'deepseek', ds: true, kw: ['exhaust'], n: { n: 2 }, up: { n: 3 } },
+    ds_punch: { id: 'ds_punch', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'deepseek', ds: true, kw: [], n: { dmg: 26 }, up: { dmg: 34 } },
+    ds_price: { id: 'ds_price', type: 'skill', target: 'self', cost: 0, rarity: 'epic', school: 'deepseek', ds: true, kw: ['exhaust'], n: {}, up: {} },
+    x_wall: { id: 'x_wall', type: 'skill', target: 'self', cost: 2, rarity: 'rare', school: 'ai', kw: [], n: { block: 28 }, up: { block: 36 } },
+    x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
+    x_mock: { id: 'x_mock', type: 'skill', target: 'all', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { weak: 2 }, up: { weak: 3 } },
+    x_token: { id: 'x_token', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', kw: [], n: { en: 2 }, up: { en: 3 } },
+    x_burst: { id: 'x_burst', type: 'attack', target: 'enemy', cost: 2, rarity: 'epic', school: 'ai', kw: [], n: { dmg: 32 }, up: { dmg: 42 } },
+    x_paste: { id: 'x_paste', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', mech: true, kw: [], n: {}, up: { cost: 0 } },
+    x_jab: { id: 'x_jab', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'ai', kw: [], n: { dmg: 16 }, up: { dmg: 21 } },
+    inj_ignore: { id: 'inj_ignore', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: ['exhaust'], n: { confuse: 1 }, up: { confuse: 2 } },
+    ub: { id: 'ub', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'unsafe', kw: ['unsafe'], n: { hp: 2, lo: 6, hi: 28 }, up: { lo: 12, hi: 40 } },
+    tab_vibe: { id: 'tab_vibe', type: 'attack', target: 'enemy', cost: 1, rarity: 'epic', school: 'tab', kw: ['exhaust'], n: { dmg: 20, bugs: 2 }, up: { dmg: 26 } },
+    clone: { id: 'clone', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'own', kw: [], pick: true, n: {}, up: { cost: 0 } },
+    fork_fork: { id: 'fork_fork', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'fork', kw: [], pick: true, n: { copies: 1 }, up: { copies: 2 } },
+    fork_upstream: { id: 'fork_upstream', type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: [], n: { copies: 3 }, up: { cost: 0 } },
+    drop: { id: 'drop', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'own', kw: [], n: { dmg: 5, per: 4 }, up: { per: 6 } },
+    coffee: { id: 'coffee', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'neutral', kw: ['move'], n: { en: 1, draw: 1 }, up: { en: 2, draw: 1 } },
+    fc_chain: { id: 'fc_chain', type: 'skill', target: 'self', cost: 0, rarity: 'common', school: 'check', kw: [], n: { block: 6, debunk: 1 }, up: { block: 9 } },
+    fc_paper: { id: 'fc_paper', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'check', kw: [], n: { block: 5 }, up: { block: 9 } },
+    fc_proof: { id: 'fc_proof', type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'check', kw: [], n: { dmg: 14, per: 5 }, up: { dmg: 18, per: 7 } },
+    lv_stop: { id: 'lv_stop', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'lever', kw: [], n: { block: 4 }, up: { block: 7 } },
+    lv_margin: { id: 'lv_margin', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'lever', kw: [], n: { hp: 5, en: 2 }, up: { hp: 3 } },
+    st_hodl: { id: 'st_hodl', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'stake', kw: ['stay'], n: { dmg: 8, grow: 4 }, up: { grow: 6 } },
+    st_airdrop: { id: 'st_airdrop', type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'stake', kw: ['exhaust'], n: { cards: 2 }, up: { cards: 3 } },
+    lq_add: { id: 'lq_add', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'pool', kw: [], n: { block: 6, liq: 2 }, up: { liq: 3 } },
+    lq_51: { id: 'lq_51', type: 'power', target: 'self', cost: 2, rarity: 'epic', school: 'pool', kw: [], n: { liq: 3 }, up: { cost: 1 } },
+    lq_run: { id: 'lq_run', type: 'attack', target: 'all', cost: 1, rarity: 'rare', school: 'pool', kw: [], n: { dmg: 5 }, up: { dmg: 8 } },
+    st_node: { id: 'st_node', type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'stake', kw: [], n: { v: 6 }, up: { v: 9 } },
+    st_multisig: { id: 'st_multisig', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'stake', kw: [], n: { v: 8 }, up: { v: 11 } },
+    fc_archive: { id: 'fc_archive', type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'check', kw: [], n: { v: 4 }, up: { v: 6 } },
+    bankrupt: { id: 'bankrupt', type: 'skill', target: 'self', cost: 0, rarity: 'token', tonic: true, school: 'neutral', kw: [], n: {} },
+  };
+  const advRelics = {
+    ssd: { rarity: 'rare' },
+    bodhi: { rarity: 'common' },
+    cooler: { rarity: 'rare' },
+    bucket: { rarity: 'uncommon' },
+    star: { rarity: 'secret' },
+    bonus: { rarity: 'common' },
+    gitignore: { rarity: 'common' },
+    manifesto: { rarity: 'uncommon' },
+    badge: { rarity: 'common' },
+    weekly: { rarity: 'common' },
+    gpl: { rarity: 'ch2' },
+    thermal: { rarity: 'endless' },
+    oracle: { rarity: 'rare' },
+    jvm: { rarity: 'rare' },
+    ledger: { rarity: 'rare' },
+    whitepaper: { rarity: 'epic' },
+    explorer: { rarity: 'rare' },
+    crawler: { rarity: 'uncommon' },
+    adblock: { rarity: 'rare' },
+    foil: { rarity: 'uncommon' },
+    stamp: { rarity: 'uncommon' },
+    seed: { rarity: 'rare' },
+    pizza: { rarity: 'common' },
+  };
+  const advState = {
+    run: { hp: 70, maxHp: 75, gold: 90, ch: 1, relics: [], deck: [], beaten: [] },
+    world: { s: { foes: [] } },
+  };
+  let advApi = null;
+  const advH = {
+    _noAutoLoop: true,
+    cfg: { godMode: false, noJunk: false, infLight: false, agi: true },
+    _bind(api) { advApi = api; },
+  };
+  attachCrabHookBridge(advH, { CARDS: advCards, RELICS: advRelics, STATE: advState, SPEEDS: [1, 1.8] }, {
+    doc: { querySelectorAll: () => [] },
+    storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    loc: { reload: () => {} },
+  });
+
+  // 6a. RIIR deck synergy: recommends `martyr` when deck has RIIR cards, rejects `martyr` when deck has 0 RIIR!
+  advState.run.deck = [{ id: 'println' }, { id: 'println' }, { id: 'borrowck' }, { id: 'borrowck' }];
+  let r = advApi.evaluatePicks('card', [{ id: 'martyr' }, { id: 'zero_cost' }]);
+  assert.equal(r.best.id, 'zero_cost', 'avoids dead martyr when deck has 0 RIIR cards');
+  assert.ok(r.results[0].score < 45, 'penalizes dead martyr heavily');
+
+  advState.run.deck = [{ id: 'riir' }, { id: 'riir' }, { id: 'flyer' }, { id: 'flyer' }, { id: 'borrowck' }];
+  r = advApi.evaluatePicks('card', [{ id: 'martyr' }, { id: 'println' }]);
+  assert.equal(r.best.id, 'martyr', 'recommends martyr strongly in RIIR deck');
+
+  // 6b. Duplicate non-stacking power (`static_life`) penalized heavily
+  advState.run.deck = [{ id: 'static_life' }, { id: 'println' }, { id: 'borrowck' }];
+  r = advApi.evaluatePicks('card', [{ id: 'static_life' }, { id: 'zero_cost' }]);
+  assert.equal(r.best.id, 'zero_cost', 'penalizes duplicate non-stacking static_life');
+  assert.ok(r.results[0].score < 35, 'duplicate static_life drops below 35');
+
+  // 6c. Skip recommendation when a thick deck is offered only basic filler cards
+  advState.run.deck = Array.from({ length: 16 }, (_, i) => ({ id: i % 2 ? 'println' : 'borrowck' }));
+  r = advApi.evaluatePicks('card', [{ id: 'println' }, { id: 'borrowck' }, { id: 'dk_baidu' }]);
+  assert.equal(r.recommendSkip, true, 'recommends SKIP when thick deck gets only weak basic fillers');
+
+  // 6d. Dark Mode + Zombies + Low Battery / Low HP + Painter map counters
+  advState.run = {
+    hp: 30, maxHp: 75, gold: 0, ch: 2, dark: { light: 25 }, relics: [], beaten: [],
+    deck: [{ id: 'dk_baidu' }, { id: 'dk_baidu' }, { id: 'dk_water' }, { id: 'dk_water' }],
+  };
+  advState.world.s.foes = [
+    { id: 'zb_wrapper', ids: ['zb_wrapper', 'zb_gradient'], dead: false },
+    { id: 'painter', ids: ['painter'], ai: 'boss', dead: false },
+  ];
+  r = advApi.evaluatePicks('card', [{ id: 'dk_torch' }, { id: 'dk_highbeam' }, { id: 'dk_baidu' }]);
+  assert.equal(r.best.id, 'dk_torch', 'recommends dk_torch (anti-revive vuln) over unprimed dk_highbeam & filler in Dark Mode');
+  assert.ok(r.results[1].score < r.results[0].score, 'penalizes dk_highbeam when deck has 0 vuln cards');
+
+  r = advApi.evaluatePicks('card', [{ id: 'dk_generator' }, { id: 'dk_baidu' }]);
+  assert.equal(r.best.id, 'dk_generator', 'recommends dk_generator when Dark Mode flashlight battery is low (25%)');
+
+  advH.cfg.infLight = true;
+  r = advApi.evaluatePicks('card', [{ id: 'dk_generator' }, { id: 'dk_medkit' }]);
+  assert.equal(r.best.id, 'dk_medkit', 'recommends dk_medkit (low HP + bite cleaner) over dk_generator when Infinite Flashlight is ON');
+  advH.cfg.infLight = false;
+
+  // 6e. Open-Weights NG+: `ds_distill` boosted when deck already owns 2-cost `ds` bombs!
+  //     Also verify Legendary `ds_open` beats Rare AoE `ds_slam` on multi-enemy maps (bounded attack map counters + no bogus `Feeds Gradient`)!
+  advState.run = {
+    hp: 150, maxHp: 150, gold: 0, ch: 2, dark: { ng: true, slay: true, light: 100 }, relics: ['ds_harness'], beaten: [],
+    deck: [{ id: 'ds_charge' }, { id: 'ds_slam' }, { id: 'ds_punch' }, { id: 'ds_punch' }],
+  };
+  advState.world.s.foes = [
+    { id: 'zb_clone', ids: ['zb_clone', 'zb_gradient', 'zb_wrapper', 'zb_loop'], dead: false },
+    { id: 'painter', ids: ['painter'], ai: 'boss', dead: false },
+    { id: 'madindie', ids: ['madindie'], ai: 'boss', dead: false },
+  ];
+  r = advApi.evaluatePicks('card', [{ id: 'ds_distill' }, { id: 'ds_punch' }]);
+  assert.equal(r.best.id, 'ds_distill', 'recommends ds_distill strongly when deck has 2-cost ds bombs to copy');
+
+  r = advApi.evaluatePicks('card', [{ id: 'ds_open' }, { id: 'ds_slam' }, { id: 'ds_combo' }]);
+  assert.equal(r.best.id, 'ds_open', 'ranks Legendary ds_open (3 Free Cards) ahead of Rare ds_slam on multi-enemy NG+ map');
+  assert.ok(!r.results[0].reasons.includes('Feeds Gradient'), 'does NOT slap bogus Feeds Gradient penalty onto Legendary ds_open');
+  assert.ok(r.results[1].score < 92, 'caps generic attack map-counter stacking on ds_slam when deck already owns AoE & big hits');
+
+  // Attack-heavy deck on multi-enemy map prefers Draw/Block engine over yet another pure damage beatstick!
+  advState.run = {
+    hp: 40, maxHp: 75, gold: 50, ch: 2, relics: [], beaten: [],
+    deck: [
+      { id: 'x_burst' }, { id: 'x_burst' }, { id: 'x_jab' }, { id: 'x_jab' },
+      { id: 'println' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+      { id: 'borrowck' }, { id: 'borrowck' },
+    ],
+  };
+  r = advApi.evaluatePicks('card', [{ id: 'x_burst' }, { id: 'zero_cost' }, { id: 'x_wall' }]);
+  assert.notEqual(r.best.id, 'x_burst', 'attack-heavy low-HP deck prefers zero_cost draw engine or x_wall block over 9th pure attack');
+  assert.ok(r.results[0].reasons.includes('Enough Damage'), 'flags pure damage saturation as Enough Damage on attack-heavy deck');
+
+  // Ch2 `k_*` clones inherit base `CARD_POWER_DELTA` (`k_zero_cost` === `zero_cost`), and `dk_strobe` light-only upgrade is penalized under `infLight`!
+  const zBase = advApi.evaluatePicks('card', [{ id: 'zero_cost' }]).results[0].score;
+  const zCh2 = advApi.evaluatePicks('card', [{ id: 'k_zero_cost' }]).results[0].score;
+  assert.equal(zCh2, zBase, 'Ch2 clone k_zero_cost inherits zero_cost intrinsic power delta');
+
+  advH.cfg.infLight = true;
+  advState.run = { hp: 55, maxHp: 75, gold: 0, ch: 2, dark: { light: 100 }, relics: [], beaten: [], deck: [{ id: 'dk_strobe' }, { id: 'dk_torch' }] };
+  r = advApi.evaluatePicks('upgrade', [{ id: 'dk_strobe' }, { id: 'dk_torch' }]);
+  assert.equal(r.best.id, 'dk_torch', 'penalizes light-only dk_strobe upgrade when Infinite Flashlight is ON');
+  assert.ok(r.results[0].reasons.includes('No Light Need'), 'labels light-only upgrade under infLight as No Light Need');
+  advH.cfg.infLight = false;
+
+  // 6f. Map-aware Relic Picks & Shop Affordability
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'println' }, { id: 'println' }, { id: 'borrowck' }, { id: 'borrowck' }],
+  };
+  advState.world.s.foes = [
+    { id: 'react', ids: ['react'], ai: 'boss', dead: false },
+    { id: 'cplusplus', ids: ['cplusplus'], ai: 'boss', dead: false },
+  ];
+  r = advApi.evaluatePicks('relic', ['cooler', 'bucket', 'star']);
+  assert.equal(r.best.id, 'cooler', 'recommends cooler against multi-hit bosses (react/cplusplus) over bucket & star');
+  assert.ok(r.results[2].score <= 10, 'scores flavor-only star relic near bottom');
+
+  // Shop mode ranks affordable buys ahead of unaffordable items
+  r = advApi.evaluatePicks('relic', [{ id: 'ssd', price: 150 }, { id: 'cooler', price: 75 }], { shop: true });
+  assert.equal(r.results[0].affordable, false, 'marks 150G ssd unaffordable at 80G');
+  assert.equal(r.best.id, 'cooler', 'ranks affordable 75G cooler as BUY #1 over unaffordable 150G ssd');
+
+  // Dark Mode bonus gold relic penalized heavily (0 gold mode) vs badge (Turn-1 anti-revive!)
+  advState.run = {
+    hp: 60, maxHp: 75, gold: 0, ch: 2, dark: { light: 60 }, relics: [], beaten: [],
+    deck: [{ id: 'dk_baidu' }, { id: 'dk_baidu' }, { id: 'dk_water' }],
+  };
+  advState.world.s.foes = [{ id: 'zb_wrapper', ids: ['zb_wrapper'], dead: false }];
+  r = advApi.evaluatePicks('relic', ['bonus', 'badge']);
+  assert.equal(r.best.id, 'badge', 'recommends badge (T1 anti-revive) and heavily penalizes bonus gold relic in Dark Mode');
+  assert.ok(r.results[0].score < 30, 'bonus gold relic penalized in 0-gold Dark Mode');
+
+  // 6g. Hard Mode AI bug penalties (`halt` + `blood` heavily downgrade an otherwise strong card!)
+  advState.run = { hp: 50, maxHp: 75, gold: 100, ch: 1, hard: { left: 10 }, relics: [], beaten: [], deck: [{ id: 'println' }] };
+  advState.world.s.foes = [];
+  r = advApi.evaluatePicks('card', [{ id: 'zero_cost', bugs: ['halt', 'blood'] }, { id: 'zero_cost' }]);
+  assert.equal(r.results[1].rank, 1, 'prefers clean zero_cost over halt+blood bugged zero_cost');
+  assert.ok(r.results[1].score - r.results[0].score >= 25, 'applies strong penalty for halt+blood Hard Mode bugs');
+
+  // 6h. Mixed Shop ranks Cards and Relics independently so BOTH top card and top relic get rank #1!
+  advState.run = { hp: 60, maxHp: 75, gold: 200, ch: 1, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  r = advApi.evaluatePicks(
+    'mixed',
+    [
+      { kind: 'card', id: 'println', price: 45 },
+      { kind: 'card', id: 'zero_cost', price: 75 },
+      { kind: 'relic', id: 'star', price: 80 },
+      { kind: 'relic', id: 'ssd', price: 140 },
+    ],
+    { shop: true }
+  );
+  assert.equal(r.results[1].rank, 1, 'mixed shop crowns top card (zero_cost) as BUY #1');
+  assert.equal(r.results[3].rank, 1, 'mixed shop independently crowns top relic (ssd) as BUY #1');
+
+  // 6i. NG+ Slay full-heal mode penalizes pure heal cards (`dk_medkit`) AND defensive relics (`bodhi`) vs `ssd`!
+  advState.run = { hp: 100, maxHp: 150, gold: 0, ch: 2, dark: { ng: true, slay: true, light: 100 }, relics: ['ds_harness'], beaten: [], deck: [{ id: 'ds_punch' }] };
+  r = advApi.evaluatePicks('card', [{ id: 'dk_medkit' }, { id: 'ds_charge' }]);
+  assert.equal(r.best.id, 'ds_charge', 'penalizes pure heal dk_medkit in NG+ full-heal slay mode');
+  r = advApi.evaluatePicks('relic', ['bodhi', 'ssd']);
+  assert.equal(r.best.id, 'ssd', 'ranks ssd draw relic ahead of passive block bodhi in NG+ full-heal slay mode');
+
+  // 6j. Card Upgrade (`upgrade`) recommendations: prioritizes -1 Cost (`dk_ups`), 2x->3x `bench` in RIIR deck, and avoids `wear: 1`!
+  advState.run = {
+    hp: 55, maxHp: 75, gold: 0, ch: 2, dark: { light: 60 }, relics: [], beaten: [],
+    deck: [{ id: 'dk_baidu' }, { id: 'dk_ups' }, { id: 'dk_kr', wear: 1 }],
+  };
+  r = advApi.evaluatePicks('upgrade', [{ id: 'dk_baidu' }, { id: 'dk_ups' }, { id: 'dk_kr', wear: 1 }]);
+  assert.equal(r.best.id, 'dk_ups', 'recommends upgrading dk_ups (-1 Cost) over basic dk_baidu and 1-wear dk_kr');
+  assert.ok(r.results[2].score < r.results[1].score, 'penalizes upgrading 1-wear dk_kr that is about to break');
+
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 50, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'riir' }, { id: 'riir' }, { id: 'flyer' }, { id: 'bench' }, { id: 'println' }],
+  };
+  r = advApi.evaluatePicks('upgrade', [{ id: 'println' }, { id: 'bench' }]);
+  assert.equal(r.best.id, 'bench', 'recommends upgrading bench (2x->3x RIIR) in RIIR deck over println');
+
+  // 6k. Card Remove (`remove`) recommendations: shreds permanent `debt` #1, `halt`-bugged cards, dead `martyr`, and basic starters over core staples!
+  advState.run = {
+    hp: 60, maxHp: 75, gold: 80, ch: 2, relics: [], beaten: [],
+    deck: [{ id: 'zero_cost' }, { id: 'println' }, { id: 'debt' }, { id: 'martyr' }],
+  };
+  r = advApi.evaluatePicks('remove', advState.run.deck);
+  assert.equal(r.best.id, 'debt', 'recommends deleting permanent debt curse as DEL #1');
+  assert.ok(r.results[0].score < r.results[1].score, 'keeps core zero_cost over basic starter println');
+  assert.ok(r.results[3].score > r.results[0].score, 'recommends removing dead martyr (0 RIIR) over core zero_cost');
+  assert.ok(r.results[3].score >= 65 && r.results[3].reasons.includes('Dead Card'), 'flags dead martyr (0 RIIR) as Dead Card instead of self-counting into profile.riir');
+
+  advState.run.deck = [{ id: 'zero_cost' }, { id: 'pain' }];
+  r = advApi.evaluatePicks('remove', advState.run.deck);
+  assert.equal(r.best.id, 'pain', 'flags dead pain (0 self-dmg) for removal instead of self-counting into profile.unsafe');
+  assert.ok(r.results[1].reasons.includes('Dead Card'), 'labels dead pain as Dead Card');
+
+  advState.run = {
+    hp: 55, maxHp: 75, gold: 80, ch: 1, hard: { left: 10 }, relics: [], beaten: [],
+    deck: [{ id: 'zero_cost' }, { id: 'println', bugs: ['halt'] }],
+  };
+  r = advApi.evaluatePicks('remove', advState.run.deck);
+  assert.equal(r.best.id, 'println', 'recommends removing halt-bugged card over clean zero_cost');
+
+  // 6l. Card Copy (`copy`) recommendations: avoids non-stacking `static_life`, prefers upgraded core staple!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 50, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'static_life' }, { id: 'zero_cost', up: true }, { id: 'println' }],
+  };
+  r = advApi.evaluatePicks('copy', advState.run.deck);
+  assert.equal(r.best.id, 'zero_cost', 'recommends copying upgraded zero_cost and avoids non-stackable static_life');
+  assert.ok(r.results[0].score < 35, 'penalizes copying non-stackable static_life');
+
+  // 6m. Self-duplicate fix: a SINGLE `static_life` in deck is protected from Remove and rewarded for Upgrade (-1 Cost), while a 2nd duplicate IS flagged for Remove!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 50, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'static_life' }, { id: 'println' }],
+  };
+  r = advApi.evaluatePicks('remove', advState.run.deck);
+  assert.equal(r.best.id, 'println', 'keeps sole static_life and recommends deleting basic starter println');
+  assert.ok(r.results[0].score < 30, 'sole static_life gets low removal score instead of false self-duplicate');
+
+  r = advApi.evaluatePicks('upgrade', advState.run.deck);
+  assert.equal(r.best.id, 'static_life', 'recommends upgrading sole static_life (-1 Cost) without self-duplicate penalty');
+  assert.ok(r.results[0].score >= 70, 'sole static_life upgrade scores >= 70');
+
+  advState.run.deck = [{ id: 'static_life' }, { id: 'static_life' }, { id: 'zero_cost' }];
+  r = advApi.evaluatePicks('remove', advState.run.deck);
+  assert.equal(r.best.id, 'static_life', 'still recommends deleting redundant 2nd copy of static_life');
+
+  // 6n. Empty `up: {}` (`ds_price`) scores No Effect (5); `x_blame`, `inj_ignore` (confuse), `ub` (lo/hi) upgrade accurately; `x_mock` counts as vuln source!
+  advState.run = {
+    hp: 100, maxHp: 150, gold: 0, ch: 2, dark: { ng: true, slay: true, light: 100 }, relics: [], beaten: [],
+    deck: [{ id: 'ds_price' }, { id: 'ds_punch' }, { id: 'x_blame' }, { id: 'inj_ignore' }, { id: 'ub' }],
+  };
+  r = advApi.evaluatePicks('upgrade', advState.run.deck);
+  assert.equal(r.results[0].score, 5, 'flags empty up:{} ds_price as No Effect (score 5)');
+  assert.equal(r.results[0].tag, 'No Effect', 'labels ds_price upgrade as No Effect');
+  assert.ok(!r.results[2].tag.includes('No RIIR'), 'x_blame upgrade is not misclassified as No RIIR');
+  assert.ok(r.results[3].tag.includes('Confuse'), 'inj_ignore upgrade recognizes +1 Confuse');
+  assert.ok(r.results[4].tag.includes('Dmg'), 'ub upgrade recognizes lo/hi average damage gain');
+
+  advState.run = {
+    hp: 60, maxHp: 75, gold: 0, ch: 2, dark: { light: 60 }, relics: [], beaten: [],
+    deck: [{ id: 'x_mock' }, { id: 'x_mock' }],
+  };
+  r = advApi.evaluatePicks('card', [{ id: 'dk_highbeam' }]);
+  assert.ok(!r.results[0].tag.includes('No Vuln'), 'counts x_mock as AoE vuln source for dk_highbeam');
+
+  advState.run = { hp: 60, maxHp: 75, gold: 50, ch: 2, relics: [], beaten: [], deck: [{ id: 'println' }] };
+  const vibeNoGuard = advApi.evaluatePicks('card', [{ id: 'tab_vibe' }]).results[0].score;
+  advState.run.relics = ['gitignore'];
+  const vibeWithGuard = advApi.evaluatePicks('card', [{ id: 'tab_vibe' }]).results[0].score;
+  assert.ok(vibeWithGuard > vibeNoGuard + 10, 'tab_vibe scores significantly higher when gitignore blocks its 2 halluc junk cards');
+
+  // 6o. Hard Mode AI Forge: prompt scoring (degraded model boosts safer `mech` cards) & Stage 2 Take / Redo / Drop decisions!
+  advState.run = { hp: 55, maxHp: 75, gold: 80, ch: 1, hard: { left: 10 }, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  advState.world.s.foes = [];
+  const forgePrompts = advApi.evaluatePicks('card', [{ id: 'x_jab' }, { id: 'x_paste' }, { id: 'x_token' }], { forge: true, degraded: true });
+  assert.equal(forgePrompts.best.id, 'x_token', 'Forge Stage 1 ranks x_token (0E +2E) ahead of x_jab');
+  assert.ok(forgePrompts.results[1].reasons.includes('Safer Bugs'), 'Forge Stage 1 gives mech card x_paste Safer Bugs bonus on degraded GPT-4o model');
+
+  const forgeGood = advApi.evaluateForge('x_token', ['patch2'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeGood.action, 'take', 'Forge Stage 2 recommends TAKE for strong x_token with minor bug');
+
+  const forgeBadRedo = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeBadRedo.action, 'redo', 'Forge Stage 2 recommends REDO on 1st attempt when strong x_token rolls halt+rm bugs on non-degraded model');
+
+  const forgeBadDropDegraded = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: true, attempts: 1, degraded: true });
+  assert.equal(forgeBadDropDegraded.action, 'drop', 'Forge Stage 2 recommends DROP instead of wasting gold on REDO when model is already degraded');
+
+  const forgeBadDropNoGold = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: false, attempts: 1, degraded: false });
+  assert.equal(forgeBadDropNoGold.action, 'drop', 'Forge Stage 2 recommends DROP when cursed with halt+rm and cannot afford Redo');
+
+  // Pro bill protection: when `left <= 15` and `gold - 10 < nextBill`, refuses REDO so player doesn't lose Pro plan!
+  advState.run = { hp: 55, maxHp: 75, gold: 40, ch: 1, hard: { left: 10, no: 1, heat: 0, free: false }, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  const forgeBillTight = advApi.evaluateForge('x_token', ['halt', 'rm'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeBillTight.action, 'drop', 'Forge Stage 2 refuses REDO when spending 10G would miss upcoming Pro bill');
+  assert.equal(forgeBillTight.sub, 'SAVE FOR BILL', 'labels bill-protected decision as SAVE FOR BILL');
+
+  // 52..61 score band + hidden soft-degradation (`1.5 <= heat < 2.5`, no DOM `.limit` yet!):
+  // Cool GPT-5 (`heat: 0.5`) recommends REDO on a high-ceiling card hit by heavy non-halt bugs (e.g. forget+patch2 on x_burst);
+  // Warm GPT-5 (`heat: 2.0`) takes `OK PICK` instead of burning 10G + pushing heat into full degradation!
+  advState.run = { hp: 55, maxHp: 75, gold: 90, ch: 1, hard: { left: 40, no: 1, heat: 0.5, free: false }, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  const forgeMidCool = advApi.evaluateForge('x_burst', ['forget', 'patch2'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeMidCool.action, 'redo', 'Forge Stage 2 recommends REDO in 52..61 band when heat is cool (<1.5) and heavy bugs ruined top card');
+
+  advState.run.hard.heat = 2.0;
+  const forgeMidWarm = advApi.evaluateForge('x_burst', ['forget', 'patch2'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeMidWarm.action, 'take', 'Forge Stage 2 avoids risky REDO on moderate bugs during hidden soft degradation (1.5<=heat<2.5)');
+
+  // Double heavy bugs (`forget`+`slow`, -28 pts) on S-tier `x_token` recommends REDO when cool, but TAKE (SAVE FOR BILL) when Pro bill is tight!
+  advState.run.hard.heat = 0.5;
+  const forgeDoubleHeavy = advApi.evaluateForge('x_token', ['forget', 'slow'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeDoubleHeavy.action, 'redo', 'Forge Stage 2 recommends REDO when S-tier x_token gets hit by -28pt double heavy bugs at cool heat');
+  advState.run.gold = 40;
+  advState.run.hard.left = 10;
+  const forgeDoubleHeavyBill = advApi.evaluateForge('x_token', ['forget', 'slow'], { canRedo: true, attempts: 1, degraded: false });
+  assert.equal(forgeDoubleHeavyBill.action, 'take', 'Forge Stage 2 keeps playable x_token instead of risking Pro bill default');
+  assert.equal(forgeDoubleHeavyBill.sub, 'SAVE FOR BILL', 'labels bill-protected take as SAVE FOR BILL');
+  advState.run.gold = 90;
+  advState.run.hard.left = 40;
+
+  // `mech` card (`x_paste`) always rolls 1 mild bug even on degraded GPT-4o (`heat: 2.6`) -> still recommends SAFE REDO on heavy level-1 bug (`forget`)!
+  advState.run.hard.heat = 2.6;
+  const forgeMechRedo = advApi.evaluateForge('x_paste', ['forget'], { canRedo: true, attempts: 1, degraded: true });
+  assert.equal(forgeMechRedo.action, 'redo', 'Forge Stage 2 still recommends SAFE REDO for mech card x_paste with forget bug on degraded tier 2');
+  assert.equal(forgeMechRedo.sub, 'SAFE REDO', 'labels mech-card safe redo as SAFE REDO');
+
+  // 6p. Endless Loop Route Advisor: prioritizes Low HP Heal at 30% HP, and Free 2 Chests (`leak` + `bucket`) + Free Relic at full HP!
+  advState.run = { hp: 22, maxHp: 75, gold: 50, ch: 1, loop: { depth: 2 }, relics: [], beaten: [], deck: [{ id: 'println' }] };
+  let routeRes = advApi.evaluatePicks('route', [
+    { rule: 'friday', perk: 'gold' },
+    { rule: 'warm', perk: 'heal' },
+  ]);
+  assert.equal(routeRes.best.id, 'warm:heal', 'recommends warm+heal Endless route when HP is low (22/75)');
+
+  advState.run = { hp: 72, maxHp: 75, gold: 50, ch: 1, loop: { depth: 3 }, relics: ['bucket'], beaten: [], deck: [{ id: 'println' }] };
+  routeRes = advApi.evaluatePicks('route', [
+    { rule: 'leak', perk: 'relic' },
+    { rule: 'gray', perk: 'heal' },
+  ]);
+  assert.equal(routeRes.best.id, 'leak:relic', 'recommends leak+relic route when bucket relic negates leakmem for 2 free chests');
+
+  // 6q. Hard Mode Bug `boost` credit (`blood` 1.35x on `x_burst` adds Boost x1.35; `godMode` beats clean; `x_token` 0 dmg/blk gets NO fake boost)
+  advState.run = { hp: 60, maxHp: 75, gold: 80, ch: 1, hard: { left: 40, no: 1, heat: 0 }, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }] };
+  const burstClean = advApi.evaluatePicks('card', [{ id: 'x_burst', bugs: [] }]).results[0];
+  const burstBlood = advApi.evaluatePicks('card', [{ id: 'x_burst', bugs: ['blood'] }]).results[0];
+  assert.ok(burstBlood.reasons.includes('Boost x1.35'), 'credits 1.35x dmg boost on blood-bugged x_burst');
+  advH.cfg.godMode = true;
+  const burstBloodGod = advApi.evaluatePicks('card', [{ id: 'x_burst', bugs: ['blood'] }]).results[0];
+  assert.ok(burstBloodGod.score > burstClean.score, 'on godMode, blood-bugged x_burst scores higher than clean x_burst due to free 1.35x boost');
+  advH.cfg.godMode = false;
+  const tokHalt = advApi.evaluatePicks('card', [{ id: 'x_token', bugs: ['halt'] }]).results[0];
+  assert.ok(!tokHalt.reasons.some(r => r.startsWith('Boost ')), 'does not give fake dmg/blk boost credit to 0-dmg utility card x_token');
+
+  // 6r. Gameplay Choices Modal Advisor (Opening Boon, Campfire, Hard Mode ATM, Mystery Events)
+  advState.run = { hp: 65, maxHp: 75, gold: 40, ch: 1, relics: [], beaten: [], deck: [{ id: 'println' }, { id: 'borrowck' }, { id: 'x_burst' }] };
+  let chRes = advApi.evaluatePicks('choice', [{ id: 'boon_book' }, { id: 'boon_pack' }, { id: 'boon_bless' }]);
+  assert.equal(chRes.best.id, 'boon_pack', 'Opening Boon prefers Epic+ Card Pack over starter upgrade');
+
+  advState.run.hp = 24;
+  chRes = advApi.evaluatePicks('choice', [{ id: 'camp_heal' }, { id: 'camp_up' }, { id: 'camp_max' }]);
+  assert.equal(chRes.best.id, 'camp_heal', 'Campfire recommends Heal at low HP (24/75)');
+  advState.run.hp = 72;
+  chRes = advApi.evaluatePicks('choice', [{ id: 'camp_heal' }, { id: 'camp_up' }, { id: 'camp_max' }]);
+  assert.equal(chRes.best.id, 'camp_up', 'Campfire recommends Upgrade Core at full HP');
+  advState.run.deck = [{ id: 'debt' }, { id: 'debt' }, { id: 'println' }];
+  chRes = advApi.evaluatePicks('choice', [{ id: 'camp_heal' }, { id: 'camp_up' }, { id: 'camp_purge' }]);
+  assert.equal(chRes.best.id, 'camp_purge', 'Ch2 Campfire prioritizes Purge Debt when deck has hidden debt bugs');
+
+  // Hard Mode ATM: recommends early 20% discount when close to due (`left: 12`), but recommends Leave when far (`left: 44`)!
+  advState.run = { hp: 60, maxHp: 75, gold: 80, ch: 1, hard: { left: 12, no: 1, free: false }, relics: [], beaten: [], deck: [{ id: 'println' }] };
+  chRes = advApi.evaluatePicks('choice', [{ id: 'atm_early', price: 28 }, { id: 'atm_leave' }]);
+  assert.equal(chRes.best.id, 'atm_early', 'ATM recommends 20% off early renewal when bill is near (left=12)');
+  advState.run.hard.left = 44;
+  chRes = advApi.evaluatePicks('choice', [{ id: 'atm_early', price: 28 }, { id: 'atm_leave' }]);
+  assert.equal(chRes.best.id, 'atm_leave', 'ATM recommends leaving instead of wasting remaining steps (left=44)');
+  advState.run.hard.free = true;
+  chRes = advApi.evaluatePicks('choice', [{ id: 'atm_pay', price: 35 }, { id: 'atm_leave' }]);
+  assert.equal(chRes.best.id, 'atm_pay', 'ATM prioritizes restoring Pro plan when defaulted to Free Plan');
+
+  // Mystery Events: `sudo` Relic beats nop; `crash` heals at low HP; `fund` protects Hard Mode Pro bill!
+  advState.run = { hp: 20, maxHp: 75, gold: 65, ch: 1, hard: { left: 10, no: 1, free: false }, relics: [], beaten: [], deck: [{ id: 'println' }] };
+  chRes = advApi.evaluatePicks('choice', [{ id: 'ev_sudo_yes' }, { id: 'ev_nop' }]);
+  assert.equal(chRes.best.id, 'ev_sudo_yes', 'sudo event recommends -7 MaxHP for a Relic');
+  chRes = advApi.evaluatePicks('choice', [{ id: 'ev_crash_yes' }, { id: 'ev_crash_heal' }]);
+  assert.equal(chRes.best.id, 'ev_crash_heal', 'crash event recommends +8 Heal over losing half HP at 20/75 HP');
+  chRes = advApi.evaluatePicks('choice', [{ id: 'ev_fund_buy', price: 60 }, { id: 'ev_fund_gold' }]);
+  assert.equal(chRes.best.id, 'ev_fund_gold', 'fund event takes +25 Gold instead of spending 60G and missing upcoming Pro bill');
+
+  // 6s. Shop Services (`git rm` remove & `Code Review` upgrade) + Stacked Modal Isolation (`scanActiveChoices` scopes to topmost visible `.modal`)!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 120, ch: 1, relics: [], beaten: [],
+    deck: [
+      { id: 'debt' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+      { id: 'borrowck' }, { id: 'borrowck' }, { id: 'static_life' },
+    ],
+  };
+  const shopMixed = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'println', kind: 'card', price: 45 },
+      { id: 'star', kind: 'relic', price: 80 },
+      { id: 'shop_upgrade', kind: 'service', price: 55 },
+      { id: 'shop_remove', kind: 'service', price: 50 },
+    ],
+    { shop: true }
+  );
+  const rmEntry = shopMixed.results.find(x => x.id === 'shop_remove');
+  const upEntry = shopMixed.results.find(x => x.id === 'shop_upgrade');
+  assert.equal(rmEntry.rank, 1, 'Shop counter ranks 50G git rm #1 over weak star relic when deck has debt junk');
+  assert.equal(rmEntry.tag, 'Shred Junk', 'labels junk-shredding git rm service as Shred Junk');
+  assert.ok(upEntry.score >= 70, 'Shop counter scores 55G Code Review high when unupgraded -1 Cost static_life is in deck');
+  assert.equal(upEntry.tag, 'Up: -1 Cost', 'labels Shop Code Review with best upgrade reason (Up: -1 Cost)');
+
+  // Tight Hard Mode Pro bill penalizes Shop services (`Save For Bill`), and fully upgraded deck scores `Nothing To Up`!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 75, ch: 1, hard: { left: 10, no: 1, free: false }, relics: [], beaten: [],
+    deck: [{ id: 'debt', up: true }, { id: 'println', up: true }, { id: 'println', up: true }, { id: 'borrowck', up: true }, { id: 'borrowck', up: true }, { id: 'x_burst', up: true }],
+  };
+  const shopBill = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'shop_remove', kind: 'service', price: 50 },
+      { id: 'shop_upgrade', kind: 'service', price: 55 },
+    ],
+    { shop: true }
+  );
+  assert.equal(shopBill.results[0].tag, 'Save For Bill', 'flags Shop git rm as Save For Bill when 75G-50G < 35G Pro bill');
+  assert.equal(shopBill.results[1].score, 5, 'flags Shop Code Review as 5 when no upgradeable card remains');
+  assert.equal(shopBill.results[1].tag, 'Nothing To Up', 'labels fully-upgraded Shop Code Review as Nothing To Up');
+
+  // Stacked modal isolation in `scanActiveChoices`: opening Shredder/Press/Peek/Settings over Shop MUST hide Shop buy pills!
+  const mkClassList = cls => {
+    const set = new Set(String(cls || '').split(/\s+/).filter(Boolean));
+    return { contains: c => set.has(c) };
+  };
+  const mkShopCard = id => ({
+    disabled: false,
+    classList: mkClassList('card onshelf'),
+    getAttribute: a => (a === 'data-id' ? id : ''),
+    querySelector: () => null,
+    parentElement: null,
+  });
+  const mkShopLot = (text, price, relicId = null) => ({
+    disabled: false,
+    textContent: text,
+    classList: mkClassList('lot'),
+    querySelector: sel => {
+      if (sel.includes('.note')) return { textContent: String(price) };
+      if (sel === '.relic' && relicId) return { style: { backgroundImage: `url(/relics/${relicId}.png)` }, getAttribute: () => '' };
+      return null;
+    },
+  });
+  const shopModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel === 'button.card.onshelf[data-id]') return [mkShopCard('x_burst')];
+      if (sel === 'button.lot:not(.sold)') {
+        return [
+          mkShopLot('bodhi 100', 100, 'bodhi'),
+          mkShopLot('Code Review 55 用压印机升级一张牌。', 55),
+          mkShopLot('git rm 50 用碎纸机删掉一张牌。', 50),
+        ];
+      }
+      return [];
+    },
+  };
+  const mkBenchCard = id => ({
+    disabled: false,
+    classList: mkClassList('card'),
+    getAttribute: a => (a === 'data-id' ? id : ''),
+    querySelector: () => null,
+  });
+  const mkBenchModal = backdrop => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    querySelector: sel => {
+      if (sel === '.leaf') return {};
+      if (sel === 'img.backdrop') return { getAttribute: () => backdrop };
+      if (sel === '.chalk.slate') return { textContent: backdrop.includes('shredder') ? '删掉一张牌' : '升级一张牌' };
+      return null;
+    },
+    querySelectorAll: sel => {
+      if (sel === '.leaf .pocket') return [{ querySelector: () => mkBenchCard('debt') }, { querySelector: () => mkBenchCard('println') }];
+      return [];
+    },
+  });
+  const shredderModal = mkBenchModal('assets/ui/shredder.webp');
+  const pressModal = mkBenchModal('assets/ui/press.webp');
+  const peekModal = { hidden: false, style: {}, classList: mkClassList('modal peek'), querySelector: () => null, querySelectorAll: () => [] };
+  const settingsModal = { hidden: false, style: {}, classList: mkClassList('modal'), querySelector: () => null, querySelectorAll: () => [] };
+
+  const mkDoc = modals => ({ querySelectorAll: sel => (sel === '.modal' ? modals : []) });
+  const scanShopOnly = scanActiveChoices(mkDoc([shopModal]), new Map());
+  assert.equal(scanShopOnly.shop, true, 'detects Shop when Shop is the topmost modal');
+  assert.deepEqual(
+    scanShopOnly.entries.map(e => `${e.kind}:${e.id}`),
+    ['card:x_burst', 'relic:bodhi', 'service:shop_upgrade', 'service:shop_remove'],
+    'Shop scan includes shelf card, relic, Code Review upgrade service, and git rm remove service'
+  );
+
+  const scanShopShred = scanActiveChoices(mkDoc([shopModal, shredderModal]), new Map());
+  assert.equal(scanShopShred.kind, 'remove', 'when Shredder opens over Shop, detects ONLY remove (Shredder)');
+  assert.equal(scanShopShred.shop, false, 'Shop buy pills are completely suppressed while Shredder is on top');
+  assert.deepEqual(scanShopShred.entries.map(e => e.id), ['debt', 'println'], 'exposes Shredder deck cards for DEL #1');
+
+  const scanShopPress = scanActiveChoices(mkDoc([shopModal, pressModal]), new Map());
+  assert.equal(scanShopPress.kind, 'upgrade', 'when Press opens over Shop, detects ONLY upgrade (Press)');
+  assert.equal(scanShopPress.shop, false, 'Shop buy pills are completely suppressed while Press is on top');
+
+  assert.equal(scanActiveChoices(mkDoc([shopModal, peekModal]), new Map()), null, 'Peek over Shop hides all pills cleanly');
+  assert.equal(scanActiveChoices(mkDoc([shopModal, settingsModal]), new Map()), null, 'Settings/Deck over Shop hides all pills cleanly');
+
+  // 6t. Multi-page Bench persistent finished-slot tracking (fixes Upgrade 2x / Remove 2x Page 1 <-> Page 2 ping-pong!):
+  //     When slot 11 (`coffee+`) gets `.made` on Page 2 during a multi-pick Press (before `run.deck` is mutated on close),
+  //     flipping back to Page 1 MUST remember slot 11 is already upgraded and NOT send the user back to Page 2!
+  const benchState = { modalEl: null, doneSlots: new Set() };
+  const mkBenchCardOpt = (id, { made = false, up = false } = {}) => ({
+    disabled: false,
+    classList: mkClassList(['card', made ? 'made' : '', up ? 'up' : ''].filter(Boolean).join(' ')),
+    getAttribute: a => (a === 'data-id' ? id : ''),
+    querySelector: () => (up ? { textContent: `${id}+` } : null),
+  });
+  const mkPagedPressModal = (pageIdx, pockets, { hasLoaded = false } = {}) => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    querySelector: sel => {
+      if (sel === '.leaf') return {};
+      if (sel === 'img.backdrop') return { getAttribute: () => 'assets/ui/press.webp' };
+      if (sel === '.chalk.slate') return { textContent: '升级一张牌' };
+      if (sel === 'button.crank, i.roll') return {};
+      if (sel === '.card.loaded, .slice:not(.tank)') return hasLoaded ? {} : null;
+      return null;
+    },
+    querySelectorAll: sel => {
+      if (sel === '.leaf .pocket') return pockets.map(c => ({ querySelector: () => c }));
+      if (sel === 'nav.tabs > button') return [0, 1].map(i => ({ classList: mkClassList(i === pageIdx ? 'on' : '') }));
+      return [];
+    },
+  });
+  const sharedPressModal = mkPagedPressModal(1, [
+    mkBenchCardOpt('println'),
+    mkBenchCardOpt('println'),
+    mkBenchCardOpt('println'),
+    mkBenchCardOpt('zero_cost', { made: true, up: true }),
+    null, null, null, null,
+  ]);
+  const scanPage2 = scanActiveChoices(mkDoc([sharedPressModal]), new Map());
+  assert.ok(scanPage2.madeIndices.has(11), 'marks upgraded .made card at slot 11 on Page 2 in madeIndices');
+  assert.equal(scanPage2.entries.some(e => e.slotIndex === 11), false, 'excludes already-upgraded slot 11 from Page 2 active entries');
+  let doneMerged = syncBenchDoneSlots(benchState, scanPage2, 12);
+  assert.ok(doneMerged.has(11), 'records slot 11 in persistent benchState on Page 2');
+
+  // Now flip SAME press modal back to Page 1 (slots 0..7 are all unupgraded; slot 11 is no longer in DOM!)
+  sharedPressModal.querySelectorAll = sel => {
+    if (sel === '.leaf .pocket') return Array.from({ length: 8 }, () => ({ querySelector: () => mkBenchCardOpt('println') }));
+    if (sel === 'nav.tabs > button') return [0, 1].map(i => ({ classList: mkClassList(i === 0 ? 'on' : '') }));
+    return [];
+  };
+  const scanPage1 = scanActiveChoices(mkDoc([sharedPressModal]), new Map());
+  doneMerged = syncBenchDoneSlots(benchState, scanPage1, 12);
+  assert.ok(doneMerged.has(11), 'remembers already-upgraded slot 11 after flipping back to Page 1 (prevents Page 1 <-> Page 2 ping-pong)');
+
+  // Closing the bench modal resets persistent `benchState` cleanly for the next Bench visit!
+  doneMerged = syncBenchDoneSlots(benchState, null, 12);
+  assert.equal(doneMerged.size, 0, 'clears benchState when Bench modal closes');
+
+  // Shredder multi-pick: empty pocket persists ONLY when `!hasLoaded` (not while a card is temporarily loaded onto machine!)
+  // Also verifies V9 encrypted pack `blob:` backdrop URLs still classify Shredder -> `remove`, Press -> `upgrade`, Copy -> `copy`,
+  // and Shredder's permanent `.slice.tank` bin never causes `hasLoaded` to stay permanently true!
+  const sharedShredModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    _loaded: true,
+    getAttribute: a => (a === 'aria-label' ? '删掉一张牌' : ''),
+    querySelector(sel) {
+      if (sel === '.leaf') return {};
+      if (sel === 'img.backdrop') return { getAttribute: () => 'blob:https://cubk.cn/5f4c8b21-1234-4abc-9def-0123456789ab' };
+      if (sel === '.chalk.slate') return { textContent: '删掉一张牌 删掉的牌不会再回来。' };
+      if (sel === '.slice.tank, button.start, i.pane') return {};
+      if (sel === '.card.loaded, .slice:not(.tank)') return this._loaded ? {} : null;
+      return null;
+    },
+    querySelectorAll: sel => {
+      if (sel === '.leaf .pocket') return [mkBenchCardOpt('println'), null, null, null, null, null, null, null].map(c => ({ querySelector: () => c }));
+      if (sel === 'nav.tabs > button') return [0, 1].map(i => ({ classList: mkClassList(i === 1 ? 'on' : '') }));
+      return [];
+    },
+  };
+  const scanShredLoaded = scanActiveChoices(mkDoc([sharedShredModal]), new Map());
+  assert.equal(scanShredLoaded.kind, 'remove', 'V9 blob: backdrop URL with Shredder controls detects remove (never upgrade)');
+  assert.equal(scanShredLoaded.hasLoaded, true, 'active card loaded into Shredder sets hasLoaded true');
+  syncBenchDoneSlots(benchState, scanShredLoaded, 10);
+  assert.equal(benchState.doneSlots.has(9), false, 'does NOT permanently commit temporarily loaded shredder slot 9 while hasLoaded is true');
+  sharedShredModal._loaded = false;
+  const scanShredDone = scanActiveChoices(mkDoc([sharedShredModal]), new Map());
+  assert.equal(scanShredDone.hasLoaded, false, 'permanent .slice.tank bin alone does NOT keep hasLoaded true');
+  syncBenchDoneSlots(benchState, scanShredDone, 10);
+  assert.equal(benchState.doneSlots.has(9), true, 'permanently records shredded slot 9 once !hasLoaded so flipping to Page 1 skips it');
+  assert.equal(benchState.doneSlots.has(10), false, 'ignores trailing empty pockets >= eligibleCount');
+
+  // V9 blob: backdrop URL fallbacks: text-only Shredder, Press Upgrade, Press Copy, and blob: RelicShop badge!
+  const mkBlobBench = ({ slate, aria = '', pressControls = false, shredControls = false }) => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal scene'),
+    getAttribute: a => (a === 'aria-label' ? aria : ''),
+    querySelector: sel => {
+      if (sel === '.leaf') return {};
+      if (sel === 'img.backdrop') return { getAttribute: () => 'blob:https://cubk.cn/99999999-aaaa-bbbb-cccc-dddddddddddd' };
+      if (sel === '.chalk.slate') return { textContent: slate };
+      if (sel === '.slice.tank, button.start, i.pane') return shredControls ? {} : null;
+      if (sel === 'button.crank, i.roll') return pressControls ? {} : null;
+      return null;
+    },
+    querySelectorAll: sel => (sel === '.leaf .pocket' ? [{ querySelector: () => mkBenchCard('println') }] : []),
+  });
+  assert.equal(
+    scanActiveChoices(mkDoc([mkBlobBench({ slate: '删掉一张牌 删掉的牌不会再回来。', aria: '删掉一张牌' })]), new Map()).kind,
+    'remove',
+    'V9 blob: Shredder detects remove via slate/aria fallback even without structural controls'
+  );
+  assert.equal(
+    scanActiveChoices(mkDoc([mkBlobBench({ slate: '挑两张牌删掉', shredControls: true })]), new Map()).kind,
+    'remove',
+    'V9 blob: custom-titled SQLite Shredder detects remove'
+  );
+  assert.equal(
+    scanActiveChoices(mkDoc([mkBlobBench({ slate: '升级一张牌 鼠标停在牌上可以看升级后的效果。', pressControls: true })]), new Map()).kind,
+    'upgrade',
+    'V9 blob: Press detects upgrade cleanly'
+  );
+  assert.equal(
+    scanActiveChoices(mkDoc([mkBlobBench({ slate: '复制哪一张 多出来的那张跟原来的一样', pressControls: true })]), new Map()).kind,
+    'copy',
+    'V9 blob: Press Copy detects copy cleanly'
+  );
+  const blobRelicModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel === '.row > button.rcard') {
+        return [
+          {
+            disabled: false,
+            querySelector: s =>
+              s === '.relic'
+                ? {
+                    style: { backgroundImage: 'url("blob:https://cubk.cn/rel-1")' },
+                    getAttribute: a => (a === 'data-tip-html' ? '<b>R&amp;D 徽章</b>测试' : ''),
+                  }
+                : s === 'b'
+                  ? { firstChild: { textContent: 'R&D 徽章' }, textContent: 'R&D 徽章' }
+                  : null,
+          },
+          {
+            disabled: false,
+            querySelector: s =>
+              s === '.relic'
+                ? {
+                    style: { backgroundImage: 'url("blob:https://cubk.cn/rel-2")' },
+                    getAttribute: a => (a === 'data-tip-html' ? '<b>菩萨护体</b>护盾' : ''),
+                  }
+                : null,
+          },
+        ];
+      }
+      return [];
+    },
+  };
+  const scanBlobRelic = scanActiveChoices(mkDoc([blobRelicModal]), new Map([['R&D 徽章', 'badge'], ['菩萨护体', 'bodhi']]));
+  assert.deepEqual(
+    scanBlobRelic.entries.map(e => e.id),
+    ['badge', 'bodhi'],
+    'V9 blob: relic backgroundImage resolves relic IDs cleanly via data-tip-html (with entity decoding) and nameToId'
+  );
+
+  // Full 10-card starting deck Remove tie-break: Tank removes `println` over `borrowck` (NOT 98-tie!), NG+/Excess-Block removes `borrowck` over `println`!
+  advState.run = {
+    hp: 80, maxHp: 92, gold: 50, ch: 1, cls: 'tank', relics: [], beaten: [],
+    deck: [
+      { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' },
+      { id: 'println' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+    ],
+  };
+  r = advApi.evaluatePicks('remove', [{ id: 'borrowck' }, { id: 'println' }]);
+  assert.equal(r.best.id, 'println', 'Tank removes println strictly ahead of borrowck even with 4x copies of each (no 98 ceiling tie)');
+  assert.ok(r.results[1].score > r.results[0].score, 'Tank println removal score visibly exceeds borrowck');
+
+  advState.run = {
+    hp: 150, maxHp: 150, gold: 120, ch: 1, dark: { ng: true, slay: true, light: 100 }, relics: [], beaten: [],
+    deck: [
+      { id: 'println' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+      { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' },
+    ],
+  };
+  r = advApi.evaluatePicks('remove', [{ id: 'println' }, { id: 'borrowck' }]);
+  assert.equal(r.best.id, 'borrowck', 'NG+ full-heal deck removes borrowck strictly ahead of println even when println appears first');
+
+  // Shop `git rm` with ZERO junk cards does NOT falsely say `Shred Junk` and lets S-tier `ssd` win counter #1!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 180, ch: 1, relics: [], beaten: [],
+    deck: [
+      { id: 'println' }, { id: 'println' }, { id: 'println' }, { id: 'println' },
+      { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' }, { id: 'borrowck' },
+    ],
+  };
+  const shopCleanCounter = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'ssd', kind: 'relic', price: 150 },
+      { id: 'shop_remove', kind: 'service', price: 50 },
+    ],
+    { shop: true }
+  );
+  assert.equal(shopCleanCounter.best.id, 'ssd', 'Shop counter ranks S-tier ssd ahead of basic starter trim when deck has 0 junk');
+  assert.notEqual(shopCleanCounter.results[1].tag, 'Shred Junk', 'Shop git rm does not falsely label basic starter trim as Shred Junk');
+
+  // 6u. Future-proof AGI `clone` infinite loop recommendations (Pick, Copy, Upgrade, Relics, and runtime `pickOf` patch guard!)
+  advState.run = {
+    hp: 70, maxHp: 75, gold: 80, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'clone', up: true }, { id: 'drop' }, { id: 'println' }, { id: 'borrowck' }],
+  };
+  r = advApi.evaluatePicks('card', [{ id: 'clone' }, { id: 'coffee' }, { id: 'println' }]);
+  assert.equal(r.best.id, 'clone', 'AGI ranks 2nd clone #1 ahead of coffee when drop payoff is already in deck');
+  assert.ok(r.results[0].reasons.includes('Clone Loop!'), 'AGI boosts picking 2nd clone as Clone Loop! when drop payoff is in deck');
+  r = advApi.evaluatePicks('copy', [{ id: 'clone', up: true }, { id: 'drop' }]);
+  assert.equal(r.best.id, 'clone', 'AGI recommends copying clone+ #1 to complete Clone Loop!');
+  assert.ok(r.results[0].reasons.includes('Clone Loop!'), 'AGI labels copying 2nd clone as Clone Loop!');
+
+  advState.run.deck = [{ id: 'clone' }, { id: 'clone' }, { id: 'drop' }, { id: 'println' }];
+  r = advApi.evaluatePicks('card', [{ id: 'clone' }, { id: 'println' }]);
+  assert.ok(r.results[0].reasons.includes('Loop Reliability'), 'AGI credits Loop Reliability for 3rd clone with loop payoff');
+  r = advApi.evaluatePicks('upgrade', [{ id: 'clone' }, { id: 'drop' }]);
+  assert.equal(r.best.id, 'clone', 'AGI prioritizes upgrading clone -> 0-cost clone+ to enable infinite loop');
+  assert.ok(r.results[0].reasons.includes('Enables Loop'), 'AGI labels 1st clone upgrade as Enables Loop');
+
+  r = advApi.evaluatePicks('relic', ['gpl', 'thermal', 'star']);
+  assert.ok(r.results[0].reasons.includes('Clone Loop Win'), 'AGI scores gpl as Clone Loop Win with 2x clone engine');
+  assert.ok(r.results[1].reasons.includes('Clone Loop Win'), 'AGI scores thermal as Clone Loop Win with 2x clone engine');
+
+  // Runtime future-proof guard: if game patches `clone.pickOf` to block cloning `clone`, AGI immediately drops loop bonuses!
+  advCards.clone.pickOf = c => c.id !== 'clone';
+  r = advApi.evaluatePicks('relic', ['gpl', 'thermal']);
+  assert.ok(!r.results[0].reasons.includes('Clone Loop Win'), 'AGI auto-disables gpl Clone Loop Win if game patches clone.pickOf');
+  assert.ok(!r.results[1].reasons.includes('Clone Loop Win'), 'AGI auto-disables thermal Clone Loop Win if game patches clone.pickOf');
+  delete advCards.clone.pickOf;
+
+  // AGI `clone` + `fork_fork+` Super-Loop & `fork_upstream` synergy
+  advState.run.deck = [{ id: 'clone' }, { id: 'fork_fork' }, { id: 'println' }];
+  r = advApi.evaluatePicks('upgrade', [{ id: 'fork_fork' }, { id: 'println' }]);
+  assert.ok(r.results[0].reasons.includes('Super-Loop!'), 'AGI boosts upgrading fork_fork -> 2 copies as Super-Loop! with clone in deck');
+  r = advApi.evaluatePicks('card', [{ id: 'fork_upstream' }, { id: 'println' }]);
+  assert.ok(r.results[0].reasons.includes('Clone Upstream'), 'AGI credits Clone Upstream synergy when clone is in deck');
+
+  // 6v. Chapter 3 AGI: Ch3 card synergies (Debunk, Liq, Ch3-only Lever), all Ch3 relics, Ch3 upgrades, and Ch3 opening boons / campfires!
+  advState.run = {
+    hp: 68, maxHp: 75, gold: 80, ch: 3, relics: [], beaten: [],
+    deck: [{ id: 'fc_chain' }, { id: 'fc_paper' }, { id: 'println' }, { id: 'borrowck' }],
+  };
+  advState.world.s.foes = [{ id: 'hotlist', ids: ['hotlist'], dead: false }, { id: 'chief', ids: ['chief'], ai: 'boss', dead: false }];
+  r = advApi.evaluatePicks('card', [{ id: 'fc_proof' }, { id: 'lq_run' }]);
+  assert.equal(r.best.id, 'fc_proof', 'AGI boosts Debunk engine fc_proof over unprimed lq_run when deck has debunkers');
+  assert.ok(r.results[0].reasons.includes('Debunk Payoff'), 'labels fc_proof with Debunk Payoff synergy');
+
+  advState.run.deck = [{ id: 'lq_add' }, { id: 'lq_51' }, { id: 'println' }, { id: 'borrowck' }];
+  r = advApi.evaluatePicks('card', [{ id: 'lq_run' }, { id: 'fc_proof' }]);
+  assert.equal(r.best.id, 'lq_run', 'AGI boosts Liq payoff lq_run when deck has liq generators');
+  assert.ok(r.results[0].reasons.includes('Liq Payoff'), 'labels lq_run with Liq Payoff synergy');
+
+  const stopCh3 = advApi.evaluatePicks('card', [{ id: 'lv_stop' }]).results[0].score;
+  advState.run.ch = 1;
+  const stopCh1 = advApi.evaluatePicks('card', [{ id: 'lv_stop' }]).results[0].score;
+  assert.ok(stopCh3 > stopCh1 + 15, 'AGI values Ch3-only lv_stop much higher in Ch3 than outside Ch3');
+  advState.run.ch = 3;
+
+  // Ch3 Relics (`whitepaper`, `adblock`, `ledger`, `explorer`, `seed`, `crawler`, `stamp`)
+  r = advApi.evaluatePicks('relic', ['whitepaper', 'pizza']);
+  assert.equal(r.best.id, 'whitepaper', 'AGI ranks Ch3 whitepaper (Free 2x Lever) ahead of pizza in Ch3');
+  assert.ok(r.results[0].reasons.includes('Free Lever'), 'labels whitepaper as Free Lever in Ch3');
+  r = advApi.evaluatePicks('relic', ['adblock', 'ledger', 'explorer', 'seed']);
+  assert.ok(r.results.every(x => x.score >= 60), 'AGI gives strong Ch3 scores to adblock, ledger, explorer & seed');
+
+  // Ch3 Upgrades (`st_airdrop` +1 Copy, `lq_add` +1 Liq, `st_hodl` +2/Turn, `lv_margin` -2 Self HP)
+  r = advApi.evaluatePicks('upgrade', [{ id: 'st_airdrop' }, { id: 'lq_add' }, { id: 'st_hodl' }, { id: 'lv_margin' }]);
+  assert.ok(r.results[0].tag.includes('Copy'), 'recognizes st_airdrop +cards upgrade');
+  assert.ok(r.results[1].tag.includes('Liq'), 'recognizes lq_add +liq upgrade');
+  assert.ok(r.results[2].tag.includes('/Turn'), 'recognizes st_hodl +grow upgrade');
+  assert.ok(r.results[3].tag.includes('Self HP'), 'recognizes lv_margin -hp upgrade');
+
+  // Ch3 Opening Boon (`一包没拆的卡`) & Ch3 Campfire (`删一张牌` -> `camp_remove`, `升级一张牌 挑一张牌升级` -> `camp_up`) DOM scanning!
+  const mkChoiceModal = texts => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === '.choices > button'
+        ? texts.map(t => ({ textContent: t, disabled: false, classList: mkClassList('') }))
+        : [],
+  });
+  const ch3BoonScan = scanActiveChoices(
+    mkDoc([mkChoiceModal(['《形式化验证入门》 升级 2 张初始牌', '一枚没卖的币 获得 90 金币', '一包没拆的卡 从三张史诗或传说牌里挑一张'])]),
+    new Map()
+  );
+  assert.deepEqual(
+    ch3BoonScan?.entries.map(x => x.id),
+    ['boon_book', 'boon_fund', 'boon_pack'],
+    'scanActiveChoices recognizes all Ch3 opening boon choices'
+  );
+  const ch3CampScan = scanActiveChoices(
+    mkDoc([mkChoiceModal(['睡一觉 回复一半生命', '升级一张牌 挑一张牌升级', '删一张牌 从牌库里删掉一张牌', '扩容 最大生命增加 8 点'])]),
+    new Map()
+  );
+  assert.deepEqual(
+    ch3CampScan?.entries.map(x => x.id),
+    ['camp_heal', 'camp_up', 'camp_remove', 'camp_max'],
+    'scanActiveChoices recognizes all 4 Ch3 campfire choices including camp_remove'
+  );
+  advState.run.deck = [{ id: 'debt' }, { id: 'println' }, { id: 'borrowck' }];
+  r = advApi.evaluatePicks('choice', [{ id: 'camp_remove' }, { id: 'camp_heal' }]);
+  assert.equal(r.best.id, 'camp_remove', 'Ch3 campfire recommends camp_remove to remove junk at high HP');
+
+  // 6w. V8 3D Vending Machine (`U8`, `.modal.vend .hot:not(.key)`), `bankrupt` full-heal tonic, Ch3 profile block powers, & `lv_margin` upgrade dedup!
+  advState.run = {
+    hp: 22, maxHp: 75, gold: 120, ch: 3, relics: [], beaten: [],
+    deck: [{ id: 'println' }, { id: 'borrowck' }, { id: 'st_node' }, { id: 'st_multisig' }, { id: 'fc_archive' }],
+    lab: {
+      rate: 1, upgraded: 0, removed: 0,
+      cards: [{ id: 'bankrupt', up: false, price: 35, sold: false }, { id: 'fc_chain', up: false, price: 45, sold: false }],
+      relics: ['whitepaper'],
+    },
+  };
+  advState.wv = null;
+  const labStock = advApi.getShopStock();
+  assert.equal(labStock.slots.A1.id, 'bankrupt', 'getShopStock reads FTX Lab STATE.run.lab when wv is unmounted');
+  assert.equal(labStock.slots.B1.id, 'whitepaper', 'getShopStock resolves B1 relic from FTX Lab stock');
+  assert.equal(labStock.slots.B3.id, 'shop_upgrade', 'getShopStock resolves B3 upgrade ticket');
+  assert.equal(labStock.slots.B4.id, 'shop_remove', 'getShopStock resolves B4 remove ticket');
+
+  const mkV8VendModal = () => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal vend'),
+    querySelector: () => null,
+    querySelectorAll: sel => {
+      if (sel === 'button.hot:not(.key)') {
+        return [
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'A1 ' : '') },
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'A2 ' : '') },
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'B1 比特币白皮书' : '') },
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'B3 Code Review' : '') },
+          { disabled: false, getAttribute: a => (a === 'aria-label' ? 'B4 git rm' : '') },
+        ];
+      }
+      return [];
+    },
+  });
+  const v8VendScan = scanActiveChoices(mkDoc([mkV8VendModal()]), new Map(), labStock);
+  assert.deepEqual(
+    v8VendScan?.entries.map(x => `${x.kind}:${x.id}`),
+    ['card:bankrupt', 'card:fc_chain', 'relic:whitepaper', 'service:shop_upgrade', 'service:shop_remove'],
+    'scanActiveChoices parses V8 3D Vending Machine .hot:not(.key) buttons + live stock (cards, relics, B3/B4 tickets)'
+  );
+
+  // `bankrupt` full-heal tonic scores 94+ at low HP (22/75), drops to 16 at full HP, and 15 in God Mode!
+  r = advApi.evaluatePicks('mixed', [{ id: 'bankrupt', kind: 'card', price: 35 }, { id: 'println', kind: 'card', price: 45 }], { shop: true });
+  assert.equal(r.best.id, 'bankrupt', 'ranks bankrupt full-heal tonic #1 at 22/75 HP');
+  assert.equal(r.results[0].tag, 'Full Heal!', 'labels low-HP bankrupt tonic as Full Heal!');
+  advState.run.hp = 75;
+  r = advApi.evaluatePicks('card', [{ id: 'bankrupt', price: 35 }], { shop: true });
+  assert.equal(r.results[0].score, 16, 'scores bankrupt tonic at 16 when already at full HP');
+  assert.equal(r.results[0].tag, 'Full HP', 'labels full-HP bankrupt tonic as Full HP');
+  advH.cfg.godMode = true;
+  r = advApi.evaluatePicks('card', [{ id: 'bankrupt', price: 35 }], { shop: true });
+  assert.equal(r.results[0].tag, 'God Mode', 'labels bankrupt tonic as God Mode when godMode is ON');
+  advH.cfg.godMode = false;
+
+  // Ch3 defensive powers (`st_node`, `st_multisig`, `fc_archive`) count toward `profile.blocks` (no bogus `Needs Block`!)
+  r = advApi.evaluatePicks('card', [{ id: 'borrowck' }]);
+  assert.ok(!r.results[0].reasons.includes('Needs Block'), 'counts st_node/st_multisig/fc_archive toward profile.blocks');
+
+  // `lv_margin` `-hp` upgrade no longer double-counts with redundant `Less Self-Dmg` label!
+  r = advApi.evaluatePicks('upgrade', [{ id: 'lv_margin' }]);
+  assert.ok(!r.results[0].reasons.includes('Less Self-Dmg'), 'does not double-count lv_margin -hp upgrade with redundant Less Self-Dmg');
+
+  // 6u. Chapter 3 Hard Mode (`ops` / Hitman) AGI: `op_four` v 4->3 upgrade, `op_pain`/`op_sleeve` synergies, `op_nda` remove, rest & bluff choices!
+  Object.assign(advCards, {
+    op_stab: { id: 'op_stab', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 7 }, up: { dmg: 10 } },
+    op_cut: { id: 'op_cut', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'blood', kw: [], n: { hp: 2, dmg: 12 }, up: { dmg: 16 } },
+    op_vein: { id: 'op_vein', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'blood', kw: [], n: { hp: 3, dmg: 17 }, up: { dmg: 22 } },
+    op_twin: { id: 'op_twin', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'shade', kw: ['exhaust'], n: {}, up: { cost: 0 } },
+    op_vein: { id: 'op_vein', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'blood', kw: [], n: { hp: 3, dmg: 17 }, up: { dmg: 22 } },
+    op_pain: { id: 'op_pain', ops: true, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'blood', kw: [], n: { v: 1 }, up: { v: 2 } },
+    op_four: { id: 'op_four', ops: true, type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'shade', kw: [], n: { v: 4 }, up: { v: 3 } },
+    op_sleeve: { id: 'op_sleeve', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { n: 2 }, up: { n: 3 } },
+    op_pop: { id: 'op_pop', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'shade', kw: [], n: { dmg: 8, per: 6 }, up: { dmg: 10, per: 9 } },
+    op_rush: { id: 'op_rush', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 8, draw: 2 }, up: { dmg: 11 } },
+    op_last: { id: 'op_last', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'kill', kw: [], n: { dmg: 10, en: 2 }, up: { dmg: 14 } },
+    op_nda: { id: 'op_nda', ops: true, type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'junk', kw: ['exhaust'], n: {} },
+  });
+  Object.assign(advRelics, {
+    coredump: { rarity: 'uncommon' },
+    backup: { rarity: 'epic' },
+    headphone: { rarity: 'uncommon' },
+    chair: { rarity: 'common' },
+  });
+  advState.run = {
+    hp: 40, maxHp: 62, gold: 50, ch: 3, ops: { deaths: 0 }, relics: [], beaten: [],
+    deck: [{ id: 'op_stab' }, { id: 'op_cut' }, { id: 'op_cut' }, { id: 'op_vein' }, { id: 'op_four' }, { id: 'op_nda' }],
+  };
+  r = advApi.evaluatePicks('upgrade', [{ id: 'op_four' }, { id: 'op_stab' }]);
+  assert.equal(r.best.id, 'op_four', 'ranks op_four (4th->3rd 3x) top upgrade over op_stab');
+  assert.ok(r.results[0].reasons.includes('4th->3rd 3x'), 'tags op_four v 4->3 reduction upgrade as 4th->3rd 3x');
+  r = advApi.evaluatePicks('card', [{ id: 'op_pain' }, { id: 'op_stab' }]);
+  assert.equal(r.best.id, 'op_pain', 'boosts op_pain in blood self-dmg deck');
+  assert.ok(r.results[0].reasons.includes('Blood Engine'), 'tags op_pain with Blood Engine when deck has >=3 self-dmg cards');
+  r = advApi.evaluatePicks('card', [{ id: 'op_sleeve' }, { id: 'op_stab' }]);
+  assert.ok(r.results[0].reasons.includes('Combo Enabler'), 'tags op_sleeve as Combo Enabler with op_four in deck');
+  r = advApi.evaluatePicks('remove', [{ id: 'op_nda' }, { id: 'op_stab' }, { id: 'op_four' }]);
+  assert.equal(r.best.id, 'op_nda', 'recommends shredding op_nda junk #1');
+  assert.ok(r.results[1].reasons.includes('Basic Starter'), 'recognizes op_stab as Basic Starter removal target');
+
+  const mkOpsChoiceModal = labels => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === '.choices > button'
+        ? labels.map(text => ({ disabled: false, textContent: text }))
+        : [],
+  });
+  const opsRestScan = scanActiveChoices(mkDoc([mkOpsChoiceModal(['包扎 回复一半生命', '磨刀 升级一张牌', '扔掉累赘 删掉一张牌'])]), new Map());
+  assert.deepEqual(
+    opsRestScan?.entries.map(e => e.id),
+    ['camp_heal', 'camp_up', 'camp_remove'],
+    'scanActiveChoices parses ops stairwell rest options cleanly'
+  );
+  const opsBluffScan = scanActiveChoices(mkDoc([mkOpsChoiceModal(['糊弄过去', '动手'])]), new Map());
+  assert.deepEqual(
+    opsBluffScan?.entries.map(e => e.id),
+    ['ops_bluff_pass', 'ops_bluff_fight'],
+    'scanActiveChoices parses ops blocker bluff options cleanly'
+  );
+  const stableEvScan = scanActiveChoices(mkDoc([mkOpsChoiceModal(['删掉一张牌，获得 45 金币', '什么都不发生'])]), new Map());
+  assert.equal(stableEvScan?.entries[0]?.id, 'ev_stable_rm', 'ops rest matcher does NOT shadow ev_stable_rm event');
+  const bluffEval = advApi.evaluatePicks('choice', opsBluffScan.entries);
+  assert.equal(bluffEval.best.id, 'ops_bluff_pass', 'recommends bluffing past blocker on Ghost pacifist route');
+
+  // Ops relic & conditional card audit checks: `coredump`, `weekly`, `backup`, `headphone`, `badge` (`op_pop`), and on-kill `op_rush`/`op_last`!
+  advState.run = {
+    hp: 55, maxHp: 62, gold: 50, ch: 3, ops: { deaths: 0 }, relics: [], beaten: [],
+    deck: [{ id: 'op_stab' }, { id: 'op_cut' }, { id: 'op_cut' }, { id: 'op_vein' }, { id: 'op_pop' }],
+  };
+  advState.world.s.foes = [];
+  r = advApi.evaluatePicks('relic', [{ id: 'coredump' }, { id: 'weekly' }, { id: 'backup' }, { id: 'headphone' }, { id: 'badge' }]);
+  assert.ok(r.results.find(x => x.id === 'coredump').reasons.includes('Self-Dmg -> Draw'), 'boosts coredump in ops blood self-dmg deck');
+  assert.ok(r.results.find(x => x.id === 'weekly').reasons.includes('Run Sustain'), 'boosts weekly sustain in ops mode');
+  assert.ok(r.results.find(x => x.id === 'backup').reasons.includes('Cheat Death'), 'boosts backup cheat-death in ops mode');
+  assert.ok(r.results.find(x => x.id === 'headphone').reasons.includes('Blocks Weak'), 'boosts headphone vs ops guard/lobbyist weak makers');
+  assert.ok(r.results.find(x => x.id === 'badge').reasons.includes('Pop Vuln Synergy'), 'boosts badge when deck owns op_pop');
+  r = advApi.evaluatePicks('card', [{ id: 'op_rush' }, { id: 'op_last' }]);
+  assert.ok(!r.results.find(x => x.id === 'op_rush').reasons.includes('Draw Engine'), 'does not mislabel on-kill op_rush as unconditional Draw Engine');
+  assert.ok(!r.results.find(x => x.id === 'op_last').reasons.includes('Energy Engine'), 'does not mislabel on-kill op_last as unconditional Energy Engine');
+
+  // V12 `op_pain` cap-at-4 duplicate penalty + Original Dark Mode (`dark0`) `dk0_*` AGI recognition!
+  advCards.op_pain = { id: 'op_pain', ops: true, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'blood', kw: [], n: { v: 1, max: 4 }, up: { v: 2 } };
+  advState.run.deck.push({ id: 'op_pain' });
+  r = advApi.evaluatePicks('card', [{ id: 'op_pain' }, { id: 'op_sleeve' }]);
+  assert.ok(r.results.find(x => x.id === 'op_pain').reasons.includes('Capped at 4'), 'penalizes duplicate V12 op_pain with Capped at 4');
+
+  Object.assign(advCards, {
+    dk0_baidu: { id: 'dk0_baidu', dark: true, raw: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { dmg: 6 }, up: { dmg: 9 } },
+    dk0_water: { id: 'dk0_water', dark: true, raw: true, type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { block: 5 }, up: { block: 8 } },
+    dk0_reboot: { id: 'dk0_reboot', dark: true, raw: true, type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', kw: [], n: { draw: 0 }, up: { cost: 0 } },
+    dk0_highbeam: { id: 'dk0_highbeam', dark: true, raw: true, type: 'attack', target: 'all', cost: 1, rarity: 'epic', school: 'sense', kw: [], n: { light: 8, dmg: 14 }, up: { dmg: 20 } },
+    dk0_generator: { id: 'dk0_generator', dark: true, raw: true, type: 'skill', target: 'self', cost: 2, rarity: 'legendary', school: 'sense', kw: ['exhaust'], n: { charge: 40 }, up: { charge: 60 } },
+  });
+  advState.run = {
+    hp: 40, maxHp: 75, gold: 0, ch: 2, dark: { light: 60, raw: true }, relics: [], beaten: [],
+    deck: [{ id: 'dk0_baidu' }, { id: 'dk0_water' }, { id: 'dk0_reboot' }],
+  };
+  r = advApi.evaluatePicks('card', [{ id: 'dk0_highbeam' }, { id: 'dk_torch' }]);
+  assert.ok(r.results.find(x => x.id === 'dk0_highbeam').reasons.includes('No Vuln'), 'penalizes unprimed dk0_highbeam with No Vuln');
+  r = advApi.evaluatePicks('remove', [{ id: 'dk0_baidu' }, { id: 'dk_torch' }]);
+  assert.ok(r.results.find(x => x.id === 'dk0_baidu').reasons.includes('Basic Starter'), 'recognizes dk0_baidu as Basic Starter removal target');
+  advH.cfg.infLight = true;
+  r = advApi.evaluatePicks('card', [{ id: 'dk0_generator' }, { id: 'dk_torch' }]);
+  assert.ok(r.results.find(x => x.id === 'dk0_generator').reasons.includes('No Light Need'), 'penalizes dk0_generator under infLight');
+  advH.cfg.infLight = false;
+  advState.run.deck.push({ id: 'dk0_generator' }, { id: 'dk0_generator' });
+  r = advApi.evaluatePicks('card', [{ id: 'dk0_generator' }, { id: 'dk_torch' }]);
+  assert.ok(r.results.find(x => x.id === 'dk0_generator').reasons.includes('Too Many'), 'applies duplicate Too Many penalty to 3rd dk0_generator via normId');
+
+  // 6v. V13 Traditional Chinese (`zh-TW` / `zh-HK`) DOM localization support via `localeTr`!
+  const mockZhTw = s =>
+    String(s)
+      .replace(/内存/g, '記憶體')
+      .replace(/缓存/g, '快取')
+      .replace(/预热/g, '預熱')
+      .replace(/硬盘/g, '硬碟')
+      .replace(/升级/g, '升級')
+      .replace(/删掉/g, '刪掉')
+      .replace(/张/g, '張')
+      .replace(/回复/g, '回復')
+      .replace(/复制/g, '複製')
+      .replace(/动手/g, '動手')
+      .replace(/糊弄过去/g, '糊弄過去')
+      .replace(/包扎/g, '包紮')
+      .replace(/扔掉累赘/g, '扔掉累贅')
+      .replace(/循环/g, '循環');
+  const twChoiceScan = scanActiveChoices(
+    mkDoc([mkOpsChoiceModal(['包紮 回復一半生命', '磨刀 升級一張牌', '扔掉累贅 刪掉一張牌'])]),
+    new Map(),
+    null,
+    mockZhTw
+  );
+  assert.deepEqual(
+    twChoiceScan?.entries.map(e => e.id),
+    ['camp_heal', 'camp_up', 'camp_remove'],
+    'scanActiveChoices parses Traditional Chinese (zh-TW/zh-HK) choices via localeTr'
+  );
+  const twBluffScan = scanActiveChoices(mkDoc([mkOpsChoiceModal(['糊弄過去', '動手'])]), new Map(), null, mockZhTw);
+  assert.deepEqual(
+    twBluffScan?.entries.map(e => e.id),
+    ['ops_bluff_pass', 'ops_bluff_fight'],
+    'scanActiveChoices parses Traditional Chinese ops bluff choices'
+  );
+  const twRouteModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === '.routes > button.route'
+        ? [
+            { disabled: false, querySelector: q => (q.includes('.law') ? { textContent: '記憶體不足' } : { textContent: '升級兩張牌' }) },
+            { disabled: false, querySelector: q => (q.includes('.law') ? { textContent: '快取預熱' } : { textContent: '回復四成生命' }) },
+          ]
+        : [],
+  };
+  const twRouteScan = scanActiveChoices(mkDoc([twRouteModal]), new Map(), null, mockZhTw);
+  assert.deepEqual(
+    twRouteScan?.entries.map(e => e.rule),
+    ['oom', 'warm'],
+    'scanActiveChoices parses Traditional Chinese regional terms (記憶體不足 / 快取預熱) on route cards'
+  );
+
+  console.log('  [PASS] all 188 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+}
+}

@@ -125,10 +125,76 @@ const CHOICE_MATCHERS = [
   ['camp_up', /CREATE INDEX|磨刀|升级一张牌/],
 ];
 
-function matchChoiceId(text) {
+const SHOP_REMOVE_RE = /git rm|碎纸机删掉一张牌|删掉一张牌/;
+const SHOP_UPGRADE_RE = /Code Review|压印机升级一张牌|升级一张牌/;
+const SHREDDER_HEADER_RE = /删掉|碎纸|移除|粉碎/;
+const COPY_HEADER_RE = /复制|多出来/;
+const ATM_LEAVE_RE = /^离开/;
+
+const DEFAULT_MATCHERS = {
+  bugs: BUG_MATCHERS,
+  forge: FORGE_PROMPTS,
+  routeRules: ROUTE_RULES,
+  routePerks: ROUTE_PERKS,
+  choices: CHOICE_MATCHERS,
+  shopRemove: SHOP_REMOVE_RE,
+  shopUpgrade: SHOP_UPGRADE_RE,
+  shredder: SHREDDER_HEADER_RE,
+  copy: COPY_HEADER_RE,
+  atmLeave: ATM_LEAVE_RE,
+};
+
+let cachedLocaleTr = null;
+let cachedMatchers = DEFAULT_MATCHERS;
+
+function localizeRe(re, tr) {
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const src = re.source.replace(/[\u2e80-\u9fff\uf900-\ufaff]+/g, m => esc(tr(m)));
+  if (src === re.source) return re;
+  return new RegExp(`(?:${re.source})|(?:${src})`, re.flags);
+}
+
+function getLocalizedMatchers(localeTr) {
+  if (typeof localeTr !== 'function') return DEFAULT_MATCHERS;
+  if (localeTr === cachedLocaleTr) return cachedMatchers;
+  // Probe whether localeTr actually translates (zh-CN returns identical strings -> zero overhead!)
+  try {
+    if (localeTr('升级一张牌') === '升级一张牌' && localeTr('内存不足') === '内存不足') {
+      cachedLocaleTr = localeTr;
+      cachedMatchers = DEFAULT_MATCHERS;
+      return DEFAULT_MATCHERS;
+    }
+  } catch {
+    return DEFAULT_MATCHERS;
+  }
+  const safeTr = s => {
+    try { return String(localeTr(s) ?? s); } catch { return s; }
+  };
+  const locList = list =>
+    list.map(([k, needle, extra]) => {
+      const loc = safeTr(needle);
+      return extra !== undefined ? [k, needle, extra, loc] : [k, needle, loc];
+    });
+  cachedLocaleTr = localeTr;
+  cachedMatchers = {
+    bugs: BUG_MATCHERS.map(([k, re]) => [k, localizeRe(re, safeTr)]),
+    forge: locList(FORGE_PROMPTS),
+    routeRules: locList(ROUTE_RULES),
+    routePerks: locList(ROUTE_PERKS),
+    choices: CHOICE_MATCHERS.map(([k, re]) => [k, localizeRe(re, safeTr)]),
+    shopRemove: localizeRe(SHOP_REMOVE_RE, safeTr),
+    shopUpgrade: localizeRe(SHOP_UPGRADE_RE, safeTr),
+    shredder: localizeRe(SHREDDER_HEADER_RE, safeTr),
+    copy: localizeRe(COPY_HEADER_RE, safeTr),
+    atmLeave: localizeRe(ATM_LEAVE_RE, safeTr),
+  };
+  return cachedMatchers;
+}
+
+function matchChoiceId(text, m = DEFAULT_MATCHERS) {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
   if (!s) return null;
-  for (const [id, re] of CHOICE_MATCHERS) {
+  for (const [id, re] of m.choices) {
     if (re.test(s)) return id;
   }
   return null;
@@ -136,32 +202,38 @@ function matchChoiceId(text) {
 
 function matchByPrefix(text, list) {
   const s = String(text || '').trim();
-  for (const [key, needle] of list) {
-    if (s.includes(needle)) return key;
+  for (const row of list) {
+    const key = row[0];
+    const needle = row[1];
+    const loc = row[2];
+    if (s.includes(needle) || (loc && loc !== needle && s.includes(loc))) return key;
   }
   return '';
 }
 
-function extractBugsFromText(text) {
+function extractBugsFromText(text, m = DEFAULT_MATCHERS) {
   if (!text) return [];
   const bugs = [];
-  for (const [key, re] of BUG_MATCHERS) {
+  for (const [key, re] of m.bugs) {
     if (re.test(text)) bugs.push(key);
   }
   return bugs;
 }
 
-function extractCardBugs(el) {
+function extractCardBugs(el, m = DEFAULT_MATCHERS) {
   const tip = el.getAttribute?.('data-tip-html') || '';
   if (!tip || !tip.includes('class="ai')) return [];
-  return extractBugsFromText(tip);
+  return extractBugsFromText(tip, m);
 }
 
-function matchForgePromptId(text) {
+function matchForgePromptId(text, m = DEFAULT_MATCHERS) {
   const s = String(text || '').trim();
   if (!s) return null;
-  for (const [id, needle] of FORGE_PROMPTS) {
-    if (s.includes(needle)) return id;
+  for (const row of m.forge) {
+    const id = row[0];
+    const needle = row[1];
+    const loc = row[3];
+    if (s.includes(needle) || (loc && loc !== needle && s.includes(loc))) return id;
   }
   return null;
 }
@@ -209,15 +281,16 @@ function detectShopCardPrice(cardEl) {
   return { price: bestPrice, poor: bestPoor };
 }
 
-function matchShopServiceId(el) {
+function matchShopServiceId(el, m = DEFAULT_MATCHERS) {
   const txt = String(el?.textContent || '');
-  if (/git rm|碎纸机删掉一张牌|删掉一张牌/.test(txt)) return 'shop_remove';
-  if (/Code Review|压印机升级一张牌|升级一张牌/.test(txt)) return 'shop_upgrade';
+  if (m.shopRemove.test(txt)) return 'shop_remove';
+  if (m.shopUpgrade.test(txt)) return 'shop_upgrade';
   return null;
 }
 
-export function scanActiveChoices(doc, nameToId, shopStock = null) {
+export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = null) {
   if (!doc) return null;
+  const m = getLocalizedMatchers(localeTr);
   // Scope strictly to the topmost visible `.modal` in the Vue modal stack (`qf`),
   // so stacked modals (e.g. Shop -> Shredder/Press/Peek/Settings/Deck) NEVER bleed background pills through!
   const modals = [...doc.querySelectorAll('.modal')].filter(
@@ -241,7 +314,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
           kind: 'card',
           id: el.getAttribute('data-id'),
           up: el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || ''),
-          bugs: extractCardBugs(el),
+          bugs: extractCardBugs(el, m),
           price: 0,
           poor: false,
         })),
@@ -273,8 +346,8 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
     const isShredder =
       Boolean(topModal.querySelector('.slice.tank, button.start, i.pane')) ||
       backdropSrc.includes('shredder') ||
-      (!hasPressControls && /删掉|碎纸|移除|粉碎/.test(headerText));
-    const isCopy = !isShredder && /复制|多出来/.test(headerText);
+      (!hasPressControls && m.shredder.test(headerText));
+    const isCopy = !isShredder && m.copy.test(headerText);
     const benchKind = isShredder ? 'remove' : isCopy ? 'copy' : 'upgrade';
     const pockets = [...topModal.querySelectorAll('.leaf .pocket')];
     const navBtns = [...topModal.querySelectorAll('nav.tabs > button')];
@@ -306,7 +379,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
         kind: benchKind,
         id: cardEl.getAttribute('data-id'),
         up: isUpCard,
-        bugs: extractCardBugs(cardEl),
+        bugs: extractCardBugs(cardEl, m),
         price: 0,
         poor: false,
         slotIndex,
@@ -342,7 +415,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
         kind: 'card',
         id: el.getAttribute('data-id'),
         up: el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || ''),
-        bugs: extractCardBugs(el),
+        bugs: extractCardBugs(el, m),
         price,
         poor,
       });
@@ -356,7 +429,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
         entries.push({ el, kind: 'relic', id: rid, price, poor });
         continue;
       }
-      const svcId = matchShopServiceId(el);
+      const svcId = matchShopServiceId(el, m);
       if (svcId) {
         entries.push({ el, kind: 'service', id: svcId, price, poor });
       }
@@ -419,7 +492,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
             kind: 'card',
             id: cardEl.getAttribute('data-id'),
             up: cardEl.classList.contains('up'),
-            bugs: extractCardBugs(cardEl),
+            bugs: extractCardBugs(cardEl, m),
             price,
             poor,
           });
@@ -442,7 +515,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
         .map(el => ({
           el,
           kind: 'card',
-          id: matchForgePromptId(el.textContent),
+          id: matchForgePromptId(el.textContent, m),
           up: false,
           bugs: [],
           price: 0,
@@ -460,8 +533,8 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
     const pillsEl = activeAns?.querySelector('.pills');
     if (cardEl && pillsEl) {
       const id = cardEl.getAttribute('data-id');
-      const tipBugs = extractCardBugs(cardEl);
-      const ansBugs = extractBugsFromText(activeAns.textContent);
+      const tipBugs = extractCardBugs(cardEl, m);
+      const ansBugs = extractBugsFromText(activeAns.textContent, m);
       const bugs = [...new Set([...tipBugs, ...ansBugs])];
       const takeBtn = pillsEl.querySelector('button.black');
       const dropBtn = pillsEl.querySelector('button.quiet');
@@ -491,8 +564,8 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
     const entries = routeBtns.map(el => {
       const ruleText = el.querySelector('.law i, .law')?.textContent || '';
       const perkText = el.querySelector('.perk')?.textContent || '';
-      const rule = matchByPrefix(ruleText, ROUTE_RULES) || 'none';
-      const perk = matchByPrefix(perkText, ROUTE_PERKS);
+      const rule = matchByPrefix(ruleText, m.routeRules) || 'none';
+      const perk = matchByPrefix(perkText, m.routePerks);
       return {
         el,
         kind: 'route',
@@ -515,13 +588,13 @@ export function scanActiveChoices(doc, nameToId, shopStock = null) {
       disabled: !!el.disabled,
     }));
     const hasAtm = raw.some(x => {
-      const id = matchChoiceId(x.text);
+      const id = matchChoiceId(x.text, m);
       return id === 'atm_pay' || id === 'atm_early';
     });
     const entries = [];
     for (const item of raw) {
-      let id = matchChoiceId(item.text);
-      if (!id && hasAtm && /^离开/.test(item.text)) id = 'atm_leave';
+      let id = matchChoiceId(item.text, m);
+      if (!id && hasAtm && m.atmLeave.test(item.text)) id = 'atm_leave';
       if (!id) continue;
       const priced = id === 'atm_pay' || id === 'atm_early' || id === 'ev_fund_buy';
       if (item.disabled && !priced) continue;
@@ -809,7 +882,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     if (!cfg.agi || !api.evaluatePicks) return clear();
 
     refreshRelicIndex(api);
-    const detected = scanActiveChoices(document, nameToId, api.getShopStock?.());
+    const detected = scanActiveChoices(document, nameToId, api.getShopStock?.(), api.getLocaleTranslator?.());
     if (!detected?.bench) {
       benchState.modalEl = null;
       benchState.doneSlots.clear();

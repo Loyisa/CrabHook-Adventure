@@ -97,6 +97,8 @@ const v9IndexPath = bundleDir ? path.join(bundleDir, 'index-v9.js') : '';
 const v9GamePath = bundleDir ? path.join(bundleDir, 'game-v9.js') : '';
 const v10IndexPath = bundleDir ? path.join(bundleDir, 'index-v10.js') : '';
 const v10GamePath = bundleDir ? path.join(bundleDir, 'game-v10.js') : '';
+const v13IndexPath = bundleDir ? path.join(bundleDir, 'index-v13.js') : '';
+const v13GamePath = bundleDir ? path.join(bundleDir, 'game-v13.js') : '';
 const v12IndexPath = bundleDir ? path.join(bundleDir, 'index-v12.js') : '';
 const v12GamePath = bundleDir ? path.join(bundleDir, 'game-v12.js') : '';
 const v11IndexPath = bundleDir ? path.join(bundleDir, 'index-v11.js') : '';
@@ -105,8 +107,39 @@ const CH2_ONLY_SYMS = new Set(['KEY_SAVE2', 'CODEX_LIST2', 'ACH_MAP2', 'CH2', 'R
 const CH3_ONLY_SYMS = new Set(['KEY_SAVE3', 'CODEX_LIST3', 'ACH_MAP3', 'CH3', 'RELIC_TEXT3']);
 const OPS_ONLY_SYMS = new Set(['ACH_MAP_OPS', 'KEY_OPS', 'OPS']);
 const V12_ONLY_SYMS = new Set(['KEY_DARK_RAW']);
+const V13_ONLY_SYMS = new Set(['LOCALE_TR']);
 const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'KEY_DARK_RAW', 'DARK', 'setSceneDark']);
 const ONLINE_ONLY_SYMS = new Set(['ONLINE_STATE']);
+
+if (v13IndexPath && fs.existsSync(v13IndexPath) && fs.existsSync(v13GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-B1GK2sDd.js';
+  const entryCode = fs.readFileSync(v13IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v13 index-B1GK2sDd.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-BGYJVL81.js', 'resolved v13 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-TIk6BN37.css'],
+    'resolved v13 split CSS URL'
+  );
+  assert.deepEqual(
+    split.initHelper,
+    { url: 'https://cubk.cn/rust-adventure/js/phone-aikSLcP9.js', exportName: 'p' },
+    'resolved v13 async locale pre-init helper'
+  );
+
+  const rawV13 = fs.readFileSync(v13GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV13, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 56 symbols extracted cleanly from v13 game-BGYJVL81.js (missing: ${missing})`);
+  assert.ok(symbols.LOCALE_TR && symbols.KEY_DARK_RAW && symbols.OPS, 'v13 extracted LOCALE_TR, KEY_DARK_RAW, and OPS');
+  assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v13 WebSocket routed through tagged isolation wrapper');
+  assert.ok(patched.includes('window.__CHA__._removeItem('), 'v13 localStorage.removeItem routed through tagged isolation wrapper');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v13');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v13.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v13 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V13 game-BGYJVL81.js (Traditional Chinese i18n): 56/56 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v12IndexPath && fs.existsSync(v12IndexPath) && fs.existsSync(v12GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-BARDay9I.js';
@@ -122,7 +155,7 @@ if (v12IndexPath && fs.existsSync(v12IndexPath) && fs.existsSync(v12GamePath)) {
 
   const rawV12 = fs.readFileSync(v12GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV12, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 55 symbols extracted cleanly from v12 game-CWwz1Ecn.js (missing: ${missing})`);
   assert.ok(symbols.KEY_DARK_RAW && symbols.OPS && symbols.KEY_OPS && symbols.ACH_MAP_OPS, 'v12 extracted KEY_DARK_RAW, OPS, KEY_OPS, and ACH_MAP_OPS');
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v12 WebSocket routed through tagged isolation wrapper');
@@ -147,7 +180,7 @@ if (v11IndexPath && fs.existsSync(v11IndexPath) && fs.existsSync(v11GamePath)) {
 
   const rawV11 = fs.readFileSync(v11GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV11, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !V12_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !V12_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 54 symbols extracted cleanly from v11 game-D-3xyPIy.js (missing: ${missing})`);
   assert.ok(symbols.OPS && symbols.KEY_OPS && symbols.ACH_MAP_OPS, 'v11 extracted OPS, KEY_OPS, and ACH_MAP_OPS');
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v11 WebSocket routed through tagged isolation wrapper');
@@ -166,7 +199,7 @@ if (v10IndexPath && fs.existsSync(v10IndexPath) && fs.existsSync(v10GamePath)) {
   assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-BvnkoHh7.js', 'resolved v10 game chunk URL');
   const rawV10 = fs.readFileSync(v10GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV10, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v10 game-BvnkoHh7.js (missing: ${missing})`);
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v10.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v10 static deps absolute: ${mod.dependencySpecifiers}`);
@@ -187,7 +220,7 @@ if (v9IndexPath && fs.existsSync(v9IndexPath) && fs.existsSync(v9GamePath)) {
 
   const rawV9 = fs.readFileSync(v9GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV9, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v9 game-B2QFwIE6.js (missing: ${missing})`);
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v9 WebSocket routed through tagged isolation wrapper');
   assert.ok(patched.includes('window.__CHA__._removeItem('), 'v9 localStorage.removeItem routed through tagged isolation wrapper');
@@ -211,7 +244,7 @@ if (v8IndexPath && fs.existsSync(v8IndexPath) && fs.existsSync(v8GamePath)) {
 
   const rawV8 = fs.readFileSync(v8GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV8, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v8 game-MQie0JhV.js (missing: ${missing})`);
   assert.ok(symbols.CH2 && symbols.CH3, 'v8 extracted both CH2 and CH3 modules');
   assert.ok(symbols.KEY_SAVE3 && symbols.RELIC_TEXT3 && symbols.CODEX_LIST3 && symbols.ACH_MAP3, 'v8 extracted all Ch3 metadata symbols');
@@ -237,7 +270,7 @@ if (v6IndexPath && fs.existsSync(v6IndexPath) && fs.existsSync(v6GamePath)) {
 
   const rawV6 = fs.readFileSync(v6GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV6, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 46 symbols extracted cleanly from v6 game-DVgVeXps.js (missing: ${missing})`);
   assert.equal(symbols.ONLINE_STATE, 'Us');
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v6 WebSocket routed through tagged isolation wrapper');
@@ -262,7 +295,7 @@ if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
 
   const rawV5 = fs.readFileSync(v5GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV5, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !V12_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 45 symbols extracted cleanly from v5 game-CBVAkQ8b.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'Rl');
   assert.equal(symbols.WorldView, 'nH');
@@ -298,7 +331,7 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
 
   const rawV4 = fs.readFileSync(v4GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV4, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 41 symbols extracted cleanly from v4 game-BR3gGfAo.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, '_W');
   assert.equal(symbols.BattleView, 'V_');
@@ -328,7 +361,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
 
   const rawV3 = fs.readFileSync(v3GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV3, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 35 symbols extracted cleanly from v3 game-BWoYfcxx.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'EI');
   assert.equal(symbols.BattleView, 'Ql');
@@ -362,7 +395,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const rawGame = fs.readFileSync(newGamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawGame, 'https://cubk.cn/rust-adventure/js/');
 
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from new game-ButFJBCY.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'dI');
   assert.equal(symbols.BattleView, 'Jc');
@@ -406,7 +439,7 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
   assert.equal(resolveSplitEntry(entryUrl, rawOld), null, 'monolithic bundle returns null from resolveSplitEntry');
 
   const { code: patched, symbols } = patchGameCode(rawOld, 'https://cubk.cn/rust-adventure/js/');
-  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k)).map(([k]) => k);
+  const missing = Object.entries(symbols).filter(([k, v]) => !v && k !== 'KEY_HARD' && !CH2_ONLY_SYMS.has(k) && !CH3_ONLY_SYMS.has(k) && !OPS_ONLY_SYMS.has(k) && !DARK_ONLY_SYMS.has(k) && !ONLINE_ONLY_SYMS.has(k) && !V13_ONLY_SYMS.has(k)).map(([k]) => k);
   assert.deepEqual(missing, [], `all 34 symbols extracted cleanly from old index-C6bPeMgK.js (missing: ${missing})`);
   assert.equal(symbols.BattleEngine, 'tI');
   assert.equal(symbols.BattleView, 'zc');
@@ -4721,7 +4754,61 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.ok(r.results.find(x => x.id === 'dk0_generator').reasons.includes('No Light Need'), 'penalizes dk0_generator under infLight');
   advH.cfg.infLight = false;
 
-  console.log('  [PASS] all 184 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // 6v. V13 Traditional Chinese (`zh-TW` / `zh-HK`) DOM localization support via `localeTr`!
+  const mockZhTw = s =>
+    String(s)
+      .replace(/内存/g, '記憶體')
+      .replace(/缓存/g, '快取')
+      .replace(/预热/g, '預熱')
+      .replace(/硬盘/g, '硬碟')
+      .replace(/升级/g, '升級')
+      .replace(/删掉/g, '刪掉')
+      .replace(/张/g, '張')
+      .replace(/回复/g, '回復')
+      .replace(/复制/g, '複製')
+      .replace(/动手/g, '動手')
+      .replace(/糊弄过去/g, '糊弄過去')
+      .replace(/包扎/g, '包紮')
+      .replace(/扔掉累赘/g, '扔掉累贅')
+      .replace(/循环/g, '循環');
+  const twChoiceScan = scanActiveChoices(
+    mkDoc([mkOpsChoiceModal(['包紮 回復一半生命', '磨刀 升級一張牌', '扔掉累贅 刪掉一張牌'])]),
+    new Map(),
+    null,
+    mockZhTw
+  );
+  assert.deepEqual(
+    twChoiceScan?.entries.map(e => e.id),
+    ['camp_heal', 'camp_up', 'camp_remove'],
+    'scanActiveChoices parses Traditional Chinese (zh-TW/zh-HK) choices via localeTr'
+  );
+  const twBluffScan = scanActiveChoices(mkDoc([mkOpsChoiceModal(['糊弄過去', '動手'])]), new Map(), null, mockZhTw);
+  assert.deepEqual(
+    twBluffScan?.entries.map(e => e.id),
+    ['ops_bluff_pass', 'ops_bluff_fight'],
+    'scanActiveChoices parses Traditional Chinese ops bluff choices'
+  );
+  const twRouteModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === '.routes > button.route'
+        ? [
+            { disabled: false, querySelector: q => (q.includes('.law') ? { textContent: '記憶體不足' } : { textContent: '升級兩張牌' }) },
+            { disabled: false, querySelector: q => (q.includes('.law') ? { textContent: '快取預熱' } : { textContent: '回復四成生命' }) },
+          ]
+        : [],
+  };
+  const twRouteScan = scanActiveChoices(mkDoc([twRouteModal]), new Map(), null, mockZhTw);
+  assert.deepEqual(
+    twRouteScan?.entries.map(e => e.rule),
+    ['oom', 'warm'],
+    'scanActiveChoices parses Traditional Chinese regional terms (記憶體不足 / 快取預熱) on route cards'
+  );
+
+  console.log('  [PASS] all 187 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification

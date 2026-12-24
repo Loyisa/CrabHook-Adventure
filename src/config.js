@@ -13,6 +13,7 @@ export const PROTECT_KEYS = new Set([
   'crab-meta',
   'crab-cloud',
   'crab-settings',
+  'crab-lang',
   'crab-tape',
   'crab-room',
   'fishing-crab-master-v1',

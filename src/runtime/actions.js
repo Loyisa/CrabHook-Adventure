@@ -51,6 +51,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     CH3,
     OPS,
     DARK,
+    LOCALE_TR,
   } = S;
 
   const doc = env.doc !== undefined ? env.doc : (typeof document !== 'undefined' ? document : null);
@@ -73,6 +74,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     getBattleHint,
     evaluatePicks: (kind, items, opts) => evaluateChoices(H, S, kind, items, opts),
     evaluateForge: (cardId, bugs, opts) => evaluateForgeResult(H, S, cardId, bugs, opts),
+    getLocaleTranslator: () => (typeof LOCALE_TR === 'function' ? LOCALE_TR : null),
     getDeckSnapshot: () =>
       (STATE?.run?.deck || []).map(c => ({
         id: c.id,

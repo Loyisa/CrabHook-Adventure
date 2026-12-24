@@ -167,6 +167,7 @@ export async function bootPatchedGame({ hack, getApi }) {
   let gameCode;
   let moduleBaseUrl;
   let extraCssUrls = [];
+  let initHelper = null;
   try {
     const entryRes = await fetch(scriptEl.src, { cache: 'default' });
     if (!entryRes.ok) throw new Error('HTTP ' + entryRes.status);
@@ -175,6 +176,7 @@ export async function bootPatchedGame({ hack, getApi }) {
     const split = resolveSplitEntry(scriptEl.src, entryCode);
     if (split) {
       extraCssUrls = split.cssUrls;
+      initHelper = split.initHelper || null;
       const gameRes = await fetch(split.gameUrl, { cache: 'default' });
       if (!gameRes.ok) throw new Error('HTTP ' + gameRes.status + ' (' + split.gameUrl + ')');
       gameCode = await gameRes.text();
@@ -203,6 +205,13 @@ export async function bootPatchedGame({ hack, getApi }) {
 
   const blobUrl = URL.createObjectURL(new Blob([patchedCode], { type: 'text/javascript' }));
   try {
+    // V13+: ensure async locale/helper pre-init (e.g. zh-HK/zh-TW translator table) runs before top-level game evaluation
+    if (initHelper?.url && initHelper.exportName) {
+      try {
+        const helperMod = await import(initHelper.url);
+        await helperMod?.[initHelper.exportName]?.();
+      } catch {}
+    }
     const mod = await import(blobUrl);
     const api = getApi();
     if (typeof mod?.launch === 'function') {

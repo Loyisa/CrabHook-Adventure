@@ -25,7 +25,25 @@ export function resolveSplitEntry(entryUrl, entryCode) {
       cssUrls.push(abs);
     }
   }
-  return { gameUrl, cssUrls };
+  let initHelper = null;
+  const preCallM = entryCode.match(/\bawait\s+([A-Za-z0-9_$]+)\(\)\.then\s*\(/);
+  if (preCallM) {
+    const localFn = preCallM[1];
+    for (const impM of entryCode.matchAll(/import\s*\{([^}]+)\}\s*from\s*(['"])(\.\.?\/[^'"]+)\2/g)) {
+      const bindings = impM[1].split(',').map(x => x.trim());
+      for (const b of bindings) {
+        const asM = b.match(/^([A-Za-z0-9_$]+)\s+as\s+([A-Za-z0-9_$]+)$/);
+        const orig = asM ? asM[1] : b;
+        const local = asM ? asM[2] : b;
+        if (local === localFn) {
+          initHelper = { url: new URL(impM[3], entryDir).href, exportName: orig };
+          break;
+        }
+      }
+      if (initHelper) break;
+    }
+  }
+  return initHelper ? { gameUrl, cssUrls, initHelper } : { gameUrl, cssUrls };
 }
 
 export function rewriteModuleImports(code, baseUrl) {
@@ -180,6 +198,7 @@ export function extractGameSymbols(code) {
     CH3: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,300}?async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,3\)/),
     OPS: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,600}?ops:\{deaths:0\}/),
     DARK: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{let \w+=\w+=>[A-Za-z0-9_$]+\([A-Za-z0-9_$]+\.saved,\{where:[A-Za-z0-9_$]+\.region\[/),
+    LOCALE_TR: pick(/\{title:([A-Za-z0-9_$]+)\([A-Za-z0-9_$]+\(`[^`]+`,\d+\)\),boot:\1\(/),
   };
 }
 

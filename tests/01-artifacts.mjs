@@ -58,9 +58,20 @@ assert.ok(userscript.includes('@run-at       document-start'), 'userscript @run-
 assert.ok(userscript.includes(`@version      ${pkg.version}`), 'userscript @version matches package.json');
 assert.ok(readable.includes(`version: "${pkg.version}"`), 'readable bundle injects package.json version');
 assert.ok(minified.includes(`version:"${pkg.version}"`), 'minified bundle injects package.json version');
+const overlayHtml = renderOverlayHtml('', pkg.version);
 assert.ok(
-  renderOverlayHtml('', pkg.version).includes(`CrabHook Adventure v${pkg.version} [INS]`),
+  overlayHtml.includes(`CrabHook Adventure v${pkg.version} [INS]`),
   'overlay template header displays version'
+);
+for (const opsBoss of ['faith', 'captain', 'lawyer', 'purge']) {
+  assert.ok(
+    overlayHtml.includes(`value="${opsBoss}"`),
+    `overlay template includes Ch3 Ops boss option: ${opsBoss}`
+  );
+}
+assert.ok(
+  readable.includes('if (document.hidden) return;') && /document\.addEventListener\(["']visibilitychange["']/.test(readable),
+  'overlay skips background-tab refresh ticks and refreshes on visibilitychange'
 );
 assert.ok(
   readable.includes('<b>CrabHook Adv${verTag}</b>'),

@@ -121,6 +121,12 @@ export function renderOverlayHtml(styleCss, version = '') {
               <option value="chief">[Ch3] Chief Editor</option>
               <option value="alameda">[Ch3] Alameda (FTX Lab)</option>
             </optgroup>
+            <optgroup label="Chapter 3 (Ops)">
+              <option value="faith">[Ops] Evangelist (Faith)</option>
+              <option value="captain">[Ops] Security Captain</option>
+              <option value="lawyer">[Ops] Legal Counsel</option>
+              <option value="purge">[Ops] Purge System</option>
+            </optgroup>
             <optgroup label="Dark Mode">
               <option value="madindie">[Dark] Mad Indie</option>
             </optgroup>

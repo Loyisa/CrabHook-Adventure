@@ -91,6 +91,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     constructor() { this.seen = new Uint8Array(1600); this.lit = false; this.reach = 2; this.s = { x: 1, z: 1, gates: {}, used: { a: 1 }, talked: { b: 1 }, foes: [] }; }
     foesMove() { return { moved: true }; }
     look() {}
+    save() { return { x: this.s.x, z: this.s.z }; }
   }
   class WorldView {
     constructor(run, w) {
@@ -203,12 +204,15 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     CH3: {
       resume: async s => resumedSteps.push(['ch3.resume', s.run.hp, s.world.x]),
       hooks: () => ({
-        battle: ({ foe }) => resumedSteps.push(['ch3.battle', foe.id, foe.ids]),
+        battle: ({ foe }) => resumedSteps.push(['ch3.battle', foe.id, foe.ids, foe.ai, !!foe.elite]),
         gate: ({ gate }) => resumedSteps.push(['ch3.gate', gate.id]),
       }),
     },
     OPS: {
-      resume: async s => resumedSteps.push(['ops.resume', s.run.hp, s.world.x]),
+      resume: async s => resumedSteps.push(['ops.resume', s.run.hp, s.world.x, s.run.flags?.purge, s.run.flags?.out]),
+      hooks: () => ({
+        battle: ({ foe }) => resumedSteps.push(['ops.battle', foe.id, foe.ids, foe.ai, !!foe.elite]),
+      }),
     },
     DARK: {
       resume: async s => resumedSteps.push(['dark.resume', s.run.hp, s.world.x]),
@@ -378,9 +382,23 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.deepEqual(resumedSteps.at(-1), ['dark.battle', 'madindie'], 'DARK.hooks.battle invoked for madindie');
   delete runObj.dark;
   assert.equal(boundApi.fightBoss('tsla'), true, 'fightBoss launches Chapter 3 boss via CH3.hooks');
-  assert.deepEqual(resumedSteps.at(-1), ['ch3.battle', 'tsla', ['tsla', 'spcx']], 'CH3.hooks.battle invoked for tsla+spcx');
+  assert.deepEqual(resumedSteps.at(-1), ['ch3.battle', 'tsla', ['tsla', 'spcx'], 'boss', false], 'CH3.hooks.battle invoked for tsla+spcx');
   assert.equal(boundApi.fightBoss('alameda'), true, 'fightBoss launches Alameda FTX Lab via CH3.hooks.gate');
   assert.deepEqual(resumedSteps.at(-1), ['ch3.gate', 'hall'], 'CH3.hooks.gate(hall) invoked for alameda');
+  // Ops bosses: outside Ops run, elites safely route via CH3.hooks with ai=blocker; inside Ops run, via OPS.hooks with ai=boss
+  assert.equal(boundApi.fightBoss('captain'), true, 'fightBoss launches Ops captain outside Ops via safe CH3.hooks fallback');
+  assert.deepEqual(resumedSteps.at(-1), ['ch3.battle', 'captain', ['captain'], 'blocker', true], 'non-Ops captain uses blocker ai so missing boss cutscene is not triggered');
+  runObj.ops = { deaths: 0 };
+  assert.equal(boundApi.fightBoss('faith'), true, 'fightBoss launches Ops faith inside Ops via OPS.hooks');
+  assert.deepEqual(resumedSteps.at(-1), ['ops.battle', 'faith', ['faith'], 'boss', true], 'Ops faith uses boss ai to skip bluff dialog and start battle');
+  assert.equal(boundApi.fightBoss('lawyer'), true, 'fightBoss launches Ops lawyer inside Ops via OPS.hooks');
+  assert.deepEqual(resumedSteps.at(-1), ['ops.battle', 'lawyer', ['lawyer'], 'boss', true], 'Ops lawyer uses OPS.hooks.battle');
+  runObj.flags = { ghost: 1 };
+  assert.equal(boundApi.fightBoss('purge'), true, 'fightBoss launches Ops Purge System via OPS.resume');
+  assert.deepEqual(resumedSteps.at(-1), ['ops.resume', runObj.hp, world.s.x, 1, 1], 'OPS.resume invoked with purge=1 & out=1');
+  assert.equal(runObj.flags.ghost, undefined, 'fightBoss purge clears ghost flag so Purge battle starts instead of ghost ending');
+  delete runObj.ops;
+  delete runObj.flags;
   runObj.lab = { cards: [] };
   assert.equal(boundApi.resetWorldServices(), true, 'resetWorldServices resets services');
   assert.equal(runObj.lab, undefined, 'resetWorldServices clears FTX Lab vending cache');
@@ -450,10 +468,10 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   await boundApi.resumeRun('ops');
   assert.deepEqual(
     resumedSteps,
-    [['audioUnlock'], ['ops.resume', 62, 8]],
+    [['audioUnlock'], ['ops.resume', 62, 8, undefined, undefined]],
     'resumeRun supports Chapter 3 Hard Mode crab-ops seamlessly via OPS.resume'
   );
 
-  console.log('  [PASS] all 94 functional bridge, Dark Mode lighting, Ch3/Ops & auto-resume assertions passed!');
+  console.log('  [PASS] all 103 functional bridge, Dark Mode lighting, Ch3/Ops & auto-resume assertions passed!');
 }
 }

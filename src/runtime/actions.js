@@ -587,6 +587,43 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         CH3.hooks({}).gate({ gate: { id: 'hall' } });
         return true;
       }
+      if (bossId === 'purge') {
+        if (!OPS?.resume || !STATE.world) return false;
+        STATE.run.ops = STATE.run.ops || { deaths: 0 };
+        STATE.run.stats = STATE.run.stats || { deaths: 0 };
+        STATE.run.flags = STATE.run.flags || {};
+        STATE.run.flags.breached = 1;
+        STATE.run.flags.blood = 1;
+        STATE.run.flags.out = 1;
+        STATE.run.flags.purge = 1;
+        delete STATE.run.flags.ghost;
+        OPS.resume({ run: STATE.run, world: STATE.world.save() });
+        return true;
+      }
+      if (['captain', 'faith', 'lawyer'].includes(bossId)) {
+        const useOps = !!(STATE.run?.ops && OPS?.hooks);
+        const controller = useOps ? OPS : CH3;
+        if (!controller?.hooks) return false;
+        let foe = STATE.world?.s?.foes?.find(f => f.id === bossId);
+        if (foe) {
+          foe.dead = false;
+          if (!foe.ids) foe.ids = [bossId];
+          foe.elite = true;
+          foe.ai = useOps ? 'boss' : 'blocker';
+        } else {
+          foe = {
+            id: bossId,
+            ids: [bossId],
+            ai: useOps ? 'boss' : 'blocker',
+            elite: true,
+            x: STATE.world?.s?.x ?? 20,
+            z: STATE.world?.s?.z ?? 20,
+            dead: false,
+          };
+        }
+        controller.hooks({}).battle({ foe, opening: 'normal' });
+        return true;
+      }
       if (['tsla', 'clawd', 'hotlist', 'deepfake', 'chief'].includes(bossId)) {
         if (!CH3?.hooks) return false;
         const defaultIds = bossId === 'tsla' ? ['tsla', 'spcx'] : [bossId];

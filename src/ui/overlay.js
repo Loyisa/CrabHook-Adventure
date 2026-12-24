@@ -298,12 +298,25 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   updateWatermark();
   advisorHud.update();
   setInterval(() => {
+    if (document.hidden) return;
     updateWatermark();
     advisorHud.update();
   }, 150);
-  window.addEventListener('resize', () => advisorHud.update());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      updateWatermark();
+      advisorHud.update();
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (!document.hidden) advisorHud.update();
+  });
   const scheduleAdvisorRefresh = delay => {
-    if (cfg.agi || cfg.agiBattle) setTimeout(() => advisorHud.update(), delay);
+    if (cfg.agi || cfg.agiBattle) {
+      setTimeout(() => {
+        if (!document.hidden) advisorHud.update();
+      }, delay);
+    }
   };
   window.addEventListener('click', () => scheduleAdvisorRefresh(60), true);
   window.addEventListener('pointerdown', () => scheduleAdvisorRefresh(20), true);

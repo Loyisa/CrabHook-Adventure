@@ -303,8 +303,18 @@ export function installHooks(H, S) {
       bv._chaFront = ev.key || null;
     } else if (ev.type === 'check') {
       bv._chaFacts = (bv._chaFacts || 0) + 1;
+      if (isMe) bv._chaFakeCount = Math.max(0, (bv._chaFakeCount || 0) - 1);
+    } else if (ev.type === 'sold' && isMe) {
+      bv._chaFakeCount = Math.max(0, (bv._chaFakeCount || 0) - 1);
+    } else if (ev.type === 'ignored' && isMe) {
+      if (CARDS?.[ev.id]?.fake) bv._chaAdblockTurn = snapTurn;
+    } else if (ev.type === 'add' && isMe) {
+      const aDef = CARDS?.[ev.id];
+      if (aDef?.fake) bv._chaFakeCount = (bv._chaFakeCount || 0) + 1;
+      else if (aDef?.type === 'junk') bv._chaJunkCount = (bv._chaJunkCount || 0) + 1;
     } else if (ev.type === 'lever' && isMe) {
       bv._chaLeveredTurn = snapTurn;
+      bv._chaWhitepaperUsed = true;
     } else if (ev.type === 'guard' && isMe) {
       bv._chaGuarded = true;
     } else if (ev.type === 'crack' && foes?.[ev.i]) {
@@ -331,7 +341,12 @@ export function installHooks(H, S) {
       if (isMe) {
         if (ev.kind === 'attack') bv._chaPendingAtkUid = ev.uid;
         if (ev.id === 'op_order') bv._chaPendingOrderUid = ev.uid;
+        if (ev.id === 'fc_seen') bv._chaSeenTurn = snapTurn;
         const cDef = CARDS?.[ev.id];
+        if (cDef?.fake) bv._chaFakeCount = Math.max(0, (bv._chaFakeCount || 0) - 1);
+        else if (cDef?.type === 'junk' && (cDef.kw?.includes('exhaust') || cDef.kw?.includes('move'))) {
+          bv._chaJunkCount = Math.max(0, (bv._chaJunkCount || 0) - 1);
+        }
         if (cDef) {
           const baseC = ev.view?.up && cDef.up?.cost != null ? cDef.up.cost : cDef.cost;
           if (typeof baseC === 'number' && baseC >= 2 && ev.view?.cost === 0) {

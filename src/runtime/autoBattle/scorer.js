@@ -179,6 +179,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     fourReady,
     urgeInHand,
     ndaInHand,
+    panicSellEndDmg,
     hasSirenFoe,
     urgentSirenFoe,
     hasFaithFoe,
@@ -824,8 +825,19 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     (b.has?.('dongle') && b.playedThisTurn === 2 ? 5 : 0) +
     ((b.player?.st?.sig || 0) > 0 && b.playedThisTurn === 2 ? b.player.st.sig : 0);
   const tCheckBlock = def.id === 't_check' ? (curBlock < 10 ? (stats.block || 0) : 0) : (stats.block || 0);
+  const archiveDebunkCount =
+    !hasJsonBug && (b.player?.st?.archive || 0) > 0
+      ? def.id === 'fc_retract'
+        ? fakeInAllPiles
+        : def.id === 'fc_chain'
+          ? fakeInHand
+          : (def.id === 'fc_paper' || def.id === 'fc_source') && fakeInHand > 0
+            ? 1
+            : 0
+      : 0;
   const cardBlockNow =
     passiveCardBlock +
+    (archiveDebunkCount > 0 ? archiveDebunkCount * (b.player.st.archive || 0) : 0) +
     (hasJsonBug
       ? 0
       : tCheckBlock +
@@ -894,20 +906,45 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
 
   // Newly spawned wave enemies start asleep (`kind: 'sleep'`), so `clearsCurrentWave` zeroes combat damage this turn,
   // while `endTurnSelfDmg` / `rule_save` STILL apply unless `!hasMoreWaves` (`killsAll`)!
+  // `d_catch` / `op_ghost` grant `catcher` (+1 attack dodge), neutralizing the first alive attacker's threat!
+  const firstDodgedThreat =
+    !clearsCurrentWave && (def.id === 'd_catch' || def.id === 'op_ghost') && !b.player?.st?.catcher
+      ? (() => {
+          const firstAtk = alive.find(e => getEnemyThreat(b, e) > 0);
+          return firstAtk ? getEnemyThreat(b, firstAtk) : 0;
+        })()
+      : 0;
   const selfVulnBug = Boolean(bugs.includes('vuln') && !b.player?.st?.vuln && !killsAll && !clearsCurrentWave);
-  const rawRemIncoming = clearsCurrentWave ? 0 : Math.max(0, incomingDmg - killedThreatDmg) + mateRageExtraDmg;
+  const rawRemIncoming = clearsCurrentWave
+    ? 0
+    : Math.max(0, incomingDmg - killedThreatDmg - firstDodgedThreat) + mateRageExtraDmg;
   const vulnBugExtraDmg = selfVulnBug && rawRemIncoming > 0 ? Math.floor(rawRemIncoming * 0.5) : 0;
   const remIncoming = rawRemIncoming + vulnBugExtraDmg;
+  const baseNodeBlock = b.player?.st?.node || 0;
+  const nodeEndBlock = baseNodeBlock + (def.id === 'st_node' ? (stats.v || 6) : 0);
   const projectedBlockAtEnd = blockAfterRecoil + maxExtraBlockAfter;
   const fwEndBlock = b.has?.('firewall') && projectedBlockAtEnd === 0 ? 6 : 0;
+  const panicSellReduced =
+    panicSellEndDmg > 0
+      ? def.id === 'fc_seen' || def.id === 'fc_chain' || def.id === 'fc_retract'
+        ? panicSellEndDmg
+        : def.fake || def.id === 'fc_paper' || def.id === 'fc_source'
+          ? Math.min(
+              panicSellEndDmg,
+              Math.ceil((def.fake ? (stats.hurt || 4) : 4) * (b.flags?.front === 'panic' ? 2 : 1) * (b.has?.('foil') ? 0.5 : 1))
+            )
+          : 0
+      : 0;
+  const effectiveEndTurnSelfDmg = Math.max(0, endTurnSelfDmg - panicSellReduced);
   const ruleSaveAfter = hasRuleSave && !killsAll && !killsLastCite ? remEnergyAfter * 3 : 0;
   const ruleSaveBase = hasRuleSave ? Math.max(0, b.energy) * 3 : 0;
   const projectedEndDmg = killsAll
     ? 0
-    : endTurnSelfDmg + ruleSaveAfter + Math.max(0, remIncoming - (projectedBlockAtEnd + fwEndBlock));
+    : effectiveEndTurnSelfDmg + ruleSaveAfter + Math.max(0, remIncoming - (projectedBlockAtEnd + fwEndBlock + nodeEndBlock));
   const projectedHpAfterTurn = hpAfterCard - projectedEndDmg;
   const baselineFw = b.has?.('firewall') && playerBlock === 0 ? 6 : 0;
-  const baselineProjectedHp = playerHp - endTurnSelfDmg - ruleSaveBase - Math.max(0, incomingDmg - (playerBlock + baselineFw));
+  const baselineProjectedHp =
+    playerHp - endTurnSelfDmg - ruleSaveBase - Math.max(0, incomingDmg - (playerBlock + baselineFw + baseNodeBlock));
 
   // Strict anti-suicide checks (when !godMode):
   // 1) Never die during card execution (e.g. `c` core-dumped blast fires BEFORE `checkWin()`, `thorns` fires on hit!)
@@ -947,7 +984,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     score = 195 + Math.min(needBlock, 10) * 6;
   } else if (def.fake) {
     // Unprotected fake news (`fn_*`): exhaust it BEFORE endTurn to avoid losing our most expensive card + HP + gold to panic sell!
-    const hurt = (stats.hurt || 4) * (b.flags?.front === 'panic' ? 2 : 1);
+    const hurt = Math.ceil((stats.hurt || 4) * (b.flags?.front === 'panic' ? 2 : 1) * (b.has?.('foil') ? 0.5 : 1));
     score = 320 + hurt * 15 + (stats.gold || 0) * 6 + (def.id === 'fn_viral' ? 80 : 0) + (hasMelonFoe ? 90 : 0);
   } else if (def.trade && b.live) {
     // Chapter 3 Alameda Real-Time K-Line Trading Boss (`tr_*` cards, both Solo `RS` and Co-op `VS` mirror):

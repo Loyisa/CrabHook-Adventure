@@ -217,9 +217,10 @@ export function createAutoHelpers(H, S) {
         if (CARDS?.[c.id]?.type === 'junk') total++;
       }
     }
-    if (b.far && (b.drawCount || 0) + (b.discardCount || 0) > 0 && Array.isArray(b.runDeck)) {
-      const deckJunks = b.runDeck.filter(c => CARDS?.[c.id]?.type === 'junk').length;
-      if (deckJunks > total) total = deckJunks;
+    if (b.far && (b.drawCount || 0) + (b.discardCount || 0) > 0) {
+      const deckJunks = Array.isArray(b.runDeck) ? b.runDeck.filter(c => CARDS?.[c.id]?.type === 'junk').length : 0;
+      const est = Math.max(deckJunks, b.trackedJunkCount || 0);
+      if (est > total) total = est;
     }
     return total;
   };

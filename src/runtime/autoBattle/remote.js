@@ -230,6 +230,12 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   const ch3Levered = Boolean(ch3Lever > 0 || (bv?._chaLeveredTurn != null && bv._chaLeveredTurn === snapTurn));
   const ch3Facts = bv?._chaFacts || 0;
   const ch3Guarded = Boolean(bv?._chaGuarded);
+  const ch3WhitepaperUsed = Boolean(bv?._chaWhitepaperUsed);
+  const ch3SeenThisTurn = Boolean(bv?._chaSeenTurn != null && bv._chaSeenTurn === snapTurn);
+  const ch3AdblockThisTurn = Boolean(bv?._chaAdblockTurn != null && bv._chaAdblockTurn === snapTurn);
+  const handFakeCount = hand.filter(c => CARDS?.[c.id]?.fake).length;
+  const trackedFakeCount = Math.max(handFakeCount, bv?._chaFakeCount || 0);
+  const trackedJunkCount = bv?._chaJunkCount || 0;
 
   const outgoing = dmg => {
     // Matches `CoopBattle.outgoing` -> `BattleEngine.outgoing`:
@@ -389,6 +395,8 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     drawCount: snap.draw || 0,
     discardCount: snap.discard || 0,
     exhaustCount: snap.exhaust || 0,
+    fakeCount: trackedFakeCount,
+    trackedJunkCount,
     runDeck: Array.isArray(run.deck) ? run.deck : [],
     enemies,
     relics: relicSet,
@@ -413,6 +421,9 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       front: ch3Front,
       levered: ch3Levered,
       guarded: ch3Guarded,
+      paper: ch3WhitepaperUsed,
+      seen: ch3SeenThisTurn,
+      blocked: ch3AdblockThisTurn,
     },
     stats: { facts: ch3Facts },
     ch2: Boolean(snap.tab),

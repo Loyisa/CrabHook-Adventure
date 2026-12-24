@@ -60,7 +60,26 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const ndaInHand = b.hand.filter(c => c.id === 'op_nda').length;
   const sunburnDmg = (b.player?.st?.sunburn || 0) > 0 ? 4 : 0;
   const unpaidFlashDmg = Math.max(0, (b.player?.st?.flash || 0) - b.energy) * 8;
-  const endTurnSelfDmg = leakInHand * 2 + debtInHand * 3 + urgeInHand * 5 + (b.player?.st?.nightly ? 2 : 0) + sunburnDmg + unpaidFlashDmg;
+  const fakeCardsInHand = b.hand.filter(c => CARDS[c.id]?.fake);
+  const fakeInHand = fakeCardsInHand.length;
+  const ledgerGuardsOne = Boolean(b.has?.('ledger') && !b.flags?.guarded);
+  const panicSellProtected = Boolean(b.flags?.seen || (ledgerGuardsOne && fakeInHand <= 1));
+  const foilMul = b.has?.('foil') ? 0.5 : 1;
+  const panicMul = b.flags?.front === 'panic' ? 2 : 1;
+  const panicSellEndDmg =
+    H.cfg.godMode || b.flags?.seen || fakeInHand === 0
+      ? 0
+      : fakeCardsInHand
+          .slice(ledgerGuardsOne ? 1 : 0)
+          .reduce((sum, c) => sum + Math.ceil((CARDS[c.id]?.n?.hurt || 4) * panicMul * foilMul), 0);
+  const endTurnSelfDmg =
+    leakInHand * 2 +
+    debtInHand * 3 +
+    urgeInHand * 5 +
+    panicSellEndDmg +
+    (b.player?.st?.nightly ? 2 : 0) +
+    sunburnDmg +
+    unpaidFlashDmg;
   const hpReserve = H.cfg.godMode ? 0 : (endTurnSelfDmg + Math.min(needBlock, 12) + 4);
 
   const hasVulnEnemy = alive.some(e => (e.st?.vuln || 0) > 0);
@@ -506,6 +525,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       d.kw?.includes('unsafe') ||
       (d.pic || d.id) === 'unwrap' ||
       d.id === 'lv_margin' ||
+      (d.ops && ((d.n?.hp || 0) > 0 || d.id === 'op_both')) ||
       c.bugs?.includes('blood') ||
       (c.bugs?.includes('token') && playerGold < 3)
     );
@@ -514,18 +534,16 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   // Chapter 3 context: fake news / debunk / panic sell, leverage, liquidity, special enemies, and Alameda live battle
   const isCh3 = Boolean(b.ch3);
   const isLiveBattle = Boolean(b.live || b.rule?.dash);
-  const fakeCardsInHand = b.hand.filter(c => CARDS[c.id]?.fake);
-  const fakeInHand = fakeCardsInHand.length;
   const unplayableFakeInHand = fakeCardsInHand.filter(c => CARDS[c.id]?.kw?.includes('unplayable')).length;
-  const fakeInAllPiles = fakeInHand +
-    (b.draw_ || []).filter(c => CARDS[c.id]?.fake).length +
-    (b.discard || []).filter(c => CARDS[c.id]?.fake).length;
+  const fakeInAllPiles = b.far
+    ? Math.max(fakeInHand, b.fakeCount || 0)
+    : fakeInHand +
+      (b.draw_ || []).filter(c => CARDS[c.id]?.fake).length +
+      (b.discard || []).filter(c => CARDS[c.id]?.fake).length;
   const hasPlayableDebunk = b.hand.some(
     c => !c.neg && b.canPlay(c) && (c.id === 'fc_paper' || c.id === 'fc_chain' || c.id === 'fc_source' || c.id === 'fc_retract')
   );
   const hasPlayableFakeImage = b.hand.some(c => c.id === 'fc_image' && !c.neg && b.canPlay(c));
-  const ledgerGuardsOne = Boolean(b.has?.('ledger') && !b.flags?.guarded);
-  const panicSellProtected = Boolean(b.flags?.seen || (ledgerGuardsOne && fakeInHand <= 1));
   const hasShitcoinRug = alive.some(e => e.id === 'shitcoin' && e.key === 'rug');
   const shitcoinRugOnlyAttacker =
     hasShitcoinRug &&
@@ -958,6 +976,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     conflictCount,
     urgeInHand,
     ndaInHand,
+    panicSellEndDmg,
     endTurnSelfDmg,
     hpReserve,
     needsMoreEnergy,

@@ -1099,6 +1099,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     x_paste: { id: 'x_paste', type: 'skill', target: 'self', cost: 1, up: { cost: 0 }, rarity: 'rare', school: 'ai', ai: true, kw: [], pick: true, pickOf: c => autoCards[c.id].type === 'attack', n: {} },
     x_free: { id: 'x_free', type: 'attack', target: 'enemy', cost: 0, rarity: 'uncommon', school: 'ai', ai: true, kw: [], n: { dmg: 9 } },
     x_mock: { id: 'x_mock', type: 'skill', target: 'all', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { weak: 2 } },
+    x_blame: { id: 'x_blame', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { mul: 2, draw: 1 }, up: { mul: 3 } },
     inj_tokens: { id: 'inj_tokens', type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: [], n: { weak: 2, vuln: 2 } },
     d_important: { id: 'd_important', type: 'attack', target: 'enemy', cost: 1, rarity: 'dirty', school: 'dirty', kw: ['sure'], n: { dmg: 40 } },
     ai_sorry: { id: 'ai_sorry', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', ai: true, kw: ['stay'], n: {} },
@@ -3777,9 +3778,44 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   hint = autoApi.getBattleHint();
   assert.equal(hint.type, 'lever', 'pulls lever before lv_hedge when 4x block (32) fully blocks doubled incoming dmg (28)');
   ab.ch3 = false; ab.levers = 0; ab.lever = 0;
+
+  // 20) Survival simulation & cross-mode edge cases: `st.node` end-of-turn block, fake-news panic-sell survival, `op_ghost` dodge w/ `conflict`, `x_blame` + `op_cut`!
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [] };
+  ab.player = { hp: 10, maxHp: 62, block: 0, st: { node: 9 } };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 668, id: 'op_cut' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_cut', 'accounts for st.node passive 9 block in survival check so safe op_cut at 10 HP is not blocked');
+
+  ab.player = { hp: 5, maxHp: 62, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'captain', hp: 70, maxHp: 70, block: 0, alive: true, st: {}, key: 'shotgun', move: { dmg: 14, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 669, id: 'op_ghost' }, { uid: 670, id: 'conflict' }];
+  hint = autoApi.getBattleHint();
+  assert.ok(hint.cardId === 'op_ghost' || hint.cardId === 'conflict', 'plays life-saving op_ghost or conflict instead of dying');
+  ab.hand = [{ uid: 669, id: 'op_ghost' }, { uid: 671, id: 'conflict', lock: 0 }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_ghost', 'subtracts op_ghost catcher dodge from incoming dmg so it plays even with locked conflict (-1 HP) in hand');
+
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} };
+  ab.energy = 1;
+  ab.hand = [{ uid: 672, id: 'x_blame' }, { uid: 673, id: 'op_cut' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'x_blame', 'hasPlayableSelfDmg recognizes ops self-dmg op_cut and plays x_blame BEFORE op_cut');
+
+  ab.run = { ch: 3, gold: 60, relics: [], deck: [] };
+  ab.ch3 = true;
+  ab.player = { hp: 6, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'stale', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'post', move: { block: 0 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 674, id: 'lv_margin' }, { uid: 675, id: 'fn_pnp' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'blocks suicidal lv_margin (-3 HP) at 6 HP when unplayable fn_pnp panic-sell deals 4 HP at endTurn');
+  ab.ch3 = false;
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
-  console.log('  [PASS] all 426 smart Auto Battle + Play Advisor assertions passed!');
+  console.log('  [PASS] all 431 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -6404,6 +6440,50 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'turn', snap: { turn: 19, enemies: [{ i: 0, intent: { name: '全表扫描' } }] } });
   assert.equal(remoteB.enemies[0].scan, 0, 'Co-op mysql s1 intent resets foe.scan back to 0');
 
+  // Co-op Ch3 `whitepaper` (`flags.paper`), `fc_seen` (`flags.seen`), `adblock` (`flags.blocked`), and draw/discard fake & junk tracking (`fc_retract`, `gc`)!
+  coopCards.fc_seen = { id: 'fc_seen', ch: 3, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'check', kw: [], n: { block: 6 }, up: { block: 10 } };
+  coopCards.fc_retract = { id: 'fc_retract', ch: 3, type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'check', kw: ['exhaust'], n: {}, up: { cost: 0 } };
+  coopCards.fn_zero = { id: 'fn_zero', ch: 3, fake: true, type: 'skill', target: 'self', cost: 1, rarity: 'fake', school: 'fake', kw: ['exhaust'], n: { hurt: 4 } };
+  coopCards.leakmem = { id: 'leakmem', type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'junk', kw: ['unplayable'], n: {} };
+  delete remoteBv.run.ops;
+  remoteBv.run.ch = 3;
+  remoteBv.run.relics = ['whitepaper', 'adblock'];
+  remoteB.turn = 20;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 20,
+    energy: 2,
+    draw: 4,
+    discard: 2,
+    lev: { n: 1, on: 0, ok: true },
+    player: { hp: 60, maxHp: 75, block: 0, st: {} },
+    seats: [{ hp: 60, maxHp: 75, block: 0, st: {}, down: false, ended: false, out: false }],
+    enemies: [{ i: 0, id: 'stale', hp: 50, maxHp: 50, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 12, times: 1 } }],
+    hand: [{ uid: 210, id: 'fc_retract', cost: 1, playable: true }],
+  };
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'lever', snap: { turn: 20 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'play', id: 'fc_seen', kind: 'skill', uid: 209, snap: { turn: 20 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'ignored', id: 'fn_zero', snap: { turn: 20 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'add', id: 'fn_zero', pile: 'draw', snap: { turn: 20 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'add', id: 'leakmem', pile: 'discard', snap: { turn: 20 } });
+  const ch3CoopAd = adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 3);
+  assert.equal(ch3CoopAd.flags.paper, true, 'Co-op lever event marks whitepaper flags.paper=true');
+  assert.equal(ch3CoopAd.flags.seen, true, 'Co-op fc_seen play marks flags.seen=true for current turn');
+  assert.equal(ch3CoopAd.flags.blocked, true, 'Co-op ignored fake event marks adblock flags.blocked=true for current turn');
+  assert.equal(ch3CoopAd.fakeCount, 1, 'Co-op tracks mid-battle added fake news in draw/discard for fc_retract');
+  assert.equal(ch3CoopAd.trackedJunkCount, 1, 'Co-op tracks mid-battle added junk in draw/discard for gc');
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'fc_retract', 'Co-op plays fc_retract when fake news was added to draw pile even with 0 fakes in hand');
+  remoteB.base.hand = [{ uid: 211, id: 'gc', cost: 1, playable: true }];
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.cardId, 'gc', 'Co-op plays gc when mid-battle leakmem was added to discard even with 0 junk in hand');
+  remoteBv.run.relics = [];
+  remoteBv._chaWhitepaperUsed = false;
+  remoteBv._chaSeenTurn = null;
+  remoteBv._chaAdblockTurn = null;
+  remoteBv._chaFakeCount = 0;
+  remoteBv._chaJunkCount = 0;
+
   delete remoteBv.run.ops;
   remoteBv.run.ch = 1;
   remoteBv._chaHitsTurn = 0;
@@ -6416,7 +6496,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 196 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 203 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

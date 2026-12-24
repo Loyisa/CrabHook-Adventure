@@ -4,26 +4,38 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const { CARDS, STATE } = S;
   const { enemyKind, getCardStats, getEnemyThreat, getSeatIncomingDmg, willEnemyRevive, countAllJunk, countHandShipJunk } = helpers;
 
+  const isLiveBattle = Boolean(b.live || b.rule?.live || b.rule?.dash);
+  const REALTIME_IMMINENT_CD = 3.5;
+  const isImminentFoe = e => !isLiveBattle || !Number.isFinite(e?.cd) || e.cd <= REALTIME_IMMINENT_CD;
+  const imminentAttackers = alive
+    .filter(e => getEnemyThreat(b, e) > 0 && isImminentFoe(e))
+    .sort((a, c) => (Number.isFinite(a.cd) ? a.cd : 0) - (Number.isFinite(c.cd) ? c.cd : 0));
   let incomingDmg = 0;
   let catcherLeft = b.player?.st?.catcher || 0;
-  for (const e of alive) {
+  let minIncomingCd = Infinity;
+  for (const e of imminentAttackers) {
     const th = getEnemyThreat(b, e);
-    if (th > 0 && catcherLeft > 0) {
+    if (catcherLeft > 0) {
       catcherLeft--;
       continue;
     }
     incomingDmg += th;
+    if (Number.isFinite(e.cd) && e.cd < minIncomingCd) minIncomingCd = e.cd;
   }
+  const allLiveIncomingDmg = isLiveBattle
+    ? alive.reduce((sum, e) => sum + getEnemyThreat(b, e), 0)
+    : incomingDmg;
 
   const playerHp = b.player?.hp || 0;
   const playerMaxHp = b.player?.maxHp || 75;
   const playerGold = STATE?.run?.gold ?? b.run?.gold ?? 0;
   const curBlock = b.player?.block || 0;
   // `firewall` (+6 when 0 block) and Ch3 `st_node` (`st.node`) grant guaranteed free block at endTurn -> subtract from `rawNeedBlock`!
-  const passiveNodeBlock = b.player?.st?.node || 0;
-  const firewallBlock = b.has?.('firewall') && curBlock === 0 && incomingDmg > 0 ? 6 : 0;
+  // In real-time `dash`/`live` battles (`TV`/`EV`/`DV`), `BattleEngine.settle()` never runs before an imminent strike!
+  const passiveNodeBlock = isLiveBattle ? 0 : (b.player?.st?.node || 0);
+  const firewallBlock = !isLiveBattle && b.has?.('firewall') && curBlock === 0 && incomingDmg > 0 ? 6 : 0;
   const endTurnPassiveBlock = passiveNodeBlock + firewallBlock;
-  const firewallCovers = !!(firewallBlock > 0 && incomingDmg <= endTurnPassiveBlock);
+  const firewallCovers = !isLiveBattle && !!(firewallBlock > 0 && incomingDmg <= endTurnPassiveBlock);
   const rawNeedBlock = H.cfg.godMode ? 0 : Math.max(0, incomingDmg - curBlock - endTurnPassiveBlock);
   const hasThornsFoeEarly = alive.some(e => (e.st?.thorns || 0) > 0);
   // In Co-op, if a Tank teammate has active `cover`/`coverall` with surplus shield covering both their own hits
@@ -66,21 +78,34 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const panicSellProtected = Boolean(b.flags?.seen || (ledgerGuardsOne && fakeInHand <= 1));
   const foilMul = b.has?.('foil') ? 0.5 : 1;
   const panicMul = b.flags?.front === 'panic' ? 2 : 1;
+  const realtimeHandLimit = isLiveBattle ? (b.rule?.run?.hand || 5) : 10;
+  const nonTradeHand = isLiveBattle ? b.hand.filter(c => !CARDS[c.id]?.trade) : b.hand;
+  const realtimeEvictCard = isLiveBattle && nonTradeHand.length >= realtimeHandLimit ? nonTradeHand[0] : null;
+  const realtimeEvictFakeDmg =
+    !H.cfg.godMode && realtimeEvictCard && CARDS[realtimeEvictCard.id]?.fake
+      ? (CARDS[realtimeEvictCard.id]?.n?.hurt || 3)
+      : 0;
   const panicSellEndDmg =
     H.cfg.godMode || b.flags?.seen || fakeInHand === 0
       ? 0
-      : fakeCardsInHand
-          .slice(ledgerGuardsOne ? 1 : 0)
-          .reduce((sum, c) => sum + Math.ceil((CARDS[c.id]?.n?.hurt || 4) * panicMul * foilMul), 0);
-  const endTurnSelfDmg =
-    leakInHand * 2 +
-    debtInHand * 3 +
-    urgeInHand * 5 +
-    panicSellEndDmg +
-    (b.player?.st?.nightly ? 2 : 0) +
-    sunburnDmg +
-    unpaidFlashDmg;
+      : isLiveBattle
+        ? realtimeEvictFakeDmg
+        : fakeCardsInHand
+            .slice(ledgerGuardsOne ? 1 : 0)
+            .reduce((sum, c) => sum + Math.ceil((CARDS[c.id]?.n?.hurt || 4) * panicMul * foilMul), 0);
+  const endTurnSelfDmg = isLiveBattle
+    ? realtimeEvictFakeDmg
+    : (leakInHand * 2 +
+      debtInHand * 3 +
+      urgeInHand * 5 +
+      panicSellEndDmg +
+      (b.player?.st?.nightly ? 2 : 0) +
+      sunburnDmg +
+      unpaidFlashDmg);
   const hpReserve = H.cfg.godMode ? 0 : (endTurnSelfDmg + Math.min(needBlock, 12) + 4);
+  const realtimeEnergyCap = (b.maxEnergy || 3) + 2;
+  const energyNearCap = isLiveBattle && b.energy >= realtimeEnergyCap - 1;
+  const energyAtCap = isLiveBattle && b.energy >= realtimeEnergyCap;
 
   const hasVulnEnemy = alive.some(e => (e.st?.vuln || 0) > 0);
   const allEnemiesVuln = alive.every(e => (e.st?.vuln || 0) >= 2);
@@ -119,7 +144,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     else if (d.id === 'lq_arb' && (b.player?.st?.liq || 0) > 0) hasOtherDraw = true;
     else if (d.id === 'lv_long' && b.flags?.levered) hasOtherDraw = true;
   }
-  const needsMoreEnergy = otherPlayableCost > b.energy || hasOtherDraw;
+  const needsMoreEnergy = (!energyAtCap || otherPlayableCost > b.energy) && (otherPlayableCost > b.energy || hasOtherDraw);
   const hasAttackingZombie =
     !!(b.run?.dark && !isDarkSlay) && alive.some(e => e.def?.zombie && getEnemyThreat(b, e) > 0);
   const latecomerNextTurn = !!(
@@ -533,7 +558,6 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
 
   // Chapter 3 context: fake news / debunk / panic sell, leverage, liquidity, special enemies, and Alameda live battle
   const isCh3 = Boolean(b.ch3);
-  const isLiveBattle = Boolean(b.live || b.rule?.dash);
   const unplayableFakeInHand = fakeCardsInHand.filter(c => CARDS[c.id]?.kw?.includes('unplayable')).length;
   const fakeInAllPiles = b.far
     ? Math.max(fakeInHand, b.fakeCount || 0)
@@ -959,9 +983,66 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     return (st.dmg || 0) >= 14;
   });
 
+  // In real-time battles (energy regens +1 every ~1.36s up to `maxEnergy + 2`), detect whether waiting 1 energy tick (~1.36s)
+  // unlocks a higher-cost power (`op_four`/`d_effect`) or a higher dmg/E / lethal nuke (`op_heavy`/`op_order`/`lv_whale`) so we
+  // don't burn scarce 1E on weak filler when not under imminent threat!
+  let realtimeWaitingBig = null;
+  if (isLiveBattle && !H.cfg.infEnergy && needBlock === 0 && !energyNearCap && b.energy > 0) {
+    let waitPower = false;
+    let waitCanKill = false;
+    let waitBestDmgPerE = 0;
+    for (const oc of b.hand) {
+      if (oc.urge != null || oc.neg || helpers.isCardLocked(b, oc)) continue;
+      const od = CARDS[oc.id];
+      if (!od || od.type === 'junk' || od.fake || od.trade || od.kw?.includes('unplayable')) continue;
+      const ocst = b.cost(oc);
+      if (ocst === 'X') continue;
+      const wCost = Number(ocst) || 0;
+      const gap = wCost - b.energy;
+      if (gap <= 0 || wCost > realtimeEnergyCap) continue;
+      if (gap > 2 || (gap === 2 && od.id !== 'op_order' && od.type !== 'power')) continue;
+      if (od.type === 'power') {
+        if (od.id === 'op_pain' && (H.cfg.godMode || opPainCapped || !hasPlayableOpSelfDmg)) continue;
+        if (od.id === 'op_reap' && (!hasNonMinionAlive || isPurgeBoss)) continue;
+        if (od.id === 'op_four' && (b.player?.st?.four || 9) <= (oc.up && od.up?.v != null ? od.up.v : (od.n?.v || 4))) continue;
+        if (od.id === 'st_diamond' && b.player?.st?.diamond) continue;
+        waitPower = true;
+      } else if (od.type === 'attack') {
+        const nid = helpers.normCardId(od.id);
+        if (nid === 'dk_highbeam' && !hasVulnEnemy) continue;
+        if (od.id === 'gc' && junkCount <= 0) continue;
+        if (od.id === 'x_ship' && handJunkCount <= 0) continue;
+        const ost = getCardStats(b, oc, od);
+        let bestEst = 0;
+        for (const e of alive) {
+          if (e.def?.ultra) continue;
+          const est = helpers.estimateCardDamage(b, oc, od, ost, e, junkCount, ocst, handJunkCount);
+          if (est > bestEst) bestEst = est;
+          if (gap === 1 && !willEnemyRevive(b, e) && est >= e.hp + (e.block || 0) + (e.st?.shell || 0)) {
+            waitCanKill = true;
+          }
+        }
+        const totalEst = od.target === 'all' ? bestEst * Math.max(1, alive.filter(e => !e.def?.ultra).length) : bestEst;
+        const dpe = totalEst / Math.max(1, wCost);
+        if (dpe > waitBestDmgPerE) waitBestDmgPerE = dpe;
+      }
+    }
+    if (waitPower || waitCanKill || waitBestDmgPerE >= 8.5) {
+      realtimeWaitingBig = { waitPower, waitCanKill, waitBestDmgPerE };
+    }
+  }
+
   return {
     autoPlaysThisTurn,
     incomingDmg,
+    allLiveIncomingDmg,
+    minIncomingCd,
+    isImminentFoe,
+    realtimeEnergyCap,
+    energyNearCap,
+    energyAtCap,
+    realtimeEvictCard,
+    realtimeWaitingBig,
     playerHp,
     playerMaxHp,
     playerGold,

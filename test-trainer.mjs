@@ -3815,7 +3815,83 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.ch3 = false;
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
-  console.log('  [PASS] all 431 smart Auto Battle + Play Advisor assertions passed!');
+  // 21) Real-time countdown & energy-regen battles (`b.rule.dash` — Breach / Retreat / Purge / Alameda Escape):
+  //     imminent `e.cd` threat filtering, skip unneeded pure block (block halves every 8s beat), energy regen pacing for
+  //     higher-cost bombs, energy-cap dump, `e.cd`-prioritized targeting, and 5-card leftmost eviction (`TV.feed()`)!
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [] };
+  ab.rule = { dash: true, run: { hand: 5, every: 5.5 } };
+  ab.player = { hp: 12, maxHp: 62, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 30, maxHp: 30, block: 0, alive: true, st: {}, cd: 10.0, cd0: 11.0, key: 'baton', move: { dmg: 12, times: 1 }, def: {} }];
+  ab.energy = 1; ab.maxEnergy = 3;
+  ab.hand = [{ uid: 680, id: 'op_duck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint, null, 'real-time dash skips unneeded pure block op_duck when enemy cd=10s is far away');
+
+  ab.hand = [{ uid: 681, id: 'op_cut' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_cut', 'real-time dash allows safe op_cut at 12 HP when enemy cd=10s is not imminent');
+
+  ab.enemies[0].cd = 1.5;
+  ab.hand = [{ uid: 680, id: 'op_duck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_duck', 'real-time dash immediately blocks with op_duck once enemy cd drops to 1.5s');
+
+  // Energy regen pacing: at 1E with cd=9s, hold 1E op_stab (7 dmg/E) to wait ~1.36s for 2E op_heavy (9 dmg/E),
+  // while still firing higher-efficiency op_cut (12 dmg/E) or 0E op_throw immediately!
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, cd: 9.0, cd0: 11.0, key: 'baton', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 682, id: 'op_stab' }, { uid: 683, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint, null, 'real-time dash holds weak 1E op_stab at 1E to wait 1.36s for 2E op_heavy when not in danger');
+  ab.hand = [{ uid: 684, id: 'op_cut' }, { uid: 683, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_cut', 'real-time dash still fires higher-efficiency 1E op_cut (12 dmg/E) ahead of 2E op_heavy');
+  ab.hand = [{ uid: 685, id: 'op_throw' }, { uid: 683, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_throw', 'real-time dash fires free 0E op_throw while saving energy for 2E op_heavy');
+
+  // Energy cap dump: at capped 5/5 energy (`maxEnergy + 2`), dump excess energy on op_duck instead of wasting regen!
+  ab.energy = 5;
+  ab.hand = [{ uid: 680, id: 'op_duck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_duck', 'real-time dash dumps capped 5/5 energy on op_duck when attacks loom instead of overflowing');
+
+  // Countdown-aware targeting: focus & kill the soonest-striking guard (cd=1.2s) ahead of the slower guard (cd=9.5s)!
+  ab.energy = 1;
+  ab.enemies = [
+    { i: 0, id: 'guard', hp: 20, maxHp: 20, block: 0, alive: true, st: {}, cd: 9.5, cd0: 11.0, key: 'baton', move: { dmg: 10, times: 1 }, def: {} },
+    { i: 1, id: 'guard', hp: 20, maxHp: 20, block: 0, alive: true, st: {}, cd: 1.2, cd0: 11.0, key: 'baton', move: { dmg: 10, times: 1 }, def: {} },
+  ];
+  ab.hand = [{ uid: 684, id: 'op_cut' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'real-time dash focuses soonest-attacking enemy (cd=1.2s) over slower enemy (cd=9.5s)');
+
+  // 5-card leftmost eviction (`TV.feed()`): prioritize playing about-to-be-evicted leftmost fake news or high-value card!
+  ab.enemies = [{ i: 0, id: 'guard', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, cd: 9.0, cd0: 11.0, key: 'baton', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.hand = [
+    { uid: 690, id: 'fn_key' },
+    { uid: 691, id: 'op_stab' },
+    { uid: 692, id: 'op_duck' },
+    { uid: 693, id: 'op_duck' },
+    { uid: 694, id: 'op_duck' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 690, 'real-time dash exhausts leftmost fake news fn_key at 5 cards before TV.feed() evicts it for HP loss');
+  ab.hand = [
+    { uid: 695, id: 'op_cut' },
+    { uid: 691, id: 'op_stab' },
+    { uid: 692, id: 'op_duck' },
+    { uid: 693, id: 'op_duck' },
+    { uid: 696, id: 'op_cut' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.uid, 695, 'real-time dash prioritizes playing leftmost op_cut (uid 695) at 5 cards before TV.feed() discards it');
+
+  ab.rule = {};
+  ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
+
+  console.log('  [PASS] all 441 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -4881,6 +4957,9 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   r = advApi.evaluatePicks('card', [{ id: 'dk0_generator' }, { id: 'dk_torch' }]);
   assert.ok(r.results.find(x => x.id === 'dk0_generator').reasons.includes('No Light Need'), 'penalizes dk0_generator under infLight');
   advH.cfg.infLight = false;
+  advState.run.deck.push({ id: 'dk0_generator' }, { id: 'dk0_generator' });
+  r = advApi.evaluatePicks('card', [{ id: 'dk0_generator' }, { id: 'dk_torch' }]);
+  assert.ok(r.results.find(x => x.id === 'dk0_generator').reasons.includes('Too Many'), 'applies duplicate Too Many penalty to 3rd dk0_generator via normId');
 
   // 6v. V13 Traditional Chinese (`zh-TW` / `zh-HK`) DOM localization support via `localeTr`!
   const mockZhTw = s =>
@@ -4936,7 +5015,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     'scanActiveChoices parses Traditional Chinese regional terms (記憶體不足 / 快取預熱) on route cards'
   );
 
-  console.log('  [PASS] all 187 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  console.log('  [PASS] all 188 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
 }
 
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
@@ -6484,6 +6563,30 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   remoteBv._chaFakeCount = 0;
   remoteBv._chaJunkCount = 0;
 
+  // Co-op real-time dash (`rule.dash` + `jV` enemy `cd` sync): preserves `baseEnemy.cd` through `adaptBattle` and focuses soonest attacker!
+  remoteB.rule = { dash: true, run: { hand: 5 } };
+  remoteB.enemies = [
+    { i: 0, id: 'guard', alive: true, hp: 20, cd: 9.0, cd0: 11.0, def: {} },
+    { i: 1, id: 'guard', alive: true, hp: 20, cd: 1.1, cd0: 11.0, def: {} },
+  ];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 21,
+    energy: 1,
+    player: { hp: 50, maxHp: 62, block: 0, st: {} },
+    seats: [{ hp: 50, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false }],
+    enemies: [
+      { i: 0, id: 'guard', hp: 20, maxHp: 20, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } },
+      { i: 1, id: 'guard', hp: 20, maxHp: 20, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } },
+    ],
+    hand: [{ uid: 215, id: 'println', cost: 1, playable: true }],
+  };
+  const dashCoopAd = adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 0);
+  assert.equal(dashCoopAd.enemies[1].cd, 1.1, 'Co-op adaptBattle preserves live jV enemy countdown cd');
+  ch = coopApi.getBattleHint();
+  assert.equal(ch.targetIdx, 1, 'Co-op real-time dash targets soonest-attacking enemy (cd=1.1s) over slower enemy (cd=9.0s)');
+  remoteB.rule = {};
+
   delete remoteBv.run.ops;
   remoteBv.run.ch = 1;
   remoteBv._chaHitsTurn = 0;
@@ -6496,7 +6599,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 203 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 205 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

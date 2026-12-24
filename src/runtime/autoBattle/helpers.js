@@ -468,10 +468,12 @@ export function createAutoHelpers(H, S) {
     if (def.id === 'op_mark') {
       const nonVuln = alive.filter(e => !(e.st?.vuln >= 2) && !e.def?.ultra);
       const pool = nonVuln.length ? nonVuln : alive;
-      return pool.reduce(
-        (best, e) => (e.hp + getEnemyThreat(b, e) * 2 > best.hp + getEnemyThreat(b, best) * 2 ? e : best),
-        pool[0]
-      ).i;
+      const isLiveMark = Boolean(b.live || b.rule?.live || b.rule?.dash);
+      const markScore = e =>
+        e.hp +
+        getEnemyThreat(b, e) * 2 +
+        (isLiveMark && Number.isFinite(e.cd) && getEnemyThreat(b, e) > 0 && e.cd <= 3.5 ? 25 - e.cd * 4 : 0);
+      return pool.reduce((best, e) => (markScore(e) > markScore(best) ? e : best), pool[0]).i;
     }
     if (id === 'rfc' || id === 'p_degrade') {
       // Lowering enemy pride saves `down * times` damage — prefer multi-hit attackers!
@@ -484,6 +486,7 @@ export function createAutoHelpers(H, S) {
       return alive.reduce((best, e) => (rfcVal(e) > rfcVal(best) ? e : best), alive[0]).i;
     }
 
+    const isLiveTarget = Boolean(b.live || b.rule?.live || b.rule?.dash);
     // For attacks: single-target attacks are forcibly redirected to `taunt` enemies (`trial`, `starlink`) by BattleEngine!
     if (def.type === 'attack' || stats.dmg != null) {
       const taunters = def.type === 'attack' ? alive.filter(e => e.def?.taunt) : [];
@@ -537,6 +540,10 @@ export function createAutoHelpers(H, S) {
             (e.id === 'k9' && e.key === 'bark' ? 28 : 0) +
             (e.id === 'sniper' && e.key === 'shot' ? 32 : 0) +
             (e.def?.urge ? 25 : 0);
+          const cdKillBonus =
+            isLiveTarget && Number.isFinite(e.cd) && rawTh > 0
+              ? (e.cd <= 2 ? 45 : e.cd <= 3.5 ? 25 : Math.max(0, Math.round(12 - e.cd)))
+              : 0;
           const th =
             rawTh +
             (e.id === 'bash' ? 25 : 0) +
@@ -544,7 +551,8 @@ export function createAutoHelpers(H, S) {
             lockUnlockVal +
             citeBonus +
             fanCoverBonus +
-            opsKillBonus;
+            opsKillBonus +
+            cdKillBonus;
           if (!bestKill || th > bestKillThreat || (th === bestKillThreat && e.hp > bestKill.hp)) {
             bestKill = e;
             bestKillThreat = th;
@@ -695,7 +703,12 @@ export function createAutoHelpers(H, S) {
       }
       if (def.id === 'lv_short' && !taunters.length) {
         const attackers = basePool.filter(e => e.move?.dmg != null && !(e.st?.weak > 0));
-        if (attackers.length) return attackers.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), attackers[0]).i;
+        if (attackers.length) {
+          const shortScore = e =>
+            getEnemyThreat(b, e) +
+            (isLiveTarget && Number.isFinite(e.cd) ? Math.max(0, 30 - e.cd * 6) : 0);
+          return attackers.reduce((best, e) => (shortScore(e) > shortScore(best) ? e : best), attackers[0]).i;
+        }
       }
       if (!taunters.length) {
         if (b.live) {
@@ -782,6 +795,19 @@ export function createAutoHelpers(H, S) {
         const idleFoe = pool.find(e => e.move?.dmg == null);
         if (idleFoe) return idleFoe.i;
       }
+      if (isLiveTarget) {
+        const imminentAtk = pool.filter(e => Number.isFinite(e.cd) && e.cd <= 3.5 && getEnemyThreat(b, e) > 0);
+        if (imminentAtk.length) {
+          return imminentAtk.reduce(
+            (best, e) => (e.cd < best.cd - 0.35 || (Math.abs(e.cd - best.cd) <= 0.35 && e.hp < best.hp) ? e : best),
+            imminentAtk[0]
+          ).i;
+        }
+        if (pool.some(e => Number.isFinite(e.cd))) {
+          const livePrio = e => e.hp + (Number.isFinite(e.cd) ? e.cd * 2.5 : 0);
+          return pool.reduce((best, e) => (livePrio(e) < livePrio(best) ? e : best), pool[0]).i;
+        }
+      }
       return pool.reduce((best, e) => (e.hp < best.hp ? e : best), pool[0]).i;
     }
 
@@ -789,6 +815,16 @@ export function createAutoHelpers(H, S) {
     if (stats.riir) {
       const dodgeFoe = alive.find(e => e.st?.dodge);
       if (dodgeFoe) return dodgeFoe.i;
+    }
+
+    // Weak skills in real-time battles: prioritize the soonest-attacking non-weak enemy!
+    if (stats.weak && isLiveTarget) {
+      const weakCands = alive.filter(e => getEnemyThreat(b, e) > 0 && !(e.st?.weak > 0));
+      if (weakCands.length) {
+        const weakScore = e =>
+          getEnemyThreat(b, e) * 2 + (Number.isFinite(e.cd) ? Math.max(0, 40 - e.cd * 8) : 0);
+        return weakCands.reduce((best, e) => (weakScore(e) > weakScore(best) ? e : best), weakCands[0]).i;
+      }
     }
 
     // Debuffs: target highest HP alive foe

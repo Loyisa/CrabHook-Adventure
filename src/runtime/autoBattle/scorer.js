@@ -138,6 +138,12 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     hasPlayableSelfDmg,
     isCh3,
     isLiveBattle,
+    allLiveIncomingDmg,
+    minIncomingCd,
+    isImminentFoe,
+    energyAtCap,
+    realtimeEvictCard,
+    realtimeWaitingBig,
     fakeInHand,
     unplayableFakeInHand,
     fakeInAllPiles,
@@ -284,8 +290,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (!canHandleFake && (b.energy <= 0 || hasMelonFoe || b.flags?.front === 'panic')) return null;
   }
   if (def.fake) {
-    // Fake news (`fn_*`): ONLY play manually to exhaust it when no debunk/swap/burn is playable AND panic sell is unprotected!
-    if (H.cfg.godMode || panicSellProtected || hasPlayableFakeConsumer) return null;
+    // Fake news (`fn_*`): ONLY play manually to exhaust it when no debunk/swap/burn is playable AND panic sell is unprotected
+    // (or in real-time battles, when it is the leftmost card about to be evicted by `TV.feed()` for direct HP loss)!
+    const evictingThisFake = Boolean(isLiveBattle && realtimeEvictCard && card === realtimeEvictCard);
+    if (H.cfg.godMode || (!evictingThisFake && (panicSellProtected || hasPlayableFakeConsumer))) return null;
   }
   if (def.id === 'ap_drop') {
     // `ap_drop` gives `phish` +1 hit on `sweep`: skip when `phish` is actively sweeping unless we have godMode or lethal!
@@ -572,6 +580,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     const effTimes = Math.max(0, Math.max(1, rawTimes) - (mate.st?.confuse || 0));
     if (effTimes > 0) mateRageExtraDmg += 3 * effTimes;
   };
+  const imminentThreatOf = e => (isImminentFoe(e) ? getEnemyThreat(b, e) : 0);
   if (!hasJsonBug) {
     if (def.id === 'ds_chan') {
       // `ds_chan` has `target: 'all'` in card data, but actually hits `times` (4) RANDOM alive enemies total!
@@ -590,7 +599,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             if (solo.def?.zombie) {
               triggersUnrisenZombieRevive = true;
               revivedZombieTarget = solo;
-              if (solo.move?.maul) killedThreatDmg += getEnemyThreat(b, solo);
+              if (solo.move?.maul) killedThreatDmg += imminentThreatOf(solo);
             }
           } else {
             killsAny = true;
@@ -599,11 +608,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             if (solo.id === 'c') deathBlastRaw += 10;
             if (enemyKind(solo) === 'cite') killsLastCite = true;
             const th = getEnemyThreat(b, solo);
-            if (th > 0) { killsThreat = true; killedThreatDmg += th; }
+            if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(solo); }
           }
         } else if (solo.st?.lunge > 0 && totalDmg >= solo.st.lunge) {
           interruptsLunge = true;
-          killedThreatDmg += getEnemyThreat(b, solo);
+          killedThreatDmg += imminentThreatOf(solo);
         }
       }
     } else if (def.target === 'all' && (stats.dmg != null || baseId === 'gc')) {
@@ -621,7 +630,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             if (e.def?.zombie) {
               triggersUnrisenZombieRevive = true;
               if (!revivedZombieTarget) revivedZombieTarget = e;
-              if (e.move?.maul) killedThreatDmg += getEnemyThreat(b, e);
+              if (e.move?.maul) killedThreatDmg += imminentThreatOf(e);
             }
           } else {
             deadCnt++;
@@ -633,12 +642,12 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             if (e.st?.holding || (b.hand || []).some(c => c.lock === e.i)) unlocksDeadlockCard = true;
             if (e.def?.hang) breaksTurret = true;
             const th = getEnemyThreat(b, e);
-            if (th > 0) { killsThreat = true; killedThreatDmg += th; }
+            if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(e); }
           }
         } else {
           if (e.st?.lunge > 0 && d >= e.st.lunge) {
             interruptsLunge = true;
-            killedThreatDmg += getEnemyThreat(b, e);
+            killedThreatDmg += imminentThreatOf(e);
           } else if (e === lungeFoe && canBreakLungeThisTurn && d > 0) {
             breaksLungeCombo = true;
           }
@@ -646,7 +655,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             const hpDmg = Math.max(0, d - (e.block || 0));
             if ((e.took || 0) + hpDmg >= sniperFlinchThreshold) {
               flinchesSniper = true;
-              killedThreatDmg += getEnemyThreat(b, e);
+              killedThreatDmg += imminentThreatOf(e);
             } else if (e === sniperShootingFoe && canFlinchSniperThisTurn && hpDmg > 0) {
               breaksSniperCombo = true;
             }
@@ -654,7 +663,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           if (e.def?.hang && d > 0) focusesTurret = true;
           if ((kind === 'indie' || kind === 'spcx') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
             cracksIndieShell = true;
-            killedThreatDmg += getEnemyThreat(b, e);
+            killedThreatDmg += imminentThreatOf(e);
           }
           if ((kind === 'wrapper' || kind === 'riot') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
             cracksWrapperShell = true;
@@ -663,14 +672,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             const hpDmg = Math.max(0, d - (e.block || 0));
             if ((e.took || 0) + hpDmg >= 15) {
               resetsLoopAgent = true;
-              if (e.key === 'sorry') killedThreatDmg += 3 * ((e.st.loopn || 1) - 1);
+              if (e.key === 'sorry' && isImminentFoe(e)) killedThreatDmg += 3 * ((e.st.loopn || 1) - 1);
             }
           }
           if (e.id === 'mysql' && (e.scan ?? 0) >= 0 && (e.key === 'out' || getEnemyThreat(b, e) >= 20)) {
             const hpDmg = Math.max(0, d - (stripsBlock(def.id) ? 0 : (e.block || 0)));
             if ((e.scan || 0) + hpDmg >= 26) {
               interruptsMysql = true;
-              killedThreatDmg += getEnemyThreat(b, e);
+              killedThreatDmg += imminentThreatOf(e);
             }
           }
           if (e.id === 'stim' && d > 0) addStimRage(e, d, stimHitsPerFoe);
@@ -714,7 +723,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           if (targetObj.def?.zombie) {
             triggersUnrisenZombieRevive = true;
             revivedZombieTarget = targetObj;
-            if (targetObj.move?.maul) killedThreatDmg += getEnemyThreat(b, targetObj);
+            if (targetObj.move?.maul) killedThreatDmg += imminentThreatOf(targetObj);
           }
         } else {
           killsAny = true;
@@ -724,7 +733,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           if (targetObj.st?.holding || (b.hand || []).some(c => c.lock === targetObj.i)) unlocksDeadlockCard = true;
           if (targetObj.def?.hang) breaksTurret = true;
           const th = getEnemyThreat(b, targetObj);
-          if (th > 0) { killsThreat = true; killedThreatDmg += th; }
+          if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(targetObj); }
           const hasBossNonMinion = !isPurgeBoss && alive.some(e => !e.def?.minion);
           if (alive.length === 1 || (hasBossNonMinion && alive.every(e => e === targetObj || e.def?.minion))) clearsCurrentWave = true;
           else addMateRage(targetObj);
@@ -732,7 +741,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       } else if (targetObj && !targetCanMiss) {
         if (targetObj.st?.lunge > 0 && primaryDmg >= targetObj.st.lunge) {
           interruptsLunge = true;
-          killedThreatDmg += getEnemyThreat(b, targetObj);
+          killedThreatDmg += imminentThreatOf(targetObj);
         } else if (targetObj === lungeFoe && canBreakLungeThisTurn && primaryDmg > 0) {
           breaksLungeCombo = true;
         }
@@ -740,7 +749,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
           if ((targetObj.took || 0) + hpDmg >= sniperFlinchThreshold) {
             flinchesSniper = true;
-            killedThreatDmg += getEnemyThreat(b, targetObj);
+            killedThreatDmg += imminentThreatOf(targetObj);
           } else if (targetObj === sniperShootingFoe && canFlinchSniperThisTurn && hpDmg > 0) {
             breaksSniperCombo = true;
           }
@@ -749,7 +758,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         const preShellBlock = stripsBlock(def.id) ? 0 : (targetObj.block || 0);
         if ((targetKind === 'indie' || targetKind === 'spcx') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
           cracksIndieShell = true;
-          killedThreatDmg += getEnemyThreat(b, targetObj);
+          killedThreatDmg += imminentThreatOf(targetObj);
         }
         if ((targetKind === 'wrapper' || targetKind === 'riot') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
           cracksWrapperShell = true;
@@ -758,14 +767,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           const hpDmg = Math.max(0, primaryDmg - (targetObj.block || 0));
           if ((targetObj.took || 0) + hpDmg >= 15) {
             resetsLoopAgent = true;
-            if (targetObj.key === 'sorry') killedThreatDmg += 3 * ((targetObj.st.loopn || 1) - 1);
+            if (targetObj.key === 'sorry' && isImminentFoe(targetObj)) killedThreatDmg += 3 * ((targetObj.st.loopn || 1) - 1);
           }
         }
         if (targetObj.id === 'mysql' && (targetObj.scan ?? 0) >= 0 && (targetObj.key === 'out' || getEnemyThreat(b, targetObj) >= 20)) {
           const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
           if ((targetObj.scan || 0) + hpDmg >= 26) {
             interruptsMysql = true;
-            killedThreatDmg += getEnemyThreat(b, targetObj);
+            killedThreatDmg += imminentThreatOf(targetObj);
           }
         }
         if (targetObj.id === 'stim' && primaryDmg > 0) addStimRage(targetObj, primaryDmg, stimHitsPerFoe);
@@ -906,12 +915,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
 
   // Newly spawned wave enemies start asleep (`kind: 'sleep'`), so `clearsCurrentWave` zeroes combat damage this turn,
   // while `endTurnSelfDmg` / `rule_save` STILL apply unless `!hasMoreWaves` (`killsAll`)!
-  // `d_catch` / `op_ghost` grant `catcher` (+1 attack dodge), neutralizing the first alive attacker's threat!
+  // `d_catch` / `op_ghost` grant `catcher` (+1 attack dodge), neutralizing the soonest imminent attacker's threat!
   const firstDodgedThreat =
     !clearsCurrentWave && (def.id === 'd_catch' || def.id === 'op_ghost') && !b.player?.st?.catcher
       ? (() => {
-          const firstAtk = alive.find(e => getEnemyThreat(b, e) > 0);
-          return firstAtk ? getEnemyThreat(b, firstAtk) : 0;
+          const cands = alive
+            .filter(e => getEnemyThreat(b, e) > 0 && isImminentFoe(e))
+            .sort((a, c) => (Number.isFinite(a.cd) ? a.cd : 0) - (Number.isFinite(c.cd) ? c.cd : 0));
+          return cands.length ? getEnemyThreat(b, cands[0]) : 0;
         })()
       : 0;
   const selfVulnBug = Boolean(bugs.includes('vuln') && !b.player?.st?.vuln && !killsAll && !clearsCurrentWave);
@@ -920,10 +931,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     : Math.max(0, incomingDmg - killedThreatDmg - firstDodgedThreat) + mateRageExtraDmg;
   const vulnBugExtraDmg = selfVulnBug && rawRemIncoming > 0 ? Math.floor(rawRemIncoming * 0.5) : 0;
   const remIncoming = rawRemIncoming + vulnBugExtraDmg;
-  const baseNodeBlock = b.player?.st?.node || 0;
-  const nodeEndBlock = baseNodeBlock + (def.id === 'st_node' ? (stats.v || 6) : 0);
+  const baseNodeBlock = isLiveBattle ? 0 : (b.player?.st?.node || 0);
+  const nodeEndBlock = isLiveBattle ? 0 : (baseNodeBlock + (def.id === 'st_node' ? (stats.v || 6) : 0));
   const projectedBlockAtEnd = blockAfterRecoil + maxExtraBlockAfter;
-  const fwEndBlock = b.has?.('firewall') && projectedBlockAtEnd === 0 ? 6 : 0;
+  const fwEndBlock = !isLiveBattle && b.has?.('firewall') && projectedBlockAtEnd === 0 ? 6 : 0;
   const panicSellReduced =
     panicSellEndDmg > 0
       ? def.id === 'fc_seen' || def.id === 'fc_chain' || def.id === 'fc_retract'
@@ -942,7 +953,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     ? 0
     : effectiveEndTurnSelfDmg + ruleSaveAfter + Math.max(0, remIncoming - (projectedBlockAtEnd + fwEndBlock + nodeEndBlock));
   const projectedHpAfterTurn = hpAfterCard - projectedEndDmg;
-  const baselineFw = b.has?.('firewall') && playerBlock === 0 ? 6 : 0;
+  const baselineFw = !isLiveBattle && b.has?.('firewall') && playerBlock === 0 ? 6 : 0;
   const baselineProjectedHp =
     playerHp - endTurnSelfDmg - ruleSaveBase - Math.max(0, incomingDmg - (playerBlock + baselineFw + baseNodeBlock));
 
@@ -983,9 +994,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   } else if (def.id === 'op_nda') {
     score = 195 + Math.min(needBlock, 10) * 6;
   } else if (def.fake) {
-    // Unprotected fake news (`fn_*`): exhaust it BEFORE endTurn to avoid losing our most expensive card + HP + gold to panic sell!
+    // Unprotected fake news (`fn_*`): exhaust it BEFORE endTurn (or real-time 5-card leftmost eviction!) to avoid losing HP + card + gold!
     const hurt = Math.ceil((stats.hurt || 4) * (b.flags?.front === 'panic' ? 2 : 1) * (b.has?.('foil') ? 0.5 : 1));
-    score = 320 + hurt * 15 + (stats.gold || 0) * 6 + (def.id === 'fn_viral' ? 80 : 0) + (hasMelonFoe ? 90 : 0);
+    const evictBonus = isLiveBattle && realtimeEvictCard && card === realtimeEvictCard ? 160 : 0;
+    score = 320 + hurt * 15 + (stats.gold || 0) * 6 + (def.id === 'fn_viral' ? 80 : 0) + (hasMelonFoe ? 90 : 0) + evictBonus;
   } else if (def.trade && b.live) {
     // Chapter 3 Alameda Real-Time K-Line Trading Boss (`tr_*` cards, both Solo `RS` and Co-op `VS` mirror):
     const live = b.live;
@@ -1659,6 +1671,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           score += 10;
         } else {
           score += 110 + Math.min(blockGain, blockDemand + 4) * 5;
+          if (isLiveBattle && minIncomingCd <= 1.8) score += 65; // Imminent real-time strike (<1.8s) -> raise shield now!
           if (hasThornsFoe && !H.cfg.godMode) score += 90; // Block early vs spiky foes so thorns don't chip HP!
           // In Dark Mode, ANY unblocked HP damage from a zombie adds `dk_bite` to discard -> value full-blocking zombies!
           if (hasAttackingZombie && !H.cfg.godMode && !H.cfg.noJunk && !isDarkSlay && !canBreakLungeThisTurn) {
@@ -1679,6 +1692,24 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         score -= 40; // Don't break `firewall`'s free 6 block with a tiny block card
       } else if (H.cfg.infEnergy && (b.player?.block || 0) >= 200) {
         score -= 50; // Avoid infinite block looping under Infinite Energy
+      } else if (
+        isLiveBattle &&
+        totalDmg === 0 &&
+        !stats.heal &&
+        !stats.th &&
+        !stats.draw &&
+        !stats.en &&
+        !stats.e &&
+        !stats.vuln &&
+        !stats.weak &&
+        !stats.down &&
+        !stats.riir &&
+        def.type !== 'power'
+      ) {
+        // In real-time battles, energy regens continuously and block HALVES every 8s beat -> never waste scarce energy on
+        // unneeded pure block cards while no enemy strike is imminent (only dump at full 5/5 energy cap when attacks loom)!
+        if (!energyAtCap || allLiveIncomingDmg === 0 || curBlock >= 12) return null;
+        score += blockGain * 2;
       } else {
         score += blockGain * 1.5;
       }
@@ -1712,7 +1743,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'op_four' && totalEnemyHp >= 25) score += 260;
     if (def.id === 'op_focus') score += hasBigOpsAttackInHand ? 340 : 210;
     if (def.id === 'op_twin') score += hasBigOpsAttackInHand ? 310 : 190;
-    if (def.id === 'op_ghost') score += needBlock >= 8 ? 270 + needBlock * 5 : 40;
+    if (def.id === 'op_ghost') score += needBlock >= 8 ? 270 + needBlock * 5 + (isLiveBattle && minIncomingCd <= 1.8 ? 90 : 0) : 40;
     if (def.id === 'op_sleeve') score += 190 + Math.min(freeHandSlots, stats.n || 2) * 28;
     if (def.id === 'op_tempo') score += hitsThisTurn * 165 + (stats.draw || 0) * 65;
     if (def.id === 'op_wire') score += urgentSirenFoe ? 280 : (hasSirenFoe ? 110 : -10);
@@ -1738,7 +1769,12 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     // Offense & RIIR
     if (killsAll) score += 3000;
     else if (clearsCurrentWave) score += 620;
-    else if (killsThreat) score += 320;
+    else if (killsThreat) {
+      score += 320;
+      if (isLiveBattle && targetObj && isImminentFoe(targetObj) && Number.isFinite(targetObj.cd) && targetObj.cd <= 3.5) {
+        score += 90; // Eliminate an enemy about to strike in real-time combat!
+      }
+    }
     if (killsNonMinion && isDarkSlay && !killsAll && (b.flags?.killDraw || 0) < 3 && alive.length >= 2 && freeHandSlots >= 1) {
       score += 45; // NG+ Slay Mode draws +1 free card on non-minion kill!
     }
@@ -2289,6 +2325,57 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       }
     }
     if (costNum === 0 && score > 0) score += 18;
+    // Real-time 5-card hand eviction (`TV.feed()`): prioritize playing an about-to-be-evicted leftmost high-value card
+    // before the feed timer discards/exhausts it, and avoid blindly over-drawing into a full 5-card hand!
+    if (isLiveBattle && realtimeEvictCard && score > 0 && !killsAll) {
+      if (
+        card === realtimeEvictCard &&
+        (def.type === 'power' ||
+          def.rarity === 'legendary' ||
+          def.rarity === 'epic' ||
+          def.rarity === 'rare' ||
+          card.temp ||
+          def.kw?.includes('ethereal') ||
+          totalDmg >= 12)
+      ) {
+        score += 75;
+      } else if (card !== realtimeEvictCard && (stats.draw || 0) > 0 && totalDmg === 0 && !(blockGain > 0 && needBlock > 0)) {
+        delayScore(110);
+      }
+    }
+  }
+
+  // Real-time energy regen pacing: when a higher-cost power or significantly stronger / lethal nuke is 1 energy tick (~1.36s)
+  // away and we aren't under imminent threat or near cap, hold scarce energy instead of burning it on low-efficiency filler!
+  if (
+    isLiveBattle &&
+    realtimeWaitingBig &&
+    costNum > 0 &&
+    !H.cfg.infEnergy &&
+    !killsAny &&
+    !killsThreat &&
+    !breaksTurret &&
+    !flinchesSniper &&
+    !interruptsLunge &&
+    !interruptsMysql &&
+    !cracksIndieShell &&
+    !cracksWrapperShell &&
+    def.type !== 'power' &&
+    !def.trade &&
+    !(stats.en || stats.e) &&
+    !(stats.vuln || 0) &&
+    !(cardBlockNow > 0 && needBlock > 0) &&
+    card !== realtimeEvictCard &&
+    score > 0
+  ) {
+    const curDmgPerE = totalDmg / Math.max(0.5, costNum);
+    if (
+      realtimeWaitingBig.waitPower ||
+      realtimeWaitingBig.waitCanKill ||
+      realtimeWaitingBig.waitBestDmgPerE > curDmgPerE * 1.15
+    ) {
+      return null;
+    }
   }
 
   let reason = 'PLAY';

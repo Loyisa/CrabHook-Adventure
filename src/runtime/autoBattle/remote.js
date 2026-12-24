@@ -188,6 +188,8 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       high: baseEnemy.high ?? 0,
       scan: baseEnemy.scan ?? 0,
       count: baseEnemy.count ?? 0,
+      cd: se.cd ?? baseEnemy.cd,
+      cd0: se.cd0 ?? baseEnemy.cd0,
     };
   }
   const enemyList = enemies.filter(Boolean);

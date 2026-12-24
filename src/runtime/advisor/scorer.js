@@ -878,7 +878,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   // --- 5. Bloat & Duplicate Diminishing Returns ---
   if (NON_STACK_POWERS.has(id) && owned >= 1) {
     add(-55, 'Duplicate');
-  } else if (owned >= 2 && (def.type === 'power' || id === 'dk_generator' || id === 'dk_reboot' || id === 'ds_price' || id === 'ds_r1')) {
+  } else if (owned >= 2 && (def.type === 'power' || normId === 'dk_generator' || normId === 'dk_reboot' || id === 'ds_price' || id === 'ds_r1')) {
     add(-22, 'Too Many');
   } else if (owned >= 3 && def.rarity === 'common') {
     add(-12, 'Duplicate');

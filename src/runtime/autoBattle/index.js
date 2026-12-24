@@ -112,7 +112,8 @@ export function createAutoBattle(H, S, env = {}) {
     if (!allowDrag && bv.drag) return null;
 
     const liveObj = bv.live && typeof bv.live === 'object' ? bv.live : null;
-    if (rawB.far && ((liveObj ? !liveObj.on || liveObj.walking : !bv.live) || bv.down || bv.timeup)) return null;
+    const coopReady = liveObj ? (liveObj.on && !liveObj.walking) : Boolean(bv.begun || bv.live);
+    if (rawB.far && (!coopReady || bv.down || bv.timeup)) return null;
     if (!rawB.far && liveObj && (!liveObj.on || liveObj.walking)) return null;
     const isEndedHolding = Boolean(rawB.far && bv.ended);
     if (isEndedHolding && bv.endBtn?.disabled) return null;

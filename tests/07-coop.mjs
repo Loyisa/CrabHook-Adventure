@@ -1622,6 +1622,51 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   assert.equal(ch.targetIdx, 1, 'Co-op real-time dash targets soonest-attacking enemy (cd=1.1s) over slower enemy (cd=9.0s)');
   remoteB.rule = {};
 
+  // V11-V13 Co-op (`kK.start()` sets `bv.begun = true`, `bv.live = undefined` for ALL turn-based Co-op incl. Original Dark Mode `dark0`!):
+  coopCards.dk0_water = { id: 'dk0_water', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'sense', dark: true, raw: true, kw: [], n: { block: 5 }, up: { block: 8 } };
+  coopCards.dk0_smack = { id: 'dk0_smack', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'sense', dark: true, raw: true, kw: [], n: { dmg: 4, vuln: 1 }, up: { dmg: 6, vuln: 2 } };
+  coopCards.dk0_baidu = { id: 'dk0_baidu', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'sense', dark: true, raw: true, kw: [], n: { dmg: 6 }, up: { dmg: 9 } };
+  coopCards.cargo_run = { id: 'cargo_run', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 5, draw: 1 }, up: { dmg: 8, draw: 1 } };
+  remoteBv.live = undefined;
+  remoteBv.begun = false;
+  remoteBv.run.dark = { raw: true, light: 80 };
+  remoteBv.run.cls = 'ferris';
+  remoteB.enemies = [{ i: 0, id: 'zb_cite', alive: true, hp: 77, def: { zombie: true } }];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 22,
+    energy: 3,
+    player: { hp: 78, maxHp: 78, block: 0, st: { rule_atk: 1 } },
+    seats: [
+      { hp: 78, maxHp: 78, block: 0, st: { rule_atk: 1 }, down: false, ended: false, out: false },
+      { hp: 92, maxHp: 92, block: 0, st: { rule_atk: 1 }, down: false, ended: false, out: false },
+    ],
+    enemies: [{ i: 0, id: 'zb_cite', hp: 77, maxHp: 77, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 6, times: 1 } }],
+    hand: [
+      { uid: 220, id: 'dk0_water', cost: 1, playable: true },
+      { uid: 221, id: 'dk0_smack', cost: 1, playable: true },
+      { uid: 222, id: 'dk0_baidu', cost: 1, playable: true },
+      { uid: 223, id: 'cargo_run', cost: 1, playable: true },
+    ],
+  };
+  assert.equal(coopApi.getBattleHint(), null, 'V11-V13 Co-op waits while bv.begun is false and bv.live is undefined');
+  assert.equal(coopApi.stepAutoBattle(), false, 'V11-V13 Co-op Auto Battle waits before bv.begun is true');
+  remoteBv.begun = true;
+  ch = coopApi.getBattleHint();
+  assert.equal(ch?.type, 'play', 'V11-V13 turn-based Co-op (dark0) Play Advisor activates once bv.begun=true even with bv.live=undefined');
+  assert.equal(ch?.cardId, 'dk0_smack', 'dark0 Co-op prioritizes dk0_smack to apply anti-revive vuln on zb_cite');
+  assert.equal(coopApi.stepAutoBattle(), true, 'V11-V13 turn-based Co-op (dark0) Auto Battle executes card play once bv.begun=true');
+  assert.equal(sentNet.at(-1).uid, 221, 'sent WebSocket play for dk0_smack uid=221');
+
+  // V11-V13 real-time Co-op (`bv.live` object with `on` / `walking`): still pauses during `walking` or `!on` even when `bv.begun = true`!
+  remoteBv.live = { on: true, walking: true };
+  assert.equal(coopApi.getBattleHint(), null, 'real-time Co-op still pauses while bv.live.walking=true even if bv.begun=true');
+  remoteBv.live = { on: true, walking: false };
+  assert.equal(coopApi.getBattleHint()?.type, 'play', 'real-time Co-op resumes when bv.live.on=true && !bv.live.walking');
+
+  remoteBv.live = true;
+  remoteBv.begun = undefined;
+  delete remoteBv.run.dark;
   delete remoteBv.run.ops;
   remoteBv.run.ch = 1;
   remoteBv._chaHitsTurn = 0;
@@ -1634,6 +1679,6 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 212 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 220 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 }

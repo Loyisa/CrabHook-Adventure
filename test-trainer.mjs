@@ -510,7 +510,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
       this.draw_ = [{ uid: 2, id: 'leakmem', up: false }];
       this.discard = []; this.exhaust = [];
     }
-    alive() { return this.enemies.filter(e => e.alive); }
+    alive() { return this.enemies.filter(e => e.alive && !e.def?.screen); }
     cost(c) { return CARDS[c.id].cost; }
     canPlay() { return !this.run?.dark || this.run.dark.light >= 2; }
     intentView() { return this.run?.dark && this.run.dark.light <= 0 ? { kind: 'unknown' } : { kind: 'atk', dmg: 10 }; }
@@ -1225,7 +1225,7 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
     canLever() { return !!(this.ch3 && !this.over && !this.paused && this.levers > 0); }
     pullLever() { if (!this.canLever()) return false; this.levers--; this.lever++; this.pulledLevers++; this.flags.levered = true; return true; }
     has(id) { return this.relics.has(id); }
-    alive() { return this.enemies.filter(e => e.alive); }
+    alive() { return this.enemies.filter(e => e.alive && !e.def?.screen); }
     anyAttack() { return this.alive().some(e => e.move?.dmg != null); }
     intentView(e) {
       if (e.def?.hidden) return { kind: 'unknown', name: 'undefined', note: '' };
@@ -3891,7 +3891,92 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.rule = {};
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
-  console.log('  [PASS] all 441 smart Auto Battle + Play Advisor assertions passed!');
+  // 22) Purge Boss downtime (`e.def.screen`, `alive() === []`), `op_focus`/`op_twin`/`op_tempo` edge guards,
+  //     `lv_force` post-hit-1 half-HP double strike, and Ch3 `fc_archive`/`fc_debunk`/`st_multisig` synergies!
+  Object.assign(autoCards, {
+    lv_force: { id: 'lv_force', ch: 3, type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'lever', kw: [], n: { dmg: 10 }, up: { dmg: 14 } },
+    fc_archive: { id: 'fc_archive', ch: 3, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'check', kw: [], n: { v: 4 }, up: { v: 6 } },
+    fc_debunk: { id: 'fc_debunk', ch: 3, type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'check', kw: [], n: { v: 7 }, up: { v: 10 } },
+    st_multisig: { id: 'st_multisig', ch: 3, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'stake', kw: [], n: { v: 8 }, up: { v: 11 } },
+    op_focus: { id: 'op_focus', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'epic', school: 'shade', kw: ['exhaust'], n: { hp: 4 }, up: { cost: 0 } },
+  });
+
+  // 22a) Purge Boss downtime (`purge` has `def.screen: true`, so `alive()` is empty between turret drops!):
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [] };
+  ab.rule = { dash: true, run: { hand: 5, mend: 6 } };
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'purge', hp: 420, maxHp: 420, block: 0, alive: true, st: {}, key: 'off', move: {}, def: { screen: true, boss: true } }];
+  ab.energy = 2; ab.maxEnergy = 3;
+  ab.hand = [{ uid: 700, id: 'op_stab' }, { uid: 701, id: 'op_four' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_four', 'Purge Boss downtime (alive=[]) casts op_four instead of freezing');
+  ab.hand = [{ uid: 700, id: 'op_stab' }, { uid: 702, id: 'op_twin' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_twin', 'Purge Boss downtime pre-loads persistent macro via op_twin');
+  ab.hand = [{ uid: 700, id: 'op_stab' }, { uid: 703, id: 'op_focus' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint, null, 'Purge Boss downtime skips enemy-target op_stab and beat-expiring op_focus when no target is on screen');
+  ab.energy = 5;
+  ab.hand = [{ uid: 704, id: 'op_duck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_duck', 'Purge Boss downtime dumps capped 5/5 energy on op_duck to pre-shield next turret');
+  ab.flags = { hits: 2 };
+  ab.hand = [{ uid: 705, id: 'op_tempo' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint, null, 'skips unupgraded exhaust op_tempo at capped 5/5 real-time energy');
+
+  // 22b) Trivial last-wave enemy (`hp = 10`, `!hasMoreWaves`): skips burning exhaust `op_focus` / `op_twin`!
+  ab.rule = {};
+  ab.flags = {};
+  ab.enemies = [{ i: 0, id: 'guard', hp: 10, maxHp: 28, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 8, times: 1 }, def: {} }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 706, id: 'op_focus' }, { uid: 707, id: 'op_cut' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_cut', 'skips burning 4-HP exhaust op_focus when 10-HP last enemy dies directly to op_cut');
+
+  // 22c) `lv_force` post-hit-1 half-HP double strike: `18/30 HP` (60%) drops to `8/30` (<=50%) after hit 1 -> hit 2 kills!
+  ab.run = { ch: 3, gold: 60, relics: [], deck: [] };
+  ab.ch3 = true;
+  ab.player = { hp: 50, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'bear', hp: 18, maxHp: 30, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 12, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 708, id: 'lv_force' }, { uid: 709, id: 'borrowck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'lv_force', 'lv_force spots post-hit-1 half-HP double strike lethal on 18/30 HP enemy');
+  assert.equal(hint.reason, 'KILL ALL', 'labels lv_force post-hit-1 double-strike kill as KILL ALL');
+  ab.enemies = [
+    { i: 0, id: 'bear', hp: 35, maxHp: 40, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 10, times: 1 }, def: {} },
+    { i: 1, id: 'bear', hp: 22, maxHp: 36, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 10, times: 1 }, def: {} },
+  ];
+  ab.hand = [{ uid: 708, id: 'lv_force' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'lv_force targets 22/36 HP enemy that hit 1 pushes under 50% HP for bonus 2nd hit');
+
+  // 22d) Ch3 `fc_archive` / `fc_debunk` play BEFORE `fc_chain`, `st.joint` debunk AoE spots KILL ALL, and `st_multisig` plays BEFORE card #3!
+  ab.enemies = [{ i: 0, id: 'bear', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 12, times: 1 }, def: {} }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 710, id: 'fc_chain' }, { uid: 711, id: 'fc_archive' }, { uid: 712, id: 'fn_key' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fc_archive', 'plays fc_archive BEFORE fc_chain to gain +4 block on debunk');
+  ab.player = { hp: 50, maxHp: 75, block: 0, st: { joint: 7 } };
+  ab.enemies = [{ i: 0, id: 'bear', hp: 14, maxHp: 40, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 12, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 710, id: 'fc_chain' }, { uid: 712, id: 'fn_key' }, { uid: 713, id: 'fn_pnp' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fc_chain', 'plays fc_chain to trigger 2x7=14 AoE joint debunk damage');
+  assert.equal(hint.reason, 'KILL ALL', 'spots KILL ALL via st.joint debunk AoE damage');
+  ab.player = { hp: 50, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'bear', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 14, times: 1 }, def: {} }];
+  ab.playedThisTurn = 1;
+  ab.energy = 2;
+  ab.hand = [{ uid: 714, id: 'println' }, { uid: 715, id: 'st_multisig' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'st_multisig', 'plays st_multisig BEFORE card #3 when needing block to trigger +8 shield immediately');
+  ab.playedThisTurn = 0;
+  ab.ch3 = false;
+  ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
+
+  console.log('  [PASS] all 454 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification

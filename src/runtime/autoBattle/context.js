@@ -158,7 +158,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasMoreWaves = !!((b.waves?.length || 0) > 0 || isPurgeBoss || (isLastStand && (b.rule?.horde || b.far) && !b.flags?.rescued));
 
   const isUsefulAttackCard = c => {
-    if (!c || c.urge != null) return false;
+    if (!alive.length || !c || c.urge != null) return false;
     const d = CARDS[c.id];
     if (!d || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
     const nid = helpers.normCardId(d.id);

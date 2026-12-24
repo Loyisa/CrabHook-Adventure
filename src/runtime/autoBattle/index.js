@@ -247,8 +247,9 @@ export function createAutoBattle(H, S, env = {}) {
     }
 
     const alive = b.alive();
+    const hasPurgeScreen = Boolean(b.enemies?.some(e => e?.alive && e?.def?.screen));
     const isRealtimeBattle = Boolean(b.live || b.rule?.live || b.rule?.dash || bv.dash);
-    if (!alive.length && !b.live) return null;
+    if (!alive.length && !b.live && !hasPurgeScreen) return null;
 
     const endReason = () => (bv.q3 && bv.quitLeft > 1 ? `CLICK ${bv.quitLeft}X` : 'END TURN');
 

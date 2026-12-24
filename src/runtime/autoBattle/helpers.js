@@ -393,6 +393,14 @@ export function createAutoHelpers(H, S) {
     let perHit = b.outgoing(baseDmg);
     if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
     const hasFakeInHand = (b.hand || []).some(h => CARDS?.[h.id]?.fake);
+    const lvForceTriggersSecond = (() => {
+      if (def.id !== 'lv_force' || !target) return false;
+      const maxHp = target.maxHp || target.hp || 1;
+      if (target.hp * 2 <= maxHp) return true;
+      const hit1 = applyTargetMods(perHit, 1);
+      const hpAfter1 = target.hp - Math.max(0, hit1 - (target.block || 0));
+      return hpAfter1 > 0 && hpAfter1 * 2 <= maxHp;
+    })();
     const baseTimes =
       id === 'inj_jail' && target?.st?.confuse
         ? 2
@@ -400,7 +408,7 @@ export function createAutoHelpers(H, S) {
           ? 2
           : (def.id === 'fc_source' || def.id === 'fc_image') && hasFakeInHand
             ? 2
-            : def.id === 'lv_force' && target && target.hp * 2 <= (target.maxHp || target.hp)
+            : lvForceTriggersSecond
               ? 2
               : (stats.times || 1);
     const times = def.cost === 'X' ? (rawCost === 'X' ? Math.max(0, b.energy) : 0) : baseTimes;
@@ -698,7 +706,14 @@ export function createAutoHelpers(H, S) {
         if (proud.length) return proud.reduce((best, e) => ((e.st?.pride || 0) > (best.st?.pride || 0) ? e : best), proud[0]).i;
       }
       if (def.id === 'lv_force' && !taunters.length) {
-        const halfHp = basePool.filter(e => e.hp * 2 <= (e.maxHp || e.hp));
+        const halfHp = basePool.filter(e => {
+          const maxHp = e.maxHp || e.hp || 1;
+          if (e.hp * 2 <= maxHp) return true;
+          let hit1 = b.outgoing(stats.dmg || 10);
+          if (e.st?.vuln) hit1 = Math.floor(hit1 * 1.5);
+          const hpAfter1 = e.hp - Math.max(0, hit1 - (e.block || 0));
+          return hpAfter1 > 0 && hpAfter1 * 2 <= maxHp;
+        });
         if (halfHp.length) return halfHp.reduce((best, e) => (getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best), halfHp[0]).i;
       }
       if (def.id === 'lv_short' && !taunters.length) {

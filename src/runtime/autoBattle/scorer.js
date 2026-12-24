@@ -315,15 +315,29 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (def.id === 'op_pain' && (H.cfg.godMode || opPainCapped || !hasAnySelfDmgSource(b))) return null;
   if (def.id === 'op_reap' && !hasNonMinionAlive && (!hasMoreWaves || isPurgeBoss)) return null;
   if (def.id === 'op_adren' && def.kw?.includes('exhaust') && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
-  if (def.id === 'op_focus' && b.player?.st?.focus) return null;
-  if (def.id === 'op_twin' && b.player?.st?.macro) return null;
+  if (def.id === 'op_focus' && (b.player?.st?.focus || (!hasMoreWaves && !isPurgeBoss && totalEnemyHp <= 12))) return null;
+  if (def.id === 'op_twin' && (b.player?.st?.macro || (!hasMoreWaves && !isPurgeBoss && totalEnemyHp <= 12))) return null;
   if (def.id === 'op_tempo') {
     const tempoHasDraw = Boolean(card.up && (def.up?.draw || 0) > 0);
     if (hitsThisTurn <= 0 && !tempoHasDraw) return null;
-    if (!tempoHasDraw && (H.cfg.infEnergy || !needsMoreEnergy)) return null;
+    if (!tempoHasDraw && (H.cfg.infEnergy || !needsMoreEnergy || energyAtCap)) return null;
+    if (tempoHasDraw && hitsThisTurn <= 0 && !isLiveBattle && b.energy === 0 && !hasZeroCostInDeck) return null;
   }
 
   const stats = getCardStats(b, card, def);
+  // During Purge Boss downtime or Alameda K-Line with 0 active enemies (`alive.length === 0`),
+  // skip enemy-targeting cards and pure enemy-facing AoE attacks/debuffs while still allowing self-buffs/powers/heals/trades!
+  if (!alive.length) {
+    if (
+      def.target === 'enemy' ||
+      ((def.target === 'all' || def.target === 'random') &&
+        (def.type === 'attack' ||
+          stats.dmg != null ||
+          (!stats.block && !stats.draw && !stats.heal && !stats.en && !stats.e && def.type !== 'power')))
+    ) {
+      return null;
+    }
+  }
   const wearSkillHelpsTeam = Boolean(
     isCoopBattle &&
     (tankSoakNeed > 0 || (mateNeedsBlock && ((stats.weak || 0) > 0 || (mateInLethalDanger && isGiftableBlockCard(CARDS, card)))))
@@ -372,8 +386,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if (normId === 'dk_reboot' && costNum > 0 && b.energy <= costNum && !hasZeroCostInDeck) return null;
   if (def.id === 'dk_soda' && playerHp >= playerMaxHp && (freeHandSlots < 1 || (b.energy <= 0 && !hasCostlyCardInHand && !hasPlayableFreeDraw))) return null;
   const hasFollowUpAttack = hasFollowUpAttackAfter(card, costNum);
-  // `x_short` / `op_focus` / `op_twin` boost attacks -> never waste energy/exhaust if no follow-up attack is playable!
-  if ((def.id === 'x_short' || def.id === 'op_focus' || def.id === 'op_twin') && !hasFollowUpAttack) return null;
+  // `x_short` / `op_focus` expire on next turn/beat -> never waste energy/HP/exhaust if no follow-up attack is playable!
+  // `op_twin` (`macro: 1`) persists across beats/turns -> allow pre-loading during Purge Boss downtime (`isPurgeBoss && !alive.length`)!
+  if ((def.id === 'x_short' || def.id === 'op_focus') && !hasFollowUpAttack) return null;
+  if (def.id === 'op_twin' && !hasFollowUpAttack && !(isPurgeBoss && !alive.length)) return null;
 
   // Total immediate self-HP loss BEFORE/DURING card execution (conflict + unsafe + ops self-dmg + unwrap + Hard Mode bugs + Chapter 2 `cite` rules)
   const bugs = card.bugs || [];
@@ -797,6 +813,26 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       }
     }
   }
+  // `fc_debunk` (`st.joint`) deals `st.joint` AoE damage to all alive enemies on every debunked fake news card!
+  const debunkCountNow = !hasJsonBug
+    ? def.id === 'fc_retract'
+      ? fakeInAllPiles
+      : def.id === 'fc_chain'
+        ? fakeInHand
+        : (def.id === 'fc_paper' || def.id === 'fc_source') && fakeInHand > 0
+          ? 1
+          : 0
+    : 0;
+  const jointDebunkDmgPerFoe = debunkCountNow * (b.player?.st?.joint || 0);
+  if (jointDebunkDmgPerFoe > 0 && alive.length > 0) {
+    const nonUltra = alive.filter(e => !e.def?.ultra);
+    totalDmg += jointDebunkDmgPerFoe * nonUltra.length;
+    if (nonUltra.length > 0 && alive.every(e => !e.def?.ultra && !willEnemyRevive(b, e) && jointDebunkDmgPerFoe >= e.hp + (e.block || 0) + (e.st?.shell || 0))) {
+      killsAny = true;
+      if (nonUltra.some(e => !e.def?.minion && !e.def?.hang && !e.copy)) killsNonMinion = true;
+      clearsCurrentWave = true;
+    }
+  }
   if (blameRawAoeDmg > 0 && !hasJsonBug) {
     const nonUltra = alive.filter(e => !e.def?.ultra);
     totalDmg += blameRawAoeDmg * nonUltra.length;
@@ -834,19 +870,10 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     (b.has?.('dongle') && b.playedThisTurn === 2 ? 5 : 0) +
     ((b.player?.st?.sig || 0) > 0 && b.playedThisTurn === 2 ? b.player.st.sig : 0);
   const tCheckBlock = def.id === 't_check' ? (curBlock < 10 ? (stats.block || 0) : 0) : (stats.block || 0);
-  const archiveDebunkCount =
-    !hasJsonBug && (b.player?.st?.archive || 0) > 0
-      ? def.id === 'fc_retract'
-        ? fakeInAllPiles
-        : def.id === 'fc_chain'
-          ? fakeInHand
-          : (def.id === 'fc_paper' || def.id === 'fc_source') && fakeInHand > 0
-            ? 1
-            : 0
-      : 0;
+  const archiveBlockNow = debunkCountNow * (b.player?.st?.archive || 0);
   const cardBlockNow =
     passiveCardBlock +
-    (archiveDebunkCount > 0 ? archiveDebunkCount * (b.player.st.archive || 0) : 0) +
+    archiveBlockNow +
     (hasJsonBug
       ? 0
       : tCheckBlock +
@@ -1404,8 +1431,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'lv_long' && b.flags?.levered) {
       score += 45;
     }
-    if (def.id === 'lv_100x' || def.id === 'lv_perp' || def.id === 'lq_farm' || def.id === 'st_genesis' || def.id === 'st_diamond' || def.id === 'fc_note' || def.id === 'fc_archive' || def.id === 'fc_debunk') {
+    if (def.id === 'lv_100x' || def.id === 'lv_perp' || def.id === 'lq_farm' || def.id === 'st_genesis' || def.id === 'st_diamond' || def.id === 'fc_note' || def.id === 'fc_archive' || def.id === 'fc_debunk' || def.id === 'st_multisig' || def.id === 'st_mine' || def.id === 'st_node') {
       score += totalEnemyHp > 20 || hasMoreWaves ? 210 : 70;
+      if ((def.id === 'fc_archive' || def.id === 'fc_debunk') && hasPlayableDebunk && (fakeInHand > 0 || fakeInAllPiles > 0)) {
+        score += 380; // Activate archive/joint BEFORE debunking fake news this turn!
+      }
+      if (def.id === 'st_multisig' && (b.playedThisTurn || 0) < 2 && needBlock > 0 && playableNonJunkCount >= 3 - (b.playedThisTurn || 0)) {
+        score += 240; // Activate multisig BEFORE card #3 to gain +8/11 shield immediately!
+      }
     }
     if (def.id === 'lq_add') {
       score += (stats.liq || 2) * 55 + (hasPlayableAttack || needBlock > 0 ? 180 : 40);
@@ -1615,6 +1648,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     // Defense (prioritized when enemy incoming damage exceeds current block; `json` bug delays block to next turn)
     const baseBlock =
       passiveCardBlock +
+      archiveBlockNow +
       tCheckBlock +
       (def.id === 'lv_hedge' && b.flags?.levered ? (stats.block || 0) : 0) +
       (stats.tb || 0) +
@@ -1708,7 +1742,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
       ) {
         // In real-time battles, energy regens continuously and block HALVES every 8s beat -> never waste scarce energy on
         // unneeded pure block cards while no enemy strike is imminent (only dump at full 5/5 energy cap when attacks loom)!
-        if (!energyAtCap || allLiveIncomingDmg === 0 || curBlock >= 12) return null;
+        if (!energyAtCap || (allLiveIncomingDmg === 0 && !isPurgeBoss) || curBlock >= 12) return null;
         score += blockGain * 2;
       } else {
         score += blockGain * 1.5;
@@ -1740,7 +1774,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     if (def.id === 'op_rush' && killsAny) score += 180;
     if (def.id === 'op_pain' && hasPlayableOpSelfDmg) score += 520;
     if (def.id === 'op_reap' && hasNonMinionAlive && (hasPlayableAttack || alive.length >= 2)) score += 280;
-    if (def.id === 'op_four' && totalEnemyHp >= 25) score += 260;
+    if (def.id === 'op_four' && (totalEnemyHp >= 25 || isPurgeBoss || hasMoreWaves)) score += 260;
     if (def.id === 'op_focus') score += hasBigOpsAttackInHand ? 340 : 210;
     if (def.id === 'op_twin') score += hasBigOpsAttackInHand ? 310 : 190;
     if (def.id === 'op_ghost') score += needBlock >= 8 ? 270 + needBlock * 5 + (isLiveBattle && minIncomingCd <= 1.8 ? 90 : 0) : 40;
@@ -2272,9 +2306,22 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     ) {
       delayScore(560);
     }
-    // 2) Debunk FIRST to clear `chief` `claw`/`shield` or `expert` `anon` (3x damage swing!) and stack `facts()` before `fc_live`/`fc_proof`/`fc_time`!
+    // 2) Play `fc_archive` / `fc_debunk` BEFORE debunking fake news, and `st_multisig` BEFORE card #3 when needing block!
     const isDebunkId = (_oc, od) => od.id === 'fc_paper' || od.id === 'fc_chain' || od.id === 'fc_source' || od.id === 'fc_retract';
-    if (hasPlayableDebunk && fakeInHand > 0 && !isDebunkCard && !killsAll && canAffordBefore(isDebunkId)) {
+    if (isDebunkCard && debunkCountNow > 0 && !killsAll && canAffordBefore((_oc, od) => od.id === 'fc_archive' || od.id === 'fc_debunk')) {
+      delayScore(420);
+    }
+    if (
+      def.id !== 'st_multisig' &&
+      (b.playedThisTurn || 0) === 1 &&
+      needBlock > 0 &&
+      !killsAll &&
+      canAffordBefore((_oc, od) => od.id === 'st_multisig')
+    ) {
+      delayScore(240);
+    }
+    // 2b) Debunk FIRST to clear `chief` `claw`/`shield` or `expert` `anon` (3x damage swing!) and stack `facts()` before `fc_live`/`fc_proof`/`fc_time`!
+    if (hasPlayableDebunk && fakeInHand > 0 && !isDebunkCard && def.id !== 'fc_archive' && def.id !== 'fc_debunk' && !killsAll && canAffordBefore(isDebunkId)) {
       if (debunkUnlocksDmg && def.type === 'attack') delayScore(320);
       else if (b.flags?.front === 'shield' && blockGain > 0 && totalDmg === 0) delayScore(260);
       else if (def.id === 'fc_live' || def.id === 'fc_proof' || def.id === 'fc_time') delayScore(180);

@@ -47,6 +47,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     return {
       id,
       kind: 'card',
+      tonic: true,
       score: clamp(rawScore, 1, 99),
       _raw: rawScore,
       affordable,
@@ -550,7 +551,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     add(-5, 'Feeds Gradient');
   }
 
-  // --- 5. Bloat & Duplicate Diminishing Returns ---
+  // --- 5. Bloat, Dilution & Duplicate Diminishing Returns ---
   if (NON_STACK_POWERS.has(id) && owned >= 1) {
     add(-55, 'Duplicate');
   } else if (owned >= 2 && (def.type === 'power' || normId === 'dk_generator' || normId === 'dk_reboot' || id === 'ds_price' || id === 'ds_r1')) {
@@ -558,11 +559,30 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   } else if (owned >= 3 && def.rarity === 'common') {
     add(-12, 'Duplicate');
   }
-  if (BASIC_FILLERS.has(id) && profile.deckSize >= 12) {
-    add(-14, 'Deck Bloat');
+  if (BASIC_FILLERS.has(id) && profile.deckSize >= 10) {
+    add(profile.deckSize >= 16 ? -20 : -14, 'Deck Bloat');
   }
-  if (profile.deckSize >= 22 && score < 62) {
-    add(-8, 'Thick Deck');
+  // Progressive deck-dilution penalty for newly added cards (`!opts.inDeck`):
+  // Powers, Move/Exhaust one-shots, and 0-cost draw/energy cantrips do NOT clog future draw cycles,
+  // whereas normal cycling attacks/skills increasingly dilute draw quality as deck size grows.
+  if (!opts.inDeck) {
+    const isNonDiluting = Boolean(
+      def.type === 'power' ||
+      kw.includes('move') ||
+      kw.includes('exhaust') ||
+      (costNum === 0 && (cardDraw > 0 || cardEn > 0))
+    );
+    if (isNonDiluting) {
+      if (profile.deckSize >= 24 && score < 56) add(-5, 'Thick Deck');
+    } else if (profile.deckSize >= 26 && score < 82) {
+      add(-20, 'Thick Deck');
+    } else if (profile.deckSize >= 22 && score < 74) {
+      add(-15, 'Thick Deck');
+    } else if (profile.deckSize >= 18 && score < 66) {
+      add(-10, 'Thick Deck');
+    } else if (profile.deckSize >= 15 && score < 58) {
+      add(-5, 'Thick Deck');
+    }
   }
 
   // --- 6. Shop Price Value Adjustment ---

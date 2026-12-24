@@ -1125,6 +1125,126 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     'scanActiveChoices parses Traditional Chinese regional terms (記憶體不足 / 快取預熱) on route cards'
   );
 
-  console.log('  [PASS] all 188 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services) assertions passed!');
+  // 6x. Anti-bloat dynamic SKIP thresholds, non-diluting exemption, Shop SAVE GOLD / LEAVE & HUD skipBtn detection!
+  advCards.filler_atk = { id: 'filler_atk', type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 8 } };
+  advCards.filler_blk = { id: 'filler_blk', type: 'skill', target: 'self', cost: 1, rarity: 'common', school: 'neutral', kw: [], n: { block: 7 } };
+  advState.world.s.foes = [];
+
+  // Thin deck (8 cards) takes ordinary attack/block cards (`recommendSkip === false`)
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 120, ch: 1, relics: [], beaten: [],
+    deck: Array.from({ length: 8 }, (_, i) => ({ id: i % 2 ? 'println' : 'borrowck' })),
+  };
+  r = advApi.evaluatePicks('card', [{ id: 'filler_atk' }, { id: 'filler_blk' }]);
+  assert.equal(r.recommendSkip, false, 'thin 8-card deck takes ordinary upgrade over skipping');
+  assert.equal(r.best.worthIt, true, 'thin 8-card deck marks best card worthIt=true');
+
+  // Thick deck (22 cards) SKIPS mediocre cycling cards (`recommendSkip === true`, `Deck 22 / Weak`),
+  // while STILL taking non-diluting 0-cost Move/Draw engine (`zero_cost`)!
+  advState.run.deck = Array.from({ length: 22 }, (_, i) => ({ id: i % 2 ? 'println' : 'borrowck' }));
+  r = advApi.evaluatePicks('card', [{ id: 'filler_atk' }, { id: 'filler_blk' }, { id: 'println' }]);
+  assert.equal(r.recommendSkip, true, 'thick 22-card deck recommends SKIP when offered only mediocre cycling cards');
+  assert.equal(r.skipReason, 'Deck 22 / Weak', 'labels thick-deck skip reason with current deck size');
+  assert.equal(r.best.worthIt, false, 'unworthy reward cards have worthIt=false');
+
+  r = advApi.evaluatePicks('card', [{ id: 'filler_atk' }, { id: 'zero_cost' }, { id: 'filler_blk' }]);
+  assert.equal(r.recommendSkip, false, 'thick 22-card deck still takes non-diluting 0E Move Draw 3 (zero_cost)');
+  assert.equal(r.best.id, 'zero_cost', 'selects non-diluting zero_cost on thick deck');
+  assert.equal(r.best.worthIt, true, 'zero_cost stays worthIt=true on thick deck');
+  assert.ok(!r.best.reasons.includes('Thick Deck'), 'non-diluting 0E Move/Draw card is exempt from Thick Deck penalty');
+
+  // Mixed Shop on thick 22-card deck: strong `shop_remove` is worthIt=true while mediocre shelf card is worthIt=false (no bogus BUY #1 on shelf!)
+  advState.run.deck[0] = { id: 'debt' };
+  const thickShopMixed = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'filler_atk', kind: 'card', price: 50 },
+      { id: 'filler_blk', kind: 'card', price: 50 },
+      { id: 'shop_remove', kind: 'service', price: 50 },
+    ],
+    { shop: true }
+  );
+  assert.equal(thickShopMixed.recommendSkip, false, 'shop with high-value git rm does not recommend leaving');
+  assert.equal(thickShopMixed.best.id, 'shop_remove', 'shop best prefers worthIt git rm over unworthy shelf card');
+  assert.equal(thickShopMixed.results.find(x => x.id === 'filler_atk').worthIt, false, 'mediocre shelf card on 22-card deck has worthIt=false');
+  assert.equal(thickShopMixed.results.find(x => x.id === 'shop_remove').worthIt, true, 'junk-shredding git rm has worthIt=true');
+
+  // Shop with ONLY unworthy affordable items recommends `LEAVE` (`Save Gold`); unaffordable shop recommends `Low Gold`!
+  const thickShopLeave = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'filler_atk', kind: 'card', price: 55 },
+      { id: 'filler_blk', kind: 'card', price: 55 },
+      { id: 'star', kind: 'relic', price: 110 },
+    ],
+    { shop: true }
+  );
+  assert.equal(thickShopLeave.recommendSkip, true, 'shop with only weak/overpriced items recommends LEAVE');
+  assert.equal(thickShopLeave.skipReason, 'Save Gold', 'labels unworthy affordable shop leave reason as Save Gold');
+
+  advState.run.gold = 10;
+  const poorShopLeave = advApi.evaluatePicks(
+    'mixed',
+    [
+      { id: 'zero_cost', kind: 'card', price: 85, poor: true },
+      { id: 'shop_remove', kind: 'service', price: 50, poor: true },
+    ],
+    { shop: true }
+  );
+  assert.equal(poorShopLeave.recommendSkip, true, 'shop with zero affordable items recommends LEAVE');
+  assert.equal(poorShopLeave.skipReason, 'Low Gold', 'labels unaffordable shop leave reason as Low Gold');
+
+  // Shop `bankrupt` full-heal tonic at low HP stays worthIt=true even on a bloated 26-card deck (never enters deck!)
+  advState.run = {
+    hp: 20, maxHp: 75, gold: 100, ch: 3, relics: [], beaten: [],
+    deck: Array.from({ length: 26 }, (_, i) => ({ id: i % 2 ? 'println' : 'borrowck' })),
+  };
+  const tonicShop = advApi.evaluatePicks('mixed', [{ id: 'bankrupt', kind: 'card', price: 40 }, { id: 'filler_atk', kind: 'card', price: 45 }], { shop: true });
+  assert.equal(tonicShop.recommendSkip, false, 'low-HP bankrupt full-heal tonic overrides shop leave even on 26-card deck');
+  assert.equal(tonicShop.results[0].worthIt, true, 'bankrupt tonic is exempt from thick-deck card threshold');
+
+  // Copy Bench on thick 22-card deck: skips copying weak basic fillers, still copies high-value zero_cost
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 1, relics: [], beaten: [],
+    deck: Array.from({ length: 22 }, (_, i) => ({ id: i % 2 ? 'println' : 'borrowck' })),
+  };
+  const copySkip = advApi.evaluatePicks('copy', [{ id: 'println' }, { id: 'borrowck' }]);
+  assert.equal(copySkip.recommendSkip, true, 'Copy Bench recommends SKIP when thick 22-card deck only offers basic fillers');
+  assert.equal(copySkip.skipReason, 'Deck 22 / Skip Copy', 'labels thick-deck Copy skip clearly');
+
+  const copyTake = advApi.evaluatePicks('copy', [{ id: 'println' }, { id: 'zero_cost' }]);
+  assert.equal(copyTake.recommendSkip, false, 'Copy Bench still recommends copying zero_cost on thick 22-card deck');
+  assert.equal(copyTake.best.id, 'zero_cost', 'Copy Bench picks zero_cost #1');
+
+  // DOM `skipBtn` resolution in `scanActiveChoices` for PickCard, Shop, Vending Machine, and AI Forge Stage 1!
+  const fakeSkipBtn = { tagName: 'BUTTON', textContent: '都不要' };
+  const pickModalWithSkip = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: sel => (sel.includes('.actions > button') ? fakeSkipBtn : null),
+    querySelectorAll: sel =>
+      sel === '.row > button.card[data-id]'
+        ? [mkShopCard('filler_atk'), mkShopCard('filler_blk')]
+        : [],
+  };
+  const pickScanSkip = scanActiveChoices(mkDoc([pickModalWithSkip]), new Map());
+  assert.equal(pickScanSkip?.skipBtn, fakeSkipBtn, 'scanActiveChoices captures PickCard .actions > button as skipBtn');
+
+  const fakeLeaveBtn = { tagName: 'BUTTON', textContent: '离开' };
+  const vendModalWithLeave = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal vend'),
+    querySelector: sel => (sel.includes('button.btn.leave') ? fakeLeaveBtn : null),
+    querySelectorAll: sel =>
+      sel === 'button.hot:not(.key)'
+        ? [{ disabled: false, getAttribute: a => (a === 'aria-label' ? 'B4 git rm' : '') }]
+        : [],
+  };
+  const vendScanLeave = scanActiveChoices(mkDoc([vendModalWithLeave]), new Map());
+  assert.equal(vendScanLeave?.skipBtn, fakeLeaveBtn, 'scanActiveChoices captures Vending Machine button.btn.leave as skipBtn');
+
+  console.log('  [PASS] all 213 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
 }
 }

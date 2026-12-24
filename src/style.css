@@ -31,7 +31,9 @@
 .adv-pill.end .adv-sub{color:#cfe3ff}
 .adv-pill.poor{border-top-color:#a84848;opacity:.78}
 .adv-pill.poor b{color:#ff8080}
-.adv-pill.adv-skip{border-top-color:#e09a3a;color:#ffd28a;white-space:nowrap}
+.adv-pill.adv-skip{border-color:rgba(224,154,58,.82);border-top:2px solid #f0a83e;color:#ffd28a;white-space:nowrap}
+.adv-pill.adv-skip b{color:#ffd28a}
+.adv-pill.adv-skip .adv-sub{color:#f5ddb5}
 .adv-pill.mobile{font-size:9.5px;padding:2px 4px}
 .adv-pill.mobile .adv-sub{font-size:8.5px}
 

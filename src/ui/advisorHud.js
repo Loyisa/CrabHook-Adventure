@@ -309,6 +309,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       return {
         kind: 'card',
         shop: false,
+        skipBtn: topModal.querySelector('.actions > button.btn, .actions > button') || null,
         entries: pickCards.map(el => ({
           el,
           kind: 'card',
@@ -329,7 +330,14 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       const entries = pickRelics
         .map(el => ({ el, kind: 'relic', id: extractRelicId(el, nameToId), price: 0, poor: false }))
         .filter(x => x.id);
-      if (entries.length >= 2) return { kind: 'relic', shop: false, entries };
+      if (entries.length >= 2) {
+        return {
+          kind: 'relic',
+          shop: false,
+          skipBtn: topModal.querySelector('.actions > button.btn, .actions > button') || null,
+          entries,
+        };
+      }
     }
   }
 
@@ -394,6 +402,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
         activePageIdx,
         totalPages: Math.max(1, navBtns.length),
         navEl: topModal.querySelector('nav.tabs'),
+        skipBtn: topModal.querySelector('button.exit') || null,
         hasLoaded,
         doneIndices,
         madeIndices,
@@ -434,7 +443,14 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
         entries.push({ el, kind: 'service', id: svcId, price, poor });
       }
     }
-    if (entries.length) return { kind: shopCards.length ? 'mixed' : 'relic', shop: true, entries };
+    if (entries.length) {
+      return {
+        kind: shopCards.length ? 'mixed' : 'relic',
+        shop: true,
+        skipBtn: topModal.querySelector('button.exit, button.btn.leave') || null,
+        entries,
+      };
+    }
   }
 
   // 5. Chapter 2 & Chapter 3 Vending Machine (`.modal.vend`):
@@ -465,7 +481,14 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
           entries.push({ el: btn, kind: 'relic', id: nameToId.get(rest), price: 0, poor: false });
         }
       }
-      if (entries.length) return { kind: 'mixed', shop: true, entries };
+      if (entries.length) {
+        return {
+          kind: 'mixed',
+          shop: true,
+          skipBtn: topModal.querySelector('button.btn.leave, button.exit') || null,
+          entries,
+        };
+      }
     }
 
     const vendModal = topModal.querySelector('.inside');
@@ -501,7 +524,14 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
         const rid = extractRelicId(btn, nameToId);
         if (rid) entries.push({ el: slot, kind: 'relic', id: rid, price, poor });
       }
-      if (entries.length) return { kind: 'mixed', shop: true, entries };
+      if (entries.length) {
+        return {
+          kind: 'mixed',
+          shop: true,
+          skipBtn: topModal.querySelector('button.btn.leave, button.exit') || null,
+          entries,
+        };
+      }
     }
   }
 
@@ -523,7 +553,14 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
         }))
         .filter(x => x.id);
       if (entries.length) {
-        return { kind: 'card', shop: false, forgePrompt: true, degraded, entries };
+        return {
+          kind: 'card',
+          shop: false,
+          forgePrompt: true,
+          degraded,
+          skipBtn: topModal.querySelector('.hello > button.no') || null,
+          entries,
+        };
       }
     }
 
@@ -1036,12 +1073,12 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
 
     const sig =
       `${detected.kind}|` +
-      (evalRes.recommendSkip ? 'S|' : '') +
-      (bestPageHint > 0 ? `P${bestPageHint}:${evalRes.best?.score || 0}|` : '') +
+      (evalRes.recommendSkip ? `S:${evalRes.skipReason || ''}|` : '') +
+      (bestPageHint > 0 && !evalRes.recommendSkip ? `P${bestPageHint}:${evalRes.best?.score || 0}|` : '') +
       visibleEntries
         .map((e, i) => {
           const r = visibleResults[i];
-          return `${e.id}:${r.score}:${r.rank}:${r.affordable ? 1 : 0}:${r.tag || ''}:${(e.bugs || []).join(',')}:${Math.round(e.rect.left)},${Math.round(e.rect.top)},${Math.round(e.rect.width)}`;
+          return `${e.id}:${r.score}:${r.rank}:${r.affordable ? 1 : 0}:${r.worthIt !== false ? 1 : 0}:${r.tag || ''}:${(e.bugs || []).join(',')}:${Math.round(e.rect.left)},${Math.round(e.rect.top)},${Math.round(e.rect.width)}`;
         })
         .join(';');
     if (sig === lastSig) return;
@@ -1051,18 +1088,41 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     const frag = document.createDocumentFragment();
 
     if (evalRes.recommendSkip) {
-      const minTop = Math.min(...visibleEntries.map(e => e.rect.top));
-      const minLeft = Math.min(...visibleEntries.map(e => e.rect.left));
-      const maxRight = Math.max(...visibleEntries.map(e => e.rect.right));
-      const banner = document.createElement('div');
-      banner.className = 'adv-pill adv-skip' + (mob ? ' mobile' : '');
-      banner.style.left = Math.round((minLeft + maxRight) / 2) + 'px';
-      banner.style.top = Math.max(28, Math.round(minTop - 42)) + 'px';
-      banner.textContent = 'AGI: SKIP | Weak options vs deck';
-      frag.appendChild(banner);
+      const skipRect = readRect(detected.skipBtn);
+      const skipTitle = detected.shop ? 'LEAVE' : 'SKIP';
+      const skipSub = evalRes.skipReason || (detected.shop ? 'Save Gold' : 'Weak vs Deck');
+      if (skipRect) {
+        const dockInside = skipRect.top < (mob ? 38 : 48);
+        const cx = Math.max(54, Math.min(window.innerWidth - 54, skipRect.left + skipRect.width / 2));
+        const pill = document.createElement('div');
+        pill.className = 'adv-pill adv-skip' + (dockInside ? ' inside' : '') + (mob ? ' mobile' : '');
+        pill.style.left = Math.round(cx) + 'px';
+        pill.style.top = Math.round(dockInside ? skipRect.top + 4 : skipRect.top - 5) + 'px';
+        pill.style.maxWidth = Math.max(130, Math.round(skipRect.width + 44)) + 'px';
+        const bEl = document.createElement('b');
+        bEl.textContent = skipTitle;
+        pill.appendChild(bEl);
+        if (skipSub) {
+          const subEl = document.createElement('span');
+          subEl.className = 'adv-sub';
+          subEl.textContent = skipSub;
+          pill.appendChild(subEl);
+        }
+        frag.appendChild(pill);
+      } else if (visibleEntries.length) {
+        const minTop = Math.min(...visibleEntries.map(e => e.rect.top));
+        const minLeft = Math.min(...visibleEntries.map(e => e.rect.left));
+        const maxRight = Math.max(...visibleEntries.map(e => e.rect.right));
+        const banner = document.createElement('div');
+        banner.className = 'adv-pill adv-skip' + (mob ? ' mobile' : '');
+        banner.style.left = Math.round((minLeft + maxRight) / 2) + 'px';
+        banner.style.top = Math.max(28, Math.round(minTop - 42)) + 'px';
+        banner.textContent = `AGI: ${skipTitle} | ${skipSub}`;
+        frag.appendChild(banner);
+      }
     }
 
-    if (bestPageHint > 0 && detected.navEl) {
+    if (bestPageHint > 0 && !evalRes.recommendSkip && detected.navEl) {
       const nRect = detected.navEl.getBoundingClientRect();
       if (nRect.width > 0) {
         const hint = document.createElement('div');
@@ -1080,7 +1140,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       const r = visibleResults[i];
       const pill = document.createElement('div');
       const isDel = detected.kind === 'remove';
-      const isTop = r.rank === 1 && !evalRes.recommendSkip && r.affordable;
+      const isTop = r.rank === 1 && !evalRes.recommendSkip && r.affordable && r.worthIt !== false;
       const narrow = rect.width < 88;
       const dockRight = Boolean(detected.forgePrompt || detected.dockRight);
       pill.className =

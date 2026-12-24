@@ -607,17 +607,41 @@ export function createAutoHelpers(H, S) {
         if (crackable) return crackable.i;
       }
 
-      // Chapter 3 Hard Mode (`ops`) priority targets:
-      // - `op_quiet`: silence lowest active `siren` (especially `siren === 1` about to ring!)
-      // - `op_pop`: consume the highest `vuln` stack
-      // - `op_exec`: aim at a target at `<= 50%` HP for 2x damage
-      // - `op_back`: aim at a non-attacking target for 2x damage
-      // - `sniper` charging `shot` (24 dmg): flinch it by reaching 12 HP dmg this turn!
-      // - `faith` (`def.urge`) while we hold FTT-urge cards: every 11 dmg sobers 1 card!
+      // Chapter 3 Hard Mode (`ops`) & `mysql` high-priority interrupts BEFORE conditional dmg targeters:
+      // 1) In `purge` realtime escape battle, dropped Alameda turrets (`gun_purge` 42 HP / 24 dmg, `gun_beam`, `gun_volt`, `gun_pulse`)
+      //    must be focus-fired immediately to cancel their shot and collect +6 HP mend!
+      // 2) `sniper` charging `shot` (24 dmg): flinch it by reaching `heads(12, 0.5)` HP dmg this turn!
+      // 3) `mysql` charging 30-dmg `out` (`scan >= 0`): cut its query at 26 cumulative HP dmg!
+      // 4) `op_quiet`: silence lowest active `siren` (preferring repeating `captain` on ties)!
+      // 5) `op_pop` / `op_exec` / `op_back` conditional dmg multipliers; `faith` urge sobering; `k9` `bark` alarm accelerator!
+      if (!taunters.length) {
+        const turrets = basePool.filter(e => e.def?.hang);
+        if (turrets.length) {
+          const turretPrio = e =>
+            (e.id === 'gun_purge' ? 1000 : getEnemyThreat(b, e) * 20) - (Number.isFinite(e.cd) ? e.cd * 10 : 0) - e.hp;
+          return turrets.reduce((best, e) => (turretPrio(e) > turretPrio(best) ? e : best), turrets[0]).i;
+        }
+        const shootingSniper = basePool.find(e => e.id === 'sniper' && (e.key === 'shot' || (getEnemyThreat(b, e) >= 18 && !e.st?.inject)) && !canMissTarget(def, e));
+        if (shootingSniper) return shootingSniper.i;
+        const cuttableMysql = basePool.find(e => {
+          if (e.id !== 'mysql' || (e.scan ?? 0) < 0 || canMissTarget(def, e)) return false;
+          if (e.key !== 'out' && getEnemyThreat(b, e) < 20) return false;
+          const d = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
+          const hpDmg = Math.max(0, d - (stripsBlock(def.id) ? 0 : (e.block || 0)));
+          return (e.scan || 0) + hpDmg >= 26;
+        });
+        if (cuttableMysql) return cuttableMysql.i;
+      }
       if (def.id === 'op_quiet' && !taunters.length) {
         const sirens = basePool.filter(e => (e.st?.siren || 0) > 0);
         if (sirens.length) {
-          return sirens.reduce((best, e) => (e.st.siren < best.st.siren ? e : best), sirens[0]).i;
+          return sirens.reduce((best, e) => {
+            if (e.st.siren !== best.st.siren) return e.st.siren < best.st.siren ? e : best;
+            const eCap = e.def?.again ? 1 : 0;
+            const bCap = best.def?.again ? 1 : 0;
+            if (eCap !== bCap) return eCap > bCap ? e : best;
+            return getEnemyThreat(b, e) > getEnemyThreat(b, best) ? e : best;
+          }, sirens[0]).i;
         }
       }
       if (def.id === 'op_pop' && !taunters.length) {
@@ -639,22 +663,17 @@ export function createAutoHelpers(H, S) {
         }
       }
       if (!taunters.length) {
-        // In `purge` realtime escape battle, dropped Alameda turrets (`gun_purge` 42 HP / 24 dmg, `gun_beam` 13 HP, `gun_volt` 15 HP, `gun_pulse` 11 HP)
-        // must be focus-fired immediately to cancel their shot and collect +6 HP mend!
-        const turrets = basePool.filter(e => e.def?.hang);
-        if (turrets.length) {
-          const turretPrio = e =>
-            (e.id === 'gun_purge' ? 1000 : getEnemyThreat(b, e) * 20) - (Number.isFinite(e.cd) ? e.cd * 10 : 0) - e.hp;
-          return turrets.reduce((best, e) => (turretPrio(e) > turretPrio(best) ? e : best), turrets[0]).i;
-        }
-        const shootingSniper = basePool.find(e => e.id === 'sniper' && (e.key === 'shot' || (getEnemyThreat(b, e) >= 18 && !e.st?.inject)) && !canMissTarget(def, e));
-        if (shootingSniper) return shootingSniper.i;
         if ((b.hand || []).some(c => c.urge != null)) {
           const faithFoe = basePool.find(e => e.def?.urge || e.id === 'faith');
           if (faithFoe) return faithFoe.i;
         }
         const urgentSiren = basePool.find(e => e.st?.siren === 1);
         if (urgentSiren) return urgentSiren.i;
+        // `k9` casting `bark` reduces EVERY enemy's siren by 1 -> eliminate before it triggers `siren === 2` alarms!
+        if (alive.some(e => e.st?.siren === 2)) {
+          const barkingK9 = basePool.find(e => e.id === 'k9' && e.key === 'bark');
+          if (barkingK9) return barkingK9.i;
+        }
       }
 
       // Chapter 3 priority targets: `fc_audit` (strip block + pride), `lq_drain` (steal pride), `lv_force` (2x on <=50% HP),

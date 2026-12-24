@@ -285,6 +285,12 @@ export function installHooks(H, S) {
         foe.took = 0;
         foe.high = 0;
         if (foe.id === 'svelte' && foe.alive) foe.slim = true;
+        if (foe.id === 'mysql') {
+          const snapFoe = ev.snap?.enemies?.find?.(x => x.i === foe.i);
+          const intentName = snapFoe?.intent?.name;
+          if (intentName && intentName === foe.def?.moves?.s1?.name) foe.scan = 0;
+          else if (intentName && intentName === foe.def?.moves?.cut?.name) foe.scan = -999;
+        }
       }
     } else if (ev.type === 'revive' && foes?.[ev.i]) {
       const foe = foes[ev.i];
@@ -312,6 +318,10 @@ export function installHooks(H, S) {
       }
       if (foe.id === 'stim') {
         foe.high = (foe.high || 0) + 1;
+      }
+      if (foe.id === 'mysql' && (foe.scan ?? 0) >= 0 && (ev.n || 0) > 0) {
+        foe.scan = (foe.scan || 0) + ev.n;
+        if (foe.scan >= 26) foe.scan = -999;
       }
       if (foe.id === 'redis' && (ev.blocked || 0) > 0) {
         const snapFoe = ev.snap?.enemies?.find?.(x => x.i === ev.i);

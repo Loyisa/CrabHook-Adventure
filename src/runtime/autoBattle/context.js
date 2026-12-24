@@ -63,23 +63,6 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const endTurnSelfDmg = leakInHand * 2 + debtInHand * 3 + urgeInHand * 5 + (b.player?.st?.nightly ? 2 : 0) + sunburnDmg + unpaidFlashDmg;
   const hpReserve = H.cfg.godMode ? 0 : (endTurnSelfDmg + Math.min(needBlock, 12) + 4);
 
-  // Check whether extra energy from self-damaging `leak`/`lv_margin`/`op_adren` or `lq_flash` can actually be spent this turn
-  let otherPlayableCost = 0;
-  let hasOtherDraw = false;
-  for (const c of b.hand) {
-    if (c.urge != null) continue;
-    const d = CARDS[c.id];
-    if (!d || d.id === 'leak' || d.id === 'lv_margin' || d.id === 'op_adren' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'op_nda' || d.kw?.includes('unplayable') || c.neg) continue;
-    if (helpers.isCardLocked(b, c)) continue; // Locked by `deadlock` (local idx or co-op boolean) -> unplayable this turn
-    const cst = b.cost(c);
-    if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
-    else otherPlayableCost += Number(cst) || 0;
-    if (d.n?.draw && d.id !== 'lq_arb' && d.id !== 'lv_long' && d.id !== 'op_rush') hasOtherDraw = true;
-    else if (d.id === 'lq_arb' && (b.player?.st?.liq || 0) > 0) hasOtherDraw = true;
-    else if (d.id === 'lv_long' && b.flags?.levered) hasOtherDraw = true;
-  }
-  const needsMoreEnergy = otherPlayableCost > b.energy || hasOtherDraw;
-
   const hasVulnEnemy = alive.some(e => (e.st?.vuln || 0) > 0);
   const allEnemiesVuln = alive.every(e => (e.st?.vuln || 0) >= 2);
   const hasUnrisenNonVulnZombie = alive.some(e => e.def?.zombie && willEnemyRevive(b, e));
@@ -89,6 +72,35 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const darkSlopCount = b.hand.filter(c => c.id === 'dk_slop').length;
   const darkLight = b.run?.dark?.light ?? 100;
   const isDarkSlay = !!b.run?.dark?.slay;
+  const isOpsEarly = Boolean(b.run?.ops);
+  const opPainMaxEarly = isOpsEarly ? (CARDS.op_pain?.n?.max || 0) : 0;
+  const opPainCappedEarly = Boolean(opPainMaxEarly > 0 && (b.player?.st?.pride || 0) >= opPainMaxEarly);
+  const hasSirenFoeEarly = alive.some(e => (e.st?.siren || 0) > 0);
+
+  // Check whether extra energy from self-damaging `leak`/`lv_margin`/`op_adren` or exhaust `op_tempo`/`lq_flash` can actually be spent this turn.
+  // Exclude cards that will definitely be skipped this turn (full-HP exhaust heals, dead conditional cards, fake news, capped `op_pain`, etc.).
+  let otherPlayableCost = 0;
+  let hasOtherDraw = false;
+  for (const c of b.hand) {
+    if (c.urge != null) continue;
+    const d = CARDS[c.id];
+    if (!d || d.id === 'leak' || d.id === 'lv_margin' || d.id === 'op_adren' || d.id === 'op_tempo' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'op_nda' || d.fake || d.kw?.includes('unplayable') || c.neg) continue;
+    if (helpers.isCardLocked(b, c)) continue; // Locked by `deadlock` (local idx or co-op boolean) -> unplayable this turn
+    const nid = helpers.normCardId(d.id);
+    if ((d.id === 'x_heal' || d.id === 'dk_candle' || d.id === 'op_drink') && playerHp >= playerMaxHp) continue;
+    if (d.id === 'op_wire' && !hasSirenFoeEarly) continue;
+    if (d.id === 'op_ghost' && (H.cfg.godMode || b.player?.st?.catcher || incomingDmg < 8)) continue;
+    if (d.id === 'op_pain' && (H.cfg.godMode || opPainCappedEarly)) continue;
+    if (nid === 'dk_highbeam' && !hasVulnEnemy) continue;
+    if (nid === 'dk_generator' && (!b.run?.dark || isDarkSlay || darkLight >= 85)) continue;
+    const cst = b.cost(c);
+    if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
+    else otherPlayableCost += Number(cst) || 0;
+    if (d.n?.draw && d.id !== 'lq_arb' && d.id !== 'lv_long' && d.id !== 'op_rush') hasOtherDraw = true;
+    else if (d.id === 'lq_arb' && (b.player?.st?.liq || 0) > 0) hasOtherDraw = true;
+    else if (d.id === 'lv_long' && b.flags?.levered) hasOtherDraw = true;
+  }
+  const needsMoreEnergy = otherPlayableCost > b.energy || hasOtherDraw;
   const hasAttackingZombie =
     !!(b.run?.dark && !isDarkSlay) && alive.some(e => e.def?.zombie && getEnemyThreat(b, e) > 0);
   const latecomerNextTurn = !!(
@@ -922,6 +934,9 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     const d = CARDS[c.id];
     if (!d || d.type !== 'attack') return false;
     if (d.id === 'op_order' || d.id === 'op_leech' || d.id === 'op_both' || d.id === 'op_heavy' || d.id === 'op_last' || d.id === 'op_vein' || d.id === 'op_breath') return true;
+    if (d.id === 'op_exec' && alive.some(e => e.hp <= (e.maxHp || e.hp) / 2)) return true;
+    if (d.id === 'op_back' && alive.some(e => e.move?.dmg == null)) return true;
+    if (d.id === 'op_pop' && alive.some(e => (e.st?.vuln || 0) > 0)) return true;
     const st = getCardStats(b, c, d);
     return (st.dmg || 0) >= 14;
   });

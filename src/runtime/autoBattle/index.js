@@ -605,6 +605,14 @@ export function createAutoBattle(H, S, env = {}) {
             helpers.estimateCardDamage(b, best.card, bd, doubledSt, e, ctx.junkCount, b.cost(best.card), ctx.handJunkCount) >= e.hp + (e.block || 0) + (e.st?.shell || 0);
         }
       }
+      // `lv_hedge` gets 2x from `flags.levered` AND 2x from active `lever` (4x total = 32+ block!):
+      // if pulling lever lets `lv_hedge` fully cover doubled incoming damage, pulling lever is strictly safer than not pulling!
+      const leveredHedgeBlock = Math.round((bst.block || 8) * ((b.lever || 0) + 2) / ((b.lever || 0) + 1)) * 2;
+      const hedgeFullBlocksLevered = Boolean(
+        bd.id === 'lv_hedge' &&
+        !b.flags?.levered &&
+        ctx.curBlock + ctx.endTurnPassiveBlock + leveredHedgeBlock >= ctx.incomingDmg * 2
+      );
       // Note: `whitepaper` & `lv_whale` prevent `margin`, NOT `flags.levered` -> `liquid` `call` STILL doubles hits unless lethal/blocked!
       const liquidPunish = liquidBasePunish && !leverKillsAll;
       const leverSafe = Boolean(
@@ -614,6 +622,7 @@ export function createAutoBattle(H, S, env = {}) {
         bd.whale ||
         canStopAfter ||
         leverKillsAll ||
+        hedgeFullBlocksLevered ||
         (b.player?.st?.margin || 0) > 0
       );
       if (!leverSafe || liquidPunish) return null;

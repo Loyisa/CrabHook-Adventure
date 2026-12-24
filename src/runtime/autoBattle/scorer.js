@@ -203,12 +203,19 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   // Chapter 3 Hard Mode `faith` FTT Urge card (`card.urge != null`):
   // Leaving an urge card in hand costs 5 HP AND heals `faith` +4 HP at end of turn;
   // playing it manually (`fomo()`) costs 0E + 3 HP + draws 1 card without healing `faith`!
-  // Score at low priority (`8`) so real attacks play first (every 11 dmg to `faith` sobers 1 urge card for FREE),
-  // and only trigger manual FTT buy before ending turn when safe (`playerHp > 3` or `godMode`).
+  // Score at low priority (`8`) while real attacks remain (every 11 dmg to `faith` sobers 1 urge card for FREE),
+  // and `22` once no playable attacks remain (so 0E urge draws a fresh card BEFORE wasting energy on useless `needBlock === 0` block cards!).
   if (card?.urge != null) {
     if (!b.canPlay(card)) return null;
     if (!H.cfg.godMode && playerHp <= 3) return null;
-    return { card, targetIdx: -1, pickUid: null, score: 8, reason: 'BUY FTT', giftAllyBlock: false };
+    return {
+      card,
+      targetIdx: -1,
+      pickUid: null,
+      score: hasPlayableAttack ? 8 : 22,
+      reason: 'BUY FTT',
+      giftAllyBlock: false,
+    };
   }
 
   const def = CARDS[card.id];
@@ -501,6 +508,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   let preventsCloneSplit = false;
   let interruptsLunge = false;
   let breaksLungeCombo = false;
+  let interruptsMysql = false;
+  let stimRageStacks = 0;
   let triggersUnrisenZombieRevive = false;
   let revivedZombieTarget = null;
   let benchFinishesTarget = false;
@@ -521,6 +530,27 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
           : rawCost === 'X'
             ? Math.max(0, b.energy) * cardPlayTriggers
             : cardPlayTriggers;
+  // Number of individual `damage()` calls per enemy (each triggers `stim.damaged` +1 pride up to 2/turn!)
+  const stimHitsPerFoe =
+    baseId === 'gc' || def.id === 'x_ship' || def.id === 'fork_army' || def.id === 'ds_moe' || rawCost === 'X'
+      ? thornsHitsPerFoe
+      : Math.max(1, stats.times || 1) * cardPlayTriggers;
+  const addStimRage = (foe, dmgToFoe, hitsToFoe) => {
+    if (!foe || foe.id !== 'stim' || (foe.high || 0) >= 2 || dmgToFoe <= 0) return;
+    const preBlk = stripsBlock(def.id) ? 0 : (foe.block || 0);
+    if (dmgToFoe <= preBlk) return;
+    const remCap = Math.max(0, 2 - (foe.high || 0));
+    const perHitEst = dmgToFoe / Math.max(1, hitsToFoe);
+    const blkHits = preBlk > 0 ? Math.min(hitsToFoe - 1, Math.floor(preBlk / Math.max(1, perHitEst))) : 0;
+    const gained = Math.min(remCap, Math.max(1, hitsToFoe - blkHits));
+    if (gained <= 0) return;
+    stimRageStacks += gained;
+    if (!foe.st?.inject && foe.move?.dmg != null) {
+      const rawTimes = typeof foe.move.times === 'function' ? foe.move.times(b, foe) : (foe.move.times || 1);
+      const effTimes = Math.max(0, Math.max(1, rawTimes) - (foe.st?.confuse || 0));
+      if (effTimes > 0) mateRageExtraDmg += gained * effTimes;
+    }
+  };
   const addMateRage = deadEnemy => {
     // Original Dark Mode (`run.dark.raw`): killing `fan_sign`/`fan_torch` gives `painter` +1 pride!
     if (b.run?.dark?.raw && deadEnemy?.def?.fan) {
@@ -635,6 +665,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
               if (e.key === 'sorry') killedThreatDmg += 3 * ((e.st.loopn || 1) - 1);
             }
           }
+          if (e.id === 'mysql' && (e.scan ?? 0) >= 0 && (e.key === 'out' || getEnemyThreat(b, e) >= 20)) {
+            const hpDmg = Math.max(0, d - (stripsBlock(def.id) ? 0 : (e.block || 0)));
+            if ((e.scan || 0) + hpDmg >= 26) {
+              interruptsMysql = true;
+              killedThreatDmg += getEnemyThreat(b, e);
+            }
+          }
+          if (e.id === 'stim' && d > 0) addStimRage(e, d, stimHitsPerFoe);
         }
       }
       for (const e of deadSet) {
@@ -722,6 +760,14 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
             if (targetObj.key === 'sorry') killedThreatDmg += 3 * ((targetObj.st.loopn || 1) - 1);
           }
         }
+        if (targetObj.id === 'mysql' && (targetObj.scan ?? 0) >= 0 && (targetObj.key === 'out' || getEnemyThreat(b, targetObj) >= 20)) {
+          const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
+          if ((targetObj.scan || 0) + hpDmg >= 26) {
+            interruptsMysql = true;
+            killedThreatDmg += getEnemyThreat(b, targetObj);
+          }
+        }
+        if (targetObj.id === 'stim' && primaryDmg > 0) addStimRage(targetObj, primaryDmg, stimHitsPerFoe);
         if (targetKind === 'clonecrab' && unsplitCloneCrab && targetObj.hp >= 6 && (stats.times || 1) === 1) {
           const hpAfter = targetObj.hp - Math.max(0, primaryDmg - (targetObj.block || 0));
           if (hpAfter < 6) preventsCloneSplit = true;
@@ -1679,6 +1725,21 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     // Pure ordering helper (clamps positive scores to >= 1 so valid cards are NEVER accidentally dropped!)
     const delayScore = pen => { if (score > 0) score = Math.max(1, score - pen); };
 
+    // Effective single-hit base damage accounting for conditional multipliers (`op_exec`/`op_back`/`op_pop`/`x_idle`/`op_both`),
+    // so `macro` (2x) and `op_four` (3x) accurately recognize primed conditional nukes and reject unprimed 8-dmg `op_pop`!
+    const condBaseHitDmg =
+      def.id === 'op_both'
+        ? Math.floor(playerHp / 2) * (stats.mul || 2)
+        : def.id === 'op_exec' && targetObj && targetObj.hp <= (targetObj.maxHp || targetObj.hp) / 2
+          ? (stats.dmg || 9) * 2
+          : def.id === 'op_back' && targetObj && targetObj.move?.dmg == null
+            ? (stats.dmg || 8) * 2
+            : def.id === 'op_pop'
+              ? (stats.dmg || 8) + (targetObj?.st?.vuln || 0) * (stats.per || 6)
+              : baseId === 'x_idle' && targetObj && targetObj.move?.dmg == null
+                ? (stats.dmg || 10) * 3
+                : (stats.dmg || 0);
+
     // When `macro` is active (next attack hits 2x):
     // 1) Multiply `macro` with `x_paste` (`echo >= 2` -> `f = 2 * echo`!) instead of letting a normal attack steal `macro`!
     // 2) Otherwise avoid letting weak attacks steal `macro` from a big nuke or `hand_masterpiece`!
@@ -1687,16 +1748,16 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
         score += 240;
       } else if (hasEchoAttackInHand) {
         delayScore(240);
-      } else if (hasBigAttackInHand && (stats.dmg || 0) <= 10 && (stats.times || 1) === 1 && !(def.id === 'hand_masterpiece' && craft >= 2)) {
+      } else if (hasBigAttackInHand && condBaseHitDmg <= 10 && (stats.times || 1) === 1 && !(def.id === 'hand_masterpiece' && craft >= 2)) {
         delayScore(220);
       }
     }
     // When `op_four` (`fourReady`) makes the VERY NEXT attack hit for 3x damage:
-    // preserve that 3x burst for a heavy attack instead of a weak 5-dmg `op_throw`/`op_stab`!
+    // preserve that 3x burst for a heavy attack instead of a weak 5-dmg `op_throw`/`op_stab` or unprimed 8-dmg `op_pop`!
     if (fourReady && def.type === 'attack' && !killsAll && hasBigOpsAttackInHand) {
-      if ((stats.dmg || 0) <= 10 && (stats.times || 1) === 1 && def.id !== 'op_both' && def.id !== 'op_pop') {
+      if (condBaseHitDmg <= 10 && (stats.times || 1) === 1) {
         delayScore(260);
-      } else if ((stats.dmg || 0) >= 14 || def.id === 'op_both' || def.id === 'op_order' || def.id === 'op_leech') {
+      } else if (condBaseHitDmg >= 14 || def.id === 'op_order' || def.id === 'op_leech') {
         score += 220;
       }
     }
@@ -1732,6 +1793,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     // Chapter 2 & V5 Dark Mode special enemy payoffs:
     if (interruptsLunge) score += 380;        // Interrupting zombie `maul` cancels 26 dmg AND applies `vuln 1`!
     else if (breaksLungeCombo) score += 300;  // Commit multi-card combo to flinch 26-dmg `maul` instead of weak blocking!
+    if (interruptsMysql) score += 360;        // Reaching 26 cumulative HP dmg cuts `mysql`'s 30-dmg `out`!
+    if (stimRageStacks > 0 && !killsAll) {
+      // Avoid feeding `stim` +2 permanent pride with weak multi-hits when a big single hit or lethal exists
+      delayScore(stimRageStacks >= 2 ? 75 : 18);
+    }
     if (unlocksDeadlockCard) score += 160;    // Killing `deadlock` immediately unlocks a card in hand this turn!
     if (cracksIndieShell) score += 420;       // Cracking `indie` shell STUNS him and cancels his entire attack!
     if (cracksWrapperShell) score += 180;     // Cracking `wrapper`/`zb_wrapper` shell gives -3 pride & permanent 1.5x dmg!
@@ -2223,7 +2289,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   else if (def.id === 's_plug' && ultraFoe?.key === 'raise') reason = 'UNPLUG';
   else if (def.id === 'inj_system') reason = 'REWRITE AI';
   else if (def.id === 'p_restore' && fallenMate) reason = 'REVIVE ALLY';
-  else if (interruptsLunge || breaksLungeCombo) reason = 'INTERRUPT';
+  else if (interruptsLunge || breaksLungeCombo || interruptsMysql) reason = 'INTERRUPT';
   else if (flinchesSniper || breaksSniperCombo) reason = 'FLINCH SNIPER';
   else if (breaksTurret || focusesTurret) reason = 'BREAK TURRET';
   else if (cracksIndieShell || cracksWrapperShell) reason = 'CRACK SHELL';

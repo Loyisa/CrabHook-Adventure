@@ -3685,9 +3685,101 @@ console.log('\n=== 5. Smart Auto Battle AI Verification ===');
   ab.run.dark.raw = false;
   hint = autoApi.getBattleHint();
   assert.equal(hint.reason, 'KILL ALL', 'normal Dark Mode Painter -1*fans armor (10-2=8 >= 7 HP) detects lethal KILL ALL');
+
+  // 19) Combat AI deep-audit fixes: `fourReady` conditional nukes, `stim` rage, `sniper`/`turret` vs `op_exec`/`op_back`,
+  //     `mysql` 26-dmg `cut` interrupt, `needsMoreEnergy` dead-card filter, `faith` urge > empty block, `k9` `bark`, and `lv_hedge` 4x lever!
+  Object.assign(autoCards, {
+    op_double: { id: 'op_double', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'kill', kw: [], n: { dmg: 5, times: 2 }, up: { dmg: 7 } },
+    op_drink: { id: 'op_drink', ops: true, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'blood', kw: ['exhaust'], n: { heal: 6 }, up: { heal: 9 } },
+    lv_hedge: { id: 'lv_hedge', ch: 3, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'lever', kw: [], n: { block: 8 }, up: { block: 11 } },
+  });
+  // 19a) `fourReady`: primed `op_exec` (9x2=18) beats `op_throw`, while unprimed 0-vuln `op_pop` (8) does NOT steal 3x from `op_heavy`!
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [] };
+  ab.enemies = [{ i: 0, id: 'captain', hp: 40, maxHp: 80, block: 0, alive: true, st: {}, key: 'shotgun', move: { dmg: 14, times: 1 }, def: {} }];
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: { four: 4 } }; ab.flags = { hits: 3 }; ab.energy = 2;
+  ab.hand = [{ uid: 650, id: 'op_exec' }, { uid: 651, id: 'op_throw' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_exec', 'fourReady recognizes primed 2x op_exec (18 base) over weak op_throw');
+  ab.hand = [{ uid: 652, id: 'op_pop' }, { uid: 653, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_heavy', 'fourReady prevents unprimed 0-vuln op_pop (8 base) from stealing 3x from op_heavy');
+  ab.player.st = {}; ab.flags = {};
+
+  // 19b) `stim` rage (`high: 0`, `jab` 6x2): avoids feeding +2 permanent pride with weak 5x2 `op_double` when 1-hit `op_cut` exists!
+  ab.enemies = [{ i: 0, id: 'stim', hp: 48, maxHp: 48, block: 0, alive: true, st: {}, high: 0, key: 'jab', move: { dmg: 6, times: 2 }, def: {} }];
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} }; ab.energy = 1;
+  ab.hand = [{ uid: 654, id: 'op_double' }, { uid: 655, id: 'op_stab' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_stab', 'avoids feeding stim +2 permanent pride with 2-hit op_double over 1-hit op_stab');
+
+  // 19c) `gun_purge` turret & charging `sniper` take targeting priority over `op_back` / `op_exec`!
+  ab.rule = { dash: true, run: { mend: 6 } };
+  ab.enemies = [
+    { i: 0, id: 'lobbyist', hp: 38, maxHp: 38, block: 0, alive: true, st: {}, key: 'bribe', move: { block: 0 }, def: {} },
+    { i: 1, id: 'gun_purge', hp: 42, maxHp: 42, block: 0, alive: true, st: {}, cd: 1.5, key: 'fire', move: { dmg: 24, times: 1 }, def: { minion: true, hang: 'purge' } },
+  ];
+  ab.energy = 1;
+  ab.hand = [{ uid: 656, id: 'op_back' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'op_back focuses dropped gun_purge turret over non-attacking lobbyist');
+  ab.rule = {};
+  ab.enemies = [
+    { i: 0, id: 'riot', hp: 20, maxHp: 40, block: 0, alive: true, st: {}, key: 'bash', move: { dmg: 10, times: 1 }, def: {} },
+    { i: 1, id: 'sniper', hp: 32, maxHp: 32, block: 0, alive: true, st: {}, took: 4, key: 'shot', move: { dmg: 24, times: 1 }, def: {} },
+  ];
+  ab.hand = [{ uid: 657, id: 'op_exec' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'op_exec flinches charging 24-dmg sniper over non-lethal half-HP riot');
+
+  // 19d) `mysql` 26-dmg `cut` interrupt: deals 10 dmg (`scan: 18 + 10 >= 26`) to cancel 30-dmg `out` instead of blocking 5!
+  ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
+  ab.enemies = [{ i: 0, id: 'mysql', hp: 50, maxHp: 74, block: 0, alive: true, st: {}, scan: 18, key: 'out', move: { dmg: 30, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 658, id: 'println' }, { uid: 659, id: 'borrowck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'println', 'interrupts mysql 30-dmg out (scan 18+10>=26) instead of playing 5-block borrowck');
+  assert.equal(hint.reason, 'INTERRUPT', 'labels mysql 26-dmg cut as INTERRUPT');
+
+  // 19e) `needsMoreEnergy` excludes skipped dead cards (`op_drink` at full HP, `op_wire` with 0 sirens): conserves exhaust `op_adren`!
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [] };
+  ab.player = { hp: 62, maxHp: 62, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 8, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 660, id: 'op_adren' }, { uid: 661, id: 'op_drink' }, { uid: 662, id: 'op_wire' }, { uid: 663, id: 'op_stab' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_stab', 'conserves exhaust op_adren when other cards in hand are skipped (full-HP op_drink, 0-siren op_wire)');
+
+  // 19f) `faith` 0E `urge` plays BEFORE useless `needBlock === 0` `op_duck` when no attacks remain (draws card before spending energy)!
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'faith', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'hold', move: { block: 8 }, def: { urge: true } }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 664, id: 'op_heavy', urge: 0 }, { uid: 665, id: 'op_duck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_heavy', 'plays 0E FTT urge to draw a fresh card BEFORE wasting 1E on useless op_duck when needBlock=0');
+  assert.equal(hint.reason, 'BUY FTT', 'labels pre-empty-block urge draw as BUY FTT');
+
+  // 19g) `k9` casting `bark` prioritized when another enemy has `siren: 2`!
+  ab.enemies = [
+    { i: 0, id: 'guard', hp: 28, maxHp: 28, block: 0, alive: true, st: { siren: 2 }, key: 'baton', move: { dmg: 8, times: 1 }, def: {} },
+    { i: 1, id: 'k9', hp: 22, maxHp: 22, block: 0, alive: true, st: { siren: 2 }, key: 'bark', move: { block: 0 }, def: {} },
+  ];
+  ab.energy = 1;
+  ab.hand = [{ uid: 666, id: 'op_stab' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'focuses barking k9 when guard has siren=2 to prevent accelerating alarm');
+
+  // 19h) Ch3 `lv_hedge` pulls lever (`2X LEVER`) without `lv_stop` when 4x levered block (32) fully blocks doubled incoming (28)!
+  ab.run = { ch: 3, gold: 60, relics: [], deck: [] };
+  ab.ch3 = true; ab.levers = 1; ab.lever = 0; ab.flags = {};
+  ab.enemies = [{ i: 0, id: 'bear', hp: 60, maxHp: 60, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 14, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 667, id: 'lv_hedge' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'lever', 'pulls lever before lv_hedge when 4x block (32) fully blocks doubled incoming dmg (28)');
+  ab.ch3 = false; ab.levers = 0; ab.lever = 0;
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
-  console.log('  [PASS] all 414 smart Auto Battle + Play Advisor assertions passed!');
+  console.log('  [PASS] all 426 smart Auto Battle + Play Advisor assertions passed!');
 }
 
 // 6. AGI (Card/Relic Pick, Upgrade, Remove & Copy Advisor) Verification
@@ -6303,6 +6395,15 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   remoteB.base.turn = 18;
   assert.equal(adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 3).flags.again, 0, 'Next turn resets Co-op flags.again back to 0');
 
+  // Co-op `mysql` `scan` tracking via `hooks.js` (`hit` accumulates, >=26 cuts to -999, `s1` resets to 0)!
+  remoteB.enemies = [{ i: 0, id: 'mysql', def: { moves: { s1: { name: '全表扫描' }, cut: { name: '连接中断' } } }, alive: true, hp: 70, scan: 0 }];
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'hit', i: 0, n: 18 });
+  assert.equal(remoteB.enemies[0].scan, 18, 'Co-op mysql hit event accumulates foe.scan');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'hit', i: 0, n: 10 });
+  assert.equal(remoteB.enemies[0].scan, -999, 'Co-op mysql scan >= 26 marks cut (-999)');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'turn', snap: { turn: 19, enemies: [{ i: 0, intent: { name: '全表扫描' } }] } });
+  assert.equal(remoteB.enemies[0].scan, 0, 'Co-op mysql s1 intent resets foe.scan back to 0');
+
   delete remoteBv.run.ops;
   remoteBv.run.ch = 1;
   remoteBv._chaHitsTurn = 0;
@@ -6315,7 +6416,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 193 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 196 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 
 console.log('\nALL TESTS PASSED.');

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import { attachCrabHookBridge } from '../src/runtime/bridge.js';
 import { adaptBattle } from '../src/runtime/autoBattle/remote.js';
+import { scanActiveChoices } from '../src/ui/advisorHud.js';
 
 export async function run() {
 // 7. Online Co-op Safe Mode & Server-Authoritative RemoteBattle AI Verification
@@ -77,6 +78,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   const coopEngine = { fps: 60, shakes: 0, shake() { this.shakes++; } };
   const coopSpeeds = [1, 1.8];
   const coopMeta = { seen: [], achieved: [], wins: 0 };
+  const coopModals = [];
   const onlineState = { in: true, room: { code: 'ABCD' }, me: 0, link: 'on' };
   const sentNet = [];
 
@@ -173,6 +175,7 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
       CODEX_LIST: ['react'],
       ACH_MAP: { react: ['r'] },
       STATE: coopState,
+      MODALS: coopModals,
       ONLINE_STATE: onlineState,
       META: coopMeta,
       ENGINE: coopEngine,
@@ -1671,6 +1674,53 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   remoteBv.run.ch = 1;
   remoteBv._chaHitsTurn = 0;
 
+  // Co-op Vending Machine (`MODALS` & `STATE.wv.hooks.stock()`): resolves A1-A5 cards + exact B1-B4 prices/poor even when `world.s.stock` is undefined!
+  const coopVendStock = {
+    rate: 1,
+    upgraded: 0,
+    removed: 2,
+    cards: [
+      { id: 't_rock', up: false, price: 68, sold: false },
+      { id: 't_keep', up: false, price: 74, sold: false },
+      { id: 't_freeze', up: false, price: 123, sold: false },
+    ],
+    relics: [null, 'ssd'],
+  };
+  coopState.run.gold = 100;
+  coopState.wv = { hooks: { stock: () => coopVendStock } };
+  let vendStock = coopApi.getShopStock();
+  assert.equal(vendStock?.slots?.A1?.id, 't_rock', 'Co-op getShopStock reads A1 card via wv.hooks.stock() when world.s.stock is absent');
+  assert.equal(vendStock?.slots?.A3?.poor, true, 'Co-op getShopStock marks 123G A3 card as poor at 100G');
+  assert.equal(vendStock?.slots?.B4?.price, 100, 'Co-op getShopStock calculates exact B4 remove price (50 + 2*25 = 100)');
+
+  // Co-op Ch3 Lab Vending (`STATE.wv === null`): reads live `props.stock` directly from open Vue `MODALS` stack!
+  coopState.wv = null;
+  coopModals.push({ view: { __name: 'Vending' }, props: { stock: coopVendStock } });
+  vendStock = coopApi.getShopStock();
+  assert.equal(vendStock?.slots?.A2?.id, 't_keep', 'Co-op Ch3 Lab Vending reads live stock from MODALS even when wv is null');
+  const mkVendBtn = lbl => ({ disabled: false, getAttribute: k => (k === 'aria-label' ? lbl : null) });
+  const vendModalEl = {
+    hidden: false,
+    style: {},
+    classList: { contains: c => c === 'vend' },
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === 'button.hot:not(.key)'
+        ? [mkVendBtn('A1 '), mkVendBtn('A2 '), mkVendBtn('A3 '), mkVendBtn('B2 SSD'), mkVendBtn('B3 Code Review'), mkVendBtn('B4 git rm')]
+        : [],
+  };
+  const vendScan = scanActiveChoices(
+    { querySelectorAll: sel => (sel === '.modal' ? [vendModalEl] : []) },
+    new Map([['SSD', 'ssd']]),
+    vendStock
+  );
+  assert.deepEqual(
+    vendScan?.entries.map(e => `${e.kind}:${e.id}:${e.price}:${e.poor ? 1 : 0}`),
+    ['card:t_rock:68:0', 'card:t_keep:74:0', 'card:t_freeze:123:1', 'relic:ssd:0:0', 'service:shop_upgrade:55:0', 'service:shop_remove:100:0'],
+    'Co-op Vending scanActiveChoices resolves ALL Row A cards and Row B relics/services with exact prices & poor flags'
+  );
+  coopModals.length = 0;
+
   // Leaving co-op restores solo mode cleanly
   onlineState.room = null;
   coopState.run = { hp: 62, maxHp: 62, gold: 40, deck: [], relics: [] };
@@ -1679,6 +1729,6 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 220 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 225 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 }

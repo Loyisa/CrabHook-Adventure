@@ -167,6 +167,7 @@ export function extractGameSymbols(code) {
       pick(/([A-Za-z0-9_$]+)\.forEach\(\w+=>\{\w+\.name=[A-Za-z0-9_$]+\.gates\[\w+\.id\]/),
     SPEEDS: pick(/([A-Za-z0-9_$]+)=\[1,1\.8\]/),
     STATE: pick(/([A-Za-z0-9_$]+)=\{run:null,world:null,rng:null,wv:null,bv:null\}/),
+    MODALS: pick(/([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\[\]\),[A-Za-z0-9_$]+=0;function [A-Za-z0-9_$]+\(\w+,\w+=\{\},\{esc:\w+=!1\}=\{\}\)/),
     ONLINE_STATE: pick(/([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\{in:!1,(?:[A-Za-z0-9_$]+:[^,]+,)*?room:null,me:0,link:`off`/),
     ENGINE: pick(/([A-Za-z0-9_$]+)\.loop\(\),await/),
     KEY_SAVE: pick(/([A-Za-z0-9_$]+)=`crab-save`/),

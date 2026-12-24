@@ -1159,7 +1159,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         const dockInside = rect.top < (mob || narrow ? 36 : 44);
         pill.style.left = Math.round(cx) + 'px';
         pill.style.top = Math.round(dockInside ? rect.top + 3 : rect.top - 5) + 'px';
-        pill.style.maxWidth = Math.max(88, Math.round(rect.width + 12)) + 'px';
+        pill.style.maxWidth = (narrow ? Math.max(66, Math.round(rect.width + 4)) : Math.max(88, Math.round(rect.width + 12))) + 'px';
         if (dockInside) pill.classList.add('inside');
       }
 

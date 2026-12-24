@@ -21,6 +21,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     ACH_MAP_OPS,
     GATES,
     STATE,
+    MODALS,
     META,
     ENGINE,
     KEY_SAVE,
@@ -202,7 +203,14 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
 
     getShopStock() {
       const r = STATE?.run;
-      const stock = !STATE?.wv && r?.lab ? r.lab : (STATE?.world?.s?.stock || r?.lab || null);
+      const modalStock = Array.isArray(MODALS)
+        ? [...MODALS].reverse().find(m => m?.props?.stock)?.props?.stock || null
+        : null;
+      const hookStock =
+        r?.net && typeof STATE?.wv?.hooks?.stock === 'function' ? STATE.wv.hooks.stock() : null;
+      const stock =
+        modalStock ||
+        (!STATE?.wv && r?.lab ? r.lab : (STATE?.world?.s?.stock || hookStock || r?.lab || null));
       if (!stock) return null;
       const rate = stock.rate || 1;
       const gold = r?.gold ?? 0;

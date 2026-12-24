@@ -61,14 +61,14 @@ if (v13IndexPath && fs.existsSync(v13IndexPath) && fs.existsSync(v13GamePath)) {
   const rawV13 = fs.readFileSync(v13GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV13, 'https://cubk.cn/rust-adventure/js/');
   const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
-  assert.deepEqual(missing, [], `all 56 symbols extracted cleanly from v13 game-BGYJVL81.js (missing: ${missing})`);
-  assert.ok(symbols.LOCALE_TR && symbols.KEY_DARK_RAW && symbols.OPS, 'v13 extracted LOCALE_TR, KEY_DARK_RAW, and OPS');
+  assert.deepEqual(missing, [], `all 57 symbols extracted cleanly from v13 game-BGYJVL81.js (missing: ${missing})`);
+  assert.ok(symbols.LOCALE_TR && symbols.KEY_DARK_RAW && symbols.OPS && symbols.MODALS, 'v13 extracted LOCALE_TR, KEY_DARK_RAW, OPS, and MODALS');
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v13 WebSocket routed through tagged isolation wrapper');
   assert.ok(patched.includes('window.__CHA__._removeItem('), 'v13 localStorage.removeItem routed through tagged isolation wrapper');
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v13');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v13.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v13 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V13 game-BGYJVL81.js (Traditional Chinese i18n): 56/56 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V13 game-BGYJVL81.js (Traditional Chinese i18n): 57/57 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v12IndexPath && fs.existsSync(v12IndexPath) && fs.existsSync(v12GamePath)) {
@@ -93,7 +93,7 @@ if (v12IndexPath && fs.existsSync(v12IndexPath) && fs.existsSync(v12GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v12');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v12.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v12 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V12 game-CWwz1Ecn.js (Dark v0 & Ops Balance): 55/55 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V12 game-CWwz1Ecn.js (Dark v0 & Ops Balance): 56/56 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v11IndexPath && fs.existsSync(v11IndexPath) && fs.existsSync(v11GamePath)) {
@@ -118,7 +118,7 @@ if (v11IndexPath && fs.existsSync(v11IndexPath) && fs.existsSync(v11GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v11');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v11.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v11 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V11 game-D-3xyPIy.js (Chapter 3 Hard Mode / Ops): 54/54 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V11 game-D-3xyPIy.js (Chapter 3 Hard Mode / Ops): 55/55 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v10IndexPath && fs.existsSync(v10IndexPath) && fs.existsSync(v10GamePath)) {
@@ -133,7 +133,7 @@ if (v10IndexPath && fs.existsSync(v10IndexPath) && fs.existsSync(v10GamePath)) {
   assert.deepEqual(missing, [], `all 51 symbols extracted cleanly from v10 game-BvnkoHh7.js (missing: ${missing})`);
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v10.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v10 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V10 game-BvnkoHh7.js (Cached Packs): 51/51 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V10 game-BvnkoHh7.js (Cached Packs): 52/52 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v9IndexPath && fs.existsSync(v9IndexPath) && fs.existsSync(v9GamePath)) {
@@ -157,7 +157,7 @@ if (v9IndexPath && fs.existsSync(v9IndexPath) && fs.existsSync(v9GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v9');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v9.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v9 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V9 game-B2QFwIE6.js (Encrypted Packs): 51/51 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V9 game-B2QFwIE6.js (Encrypted Packs): 52/52 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v8IndexPath && fs.existsSync(v8IndexPath) && fs.existsSync(v8GamePath)) {
@@ -183,7 +183,7 @@ if (v8IndexPath && fs.existsSync(v8IndexPath) && fs.existsSync(v8GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v8');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v8.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v8 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V8 game-MQie0JhV.js (Chapter 3): 51/51 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V8 game-MQie0JhV.js (Chapter 3): 52/52 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v6IndexPath && fs.existsSync(v6IndexPath) && fs.existsSync(v6GamePath)) {
@@ -208,7 +208,7 @@ if (v6IndexPath && fs.existsSync(v6IndexPath) && fs.existsSync(v6GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v6');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v6.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v6 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V6 game-DVgVeXps.js (Online Co-op): 46/46 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V6 game-DVgVeXps.js (Online Co-op): 47/47 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
@@ -244,7 +244,7 @@ if (v5IndexPath && fs.existsSync(v5IndexPath) && fs.existsSync(v5GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v5');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v5.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v5 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V5 game-CBVAkQ8b.js (Dark Mode & NG+): 45/45 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V5 game-CBVAkQ8b.js (Dark Mode & NG+): 46/46 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
@@ -274,7 +274,7 @@ if (v4IndexPath && fs.existsSync(v4IndexPath) && fs.existsSync(v4GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v4');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v4.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v4 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V4 game-BR3gGfAo.js (Chapter 2): 41/41 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V4 game-BR3gGfAo.js (Chapter 2): 42/42 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
@@ -306,7 +306,7 @@ if (v3IndexPath && fs.existsSync(v3IndexPath) && fs.existsSync(v3GamePath)) {
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v3');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v3.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v3 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V3 game-BWoYfcxx.js (Hard Mode): 35/35 symbols extracted, static imports absolute, 0 syntax errors');
+  console.log('  [PASS] V3 game-BWoYfcxx.js (Hard Mode): 36/36 symbols extracted, static imports absolute, 0 syntax errors');
 }
 
 if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
@@ -357,7 +357,7 @@ if (newIndexPath && fs.existsSync(newIndexPath) && fs.existsSync(newGamePath)) {
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-new.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `all static deps absolute: ${mod.dependencySpecifiers}`);
   console.log(
-    '  [PASS] NEW game-ButFJBCY.js: 34/34 symbols extracted, static+dynamic imports absolute, 0 syntax errors'
+    '  [PASS] NEW game-ButFJBCY.js: 35/35 symbols extracted, static+dynamic imports absolute, 0 syntax errors'
   );
 } else {
   console.log('  [SKIP] set CRABHOOK_BUNDLE_DIR to verify live split bundles');
@@ -386,6 +386,6 @@ if (oldIndexPath && fs.existsSync(oldIndexPath)) {
 
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-index-old.js' });
   assert.ok(mod, 'old patched ES module parses cleanly');
-  console.log('  [PASS] OLD index-C6bPeMgK.js: 34/34 symbols extracted, 0 syntax errors');
+  console.log('  [PASS] OLD index-C6bPeMgK.js: 35/35 symbols extracted, 0 syntax errors');
 }
 }

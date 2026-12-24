@@ -1,6 +1,9 @@
-// Per-card legality guards, recoil/thorns survival simulation, and priority scoring.
+// Evaluates a single playable card in hand using core simulation modules + mode scoring rules.
 
 import { isGiftableBlockCard } from './remote.js';
+import { simulateOffense } from './core/offense.js';
+import { computeSelfHpCosts, simulateSurvival } from './core/survival.js';
+import { resolveCardReason } from './core/reasons.js';
 
 export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   const { CARDS } = S;
@@ -391,58 +394,19 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
   if ((def.id === 'x_short' || def.id === 'op_focus') && !hasFollowUpAttack) return null;
   if (def.id === 'op_twin' && !hasFollowUpAttack && !(isPurgeBoss && !alive.length)) return null;
 
+
   // Total immediate self-HP loss BEFORE/DURING card execution (conflict + unsafe + ops self-dmg + unwrap + Hard Mode bugs + Chapter 2 `cite` rules)
   const bugs = card.bugs || [];
   const hasJsonBug = bugs.includes('json');
   const hasHaltBug = bugs.includes('halt');
-  const conflictPenalty = def.id === 'conflict' ? 0 : conflictCount;
-  const opsCardTriggers = (def.type === 'attack' && b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
-  const opsSelfHp1 =
-    def.id === 'op_both'
-      ? Math.floor(playerHp / 2)
-      : def.ops && (stats.hp || 0) > 0
-        ? stats.hp
-        : 0;
-  // `op_cut`/`op_vein`/`op_share`/`op_both` call `loseHp` INSIDE `play()`, so under `op_twin` (`macro: 1`)
-  // every additional trigger costs HP AGAIN unless trigger 1 already wins/clears all enemies!
-  const opsExtraTriggerSelfHp = (() => {
-    if (opsSelfHp1 <= 0 || opsCardTriggers <= 1) return 0;
-    if (def.id === 'op_both') {
-      let hpSim = playerHp - opsSelfHp1;
-      let extra = 0;
-      for (let k = 1; k < opsCardTriggers; k++) {
-        const d = Math.floor(hpSim / 2);
-        extra += d;
-        hpSim -= d;
-      }
-      return extra;
-    }
-    return opsSelfHp1 * (opsCardTriggers - 1);
-  })();
-  const opsSelfHp = opsSelfHp1;
-  const preDamageSelfHp =
-    conflictPenalty +
-    opsSelfHp1 +
-    (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0);
-  const citeRuleSelfHp =
-    (hasRuleAtk && def.type === 'attack' ? 2 : 0) +
-    (hasRuleSkill && def.type === 'skill' ? 2 : 0) +
-    (hasRuleMany && (b.playedThisTurn || 0) >= 3 ? 3 : 0);
-  const bugPostSelfHp =
-    (bugs.includes('blood') ? 4 : 0) +
-    (bugs.includes('token') && playerGold < 3 ? 3 : 0);
-  const postDamageSelfHp = (baseId === 'unwrap' ? (stats.self || 0) : 0) + bugPostSelfHp + citeRuleSelfHp;
-  const selfHpCost = preDamageSelfHp + postDamageSelfHp;
+  const selfCosts = computeSelfHpCosts(b, ctx, { card, def, baseId, stats, bugs });
+  const { opsSelfHp, preDamageSelfHp, selfHpCost, blameCardSelfHp } = selfCosts;
 
   // Absolute no-suicide guard: `conflict`, `unsafe`, and `ops` blood cards execute `loseHp` BEFORE card damage!
   if (!H.cfg.godMode && preDamageSelfHp > 0 && playerHp <= preDamageSelfHp) return null;
   if (!H.cfg.godMode && baseId === 'unwrap' && playerHp <= selfHpCost) return null;
 
   // Guaranteed `x_blame` (`st.blame`) raw AoE reflection damage on `loseHp(..., 'card')`
-  const blameCardSelfHp =
-    opsSelfHp +
-    (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0) +
-    bugPostSelfHp;
   const blameRawAoeDmg = (b.player?.st?.blame || 0) * blameCardSelfHp;
   const blameKillsAllNow =
     blameRawAoeDmg > 0 &&
@@ -511,489 +475,71 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     return null;
   }
 
-  // Pre-compute offense lethal, wave clears, lunge interrupts, shell-crack stuns, `loopagent` 15-dmg reset, `deadlock` unlock & `mate` rage, and exact recoil!
-  let totalDmg = 0;
-  let primaryDmg = 0;
-  let killsThreat = false;
-  let clearsCurrentWave = false;
-  let killsAll = false;
-  let killsAny = false;
-  let killsNonMinion = false;
-  let killedThreatDmg = 0;
-  let mateRageExtraDmg = 0;
-  let killsLastCite = false;
-  let unlocksDeadlockCard = false;
-  let cracksIndieShell = false;
-  let cracksWrapperShell = false;
-  let flinchesSniper = false;
-  let breaksSniperCombo = false;
-  let breaksTurret = false;
-  let focusesTurret = false;
-  let resetsLoopAgent = false;
-  let preventsCloneSplit = false;
-  let interruptsLunge = false;
-  let breaksLungeCombo = false;
-  let interruptsMysql = false;
-  let stimRageStacks = 0;
-  let triggersUnrisenZombieRevive = false;
-  let revivedZombieTarget = null;
-  let benchFinishesTarget = false;
-  let recoilRaw = 0;
-  let deathBlastRaw = 0;
-  const aliveCites = alive.filter(e => enemyKind(e) === 'cite');
-  const playerBlock = b.player?.block || 0;
-  const targetCanMiss = canMissTarget(def, targetObj);
-  const cardPlayTriggers = (def.type === 'attack' && b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
-  // Number of separate `hit()` / `hitAll()` calls that each trigger `e.st.thorns` once!
-  const thornsHitsPerFoe =
-    baseId === 'gc'
-      ? junkCount * cardPlayTriggers
-      : def.id === 'x_ship'
-        ? handJunkCount * cardPlayTriggers
-        : def.id === 'fork_army' || def.id === 'ds_moe'
-          ? (stats.times || 1) * cardPlayTriggers
-          : rawCost === 'X'
-            ? Math.max(0, b.energy) * cardPlayTriggers
-            : cardPlayTriggers;
-  // Number of individual `damage()` calls per enemy (each triggers `stim.damaged` +1 pride up to 2/turn!)
-  const stimHitsPerFoe =
-    baseId === 'gc' || def.id === 'x_ship' || def.id === 'fork_army' || def.id === 'ds_moe' || rawCost === 'X'
-      ? thornsHitsPerFoe
-      : Math.max(1, stats.times || 1) * cardPlayTriggers;
-  const addStimRage = (foe, dmgToFoe, hitsToFoe) => {
-    if (!foe || foe.id !== 'stim' || (foe.high || 0) >= 2 || dmgToFoe <= 0) return;
-    const preBlk = stripsBlock(def.id) ? 0 : (foe.block || 0);
-    if (dmgToFoe <= preBlk) return;
-    const remCap = Math.max(0, 2 - (foe.high || 0));
-    const perHitEst = dmgToFoe / Math.max(1, hitsToFoe);
-    const blkHits = preBlk > 0 ? Math.min(hitsToFoe - 1, Math.floor(preBlk / Math.max(1, perHitEst))) : 0;
-    const gained = Math.min(remCap, Math.max(1, hitsToFoe - blkHits));
-    if (gained <= 0) return;
-    stimRageStacks += gained;
-    if (!foe.st?.inject && foe.move?.dmg != null) {
-      const rawTimes = typeof foe.move.times === 'function' ? foe.move.times(b, foe) : (foe.move.times || 1);
-      const effTimes = Math.max(0, Math.max(1, rawTimes) - (foe.st?.confuse || 0));
-      if (effTimes > 0) mateRageExtraDmg += gained * effTimes;
-    }
+
+  const evalCtx = {
+    card,
+    def,
+    baseId,
+    normId,
+    stats,
+    bugs,
+    hasJsonBug,
+    hasHaltBug,
+    rawCost,
+    costNum,
+    targetIdx,
+    targetObj,
+    isCloneLoopPlay,
+    blameRawAoeDmg,
+    blameKillsAllNow,
   };
-  const addMateRage = deadEnemy => {
-    // Original Dark Mode (`run.dark.raw`): killing `fan_sign`/`fan_torch` gives `painter` +1 pride!
-    if (b.run?.dark?.raw && deadEnemy?.def?.fan) {
-      const painter = alive.find(m => m !== deadEnemy && m.id === 'painter');
-      if (painter && !painter.st?.inject && painter.move?.dmg != null) {
-        const rawTimes = typeof painter.move.times === 'function' ? painter.move.times(b, painter) : (painter.move.times || 1);
-        const effTimes = Math.max(0, Math.max(1, rawTimes) - (painter.st?.confuse || 0));
-        if (effTimes > 0) mateRageExtraDmg += effTimes;
-      }
-    }
-    const mateId = deadEnemy?.def?.mate;
-    if (!mateId) return;
-    const mate = alive.find(m => m !== deadEnemy && m.id === mateId);
-    if (!mate || mate.st?.inject) return;
-    const mv = mate.move;
-    if (mv?.dmg == null) return;
-    const rawTimes = typeof mv.times === 'function' ? mv.times(b, mate) : (mv.times || 1);
-    const effTimes = Math.max(0, Math.max(1, rawTimes) - (mate.st?.confuse || 0));
-    if (effTimes > 0) mateRageExtraDmg += 3 * effTimes;
-  };
-  const imminentThreatOf = e => (isImminentFoe(e) ? getEnemyThreat(b, e) : 0);
-  if (!hasJsonBug) {
-    if (def.id === 'ds_chan') {
-      // `ds_chan` has `target: 'all'` in card data, but actually hits `times` (4) RANDOM alive enemies total!
-      const avgDmg =
-        alive.reduce((s, e) => s + estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunkCount), 0) /
-        Math.max(1, alive.length);
-      totalDmg = Math.round(avgDmg);
-      primaryDmg = totalDmg;
-      const maxThorns = Math.max(0, ...alive.map(e => e.st?.thorns || 0));
-      if (maxThorns > 0 && totalDmg > 0) recoilRaw += maxThorns * (stats.times || 4) * cardPlayTriggers;
-      if (alive.length === 1) {
-        const solo = alive[0];
-        const effHp = solo.hp + (solo.block || 0) + (solo.st?.shell || 0);
-        if (!solo.def?.ultra && totalDmg >= effHp) {
-          if (willEnemyRevive(b, solo)) {
-            if (solo.def?.zombie) {
-              triggersUnrisenZombieRevive = true;
-              revivedZombieTarget = solo;
-              if (solo.move?.maul) killedThreatDmg += imminentThreatOf(solo);
-            }
-          } else {
-            killsAny = true;
-            if (!solo.def?.minion && !solo.def?.hang && !solo.copy) killsNonMinion = true;
-            clearsCurrentWave = true;
-            if (solo.id === 'c') deathBlastRaw += 10;
-            if (enemyKind(solo) === 'cite') killsLastCite = true;
-            const th = getEnemyThreat(b, solo);
-            if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(solo); }
-          }
-        } else if (solo.st?.lunge > 0 && totalDmg >= solo.st.lunge) {
-          interruptsLunge = true;
-          killedThreatDmg += imminentThreatOf(solo);
-        }
-      }
-    } else if (def.target === 'all' && (stats.dmg != null || baseId === 'gc')) {
-      let deadCnt = 0;
-      let deadCites = 0;
-      const deadSet = new Set();
-      for (const e of alive) {
-        const d = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunkCount);
-        totalDmg += d;
-        if (e.st?.thorns && d > 0) recoilRaw += e.st.thorns * thornsHitsPerFoe;
-        if (e.id === 'redis' && !e.hole && e.block > 0 && d >= e.block) recoilRaw += 8;
-        const kind = enemyKind(e);
-        if (!e.def?.ultra && d >= e.hp + (e.block || 0) + (e.st?.shell || 0)) {
-          if (willEnemyRevive(b, e)) {
-            if (e.def?.zombie) {
-              triggersUnrisenZombieRevive = true;
-              if (!revivedZombieTarget) revivedZombieTarget = e;
-              if (e.move?.maul) killedThreatDmg += imminentThreatOf(e);
-            }
-          } else {
-            deadCnt++;
-            killsAny = true;
-            if (!e.def?.minion && !e.def?.hang && !e.copy) killsNonMinion = true;
-            deadSet.add(e);
-            if (kind === 'cite') deadCites++;
-            if (e.id === 'c') deathBlastRaw += 10;
-            if (e.st?.holding || (b.hand || []).some(c => c.lock === e.i)) unlocksDeadlockCard = true;
-            if (e.def?.hang) breaksTurret = true;
-            const th = getEnemyThreat(b, e);
-            if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(e); }
-          }
-        } else {
-          if (e.st?.lunge > 0 && d >= e.st.lunge) {
-            interruptsLunge = true;
-            killedThreatDmg += imminentThreatOf(e);
-          } else if (e === lungeFoe && canBreakLungeThisTurn && d > 0) {
-            breaksLungeCombo = true;
-          }
-          if (e.id === 'sniper' && (e.key === 'shot' || e === sniperShootingFoe)) {
-            const hpDmg = Math.max(0, d - (e.block || 0));
-            if ((e.took || 0) + hpDmg >= sniperFlinchThreshold) {
-              flinchesSniper = true;
-              killedThreatDmg += imminentThreatOf(e);
-            } else if (e === sniperShootingFoe && canFlinchSniperThisTurn && hpDmg > 0) {
-              breaksSniperCombo = true;
-            }
-          }
-          if (e.def?.hang && d > 0) focusesTurret = true;
-          if ((kind === 'indie' || kind === 'spcx') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
-            cracksIndieShell = true;
-            killedThreatDmg += imminentThreatOf(e);
-          }
-          if ((kind === 'wrapper' || kind === 'riot') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
-            cracksWrapperShell = true;
-          }
-          if (kind === 'loopagent' && (e.st?.loopn || 1) >= 2) {
-            const hpDmg = Math.max(0, d - (e.block || 0));
-            if ((e.took || 0) + hpDmg >= 15) {
-              resetsLoopAgent = true;
-              if (e.key === 'sorry' && isImminentFoe(e)) killedThreatDmg += 3 * ((e.st.loopn || 1) - 1);
-            }
-          }
-          if (e.id === 'mysql' && (e.scan ?? 0) >= 0 && (e.key === 'out' || getEnemyThreat(b, e) >= 20)) {
-            const hpDmg = Math.max(0, d - (stripsBlock(def.id) ? 0 : (e.block || 0)));
-            if ((e.scan || 0) + hpDmg >= 26) {
-              interruptsMysql = true;
-              killedThreatDmg += imminentThreatOf(e);
-            }
-          }
-          if (e.id === 'stim' && d > 0) addStimRage(e, d, stimHitsPerFoe);
-        }
-      }
-      for (const e of deadSet) {
-        if (e.def?.mate) {
-          const mate = alive.find(m => !deadSet.has(m) && m.id === e.def.mate);
-          if (mate) addMateRage(e);
-        }
-      }
-      if (aliveCites.length > 0 && deadCites >= aliveCites.length) killsLastCite = true;
-      const hasBossNonMinion = !isPurgeBoss && alive.some(e => !e.def?.minion);
-      if (deadCnt >= alive.length || (hasBossNonMinion && alive.every(e => deadSet.has(e) || e.def?.minion))) clearsCurrentWave = true;
-    } else if (def.type === 'attack' || stats.dmg != null || baseId === 'bench') {
-      primaryDmg = estimateCardDamage(b, card, def, stats, targetObj, junkCount, rawCost, handJunkCount);
-      totalDmg = primaryDmg;
-      if (def.id === 'ds_throw' && alive.length >= 2) {
-        // Also hits a random second enemy for full `dmg`!
-        const others = alive.filter(e => e !== targetObj);
-        const avgOther =
-          others.reduce((s, e) => s + estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunkCount), 0) /
-          others.length;
-        totalDmg += Math.round(avgOther);
-      }
-      if (targetObj?.st?.thorns && totalDmg > 0) {
-        recoilRaw += targetObj.st.thorns * thornsHitsPerFoe;
-      }
-      if (targetObj?.id === 'redis' && !targetObj.hole && targetObj.block > 0 && !stripsBlock(def.id) && primaryDmg >= targetObj.block) {
-        recoilRaw += 8;
-      }
-      const targetKind = enemyKind(targetObj);
-      const effHp =
-        cracksShellInstant(def.id)
-          ? (targetObj?.hp || 0)
-          : stripsBlock(def.id)
-            ? (targetObj?.hp || 0) + (targetObj?.st?.shell || 0)
-            : (targetObj?.hp || 0) + (targetObj?.block || 0) + (targetObj?.st?.shell || 0);
-      if (targetObj && !targetObj.def?.ultra && !targetCanMiss && primaryDmg >= effHp) {
-        if (willEnemyRevive(b, targetObj)) {
-          if (targetObj.def?.zombie) {
-            triggersUnrisenZombieRevive = true;
-            revivedZombieTarget = targetObj;
-            if (targetObj.move?.maul) killedThreatDmg += imminentThreatOf(targetObj);
-          }
-        } else {
-          killsAny = true;
-          if (!targetObj.def?.minion && !targetObj.def?.hang && !targetObj.copy) killsNonMinion = true;
-          if (targetObj.id === 'c') deathBlastRaw += 10;
-          if (targetKind === 'cite' && aliveCites.length === 1) killsLastCite = true;
-          if (targetObj.st?.holding || (b.hand || []).some(c => c.lock === targetObj.i)) unlocksDeadlockCard = true;
-          if (targetObj.def?.hang) breaksTurret = true;
-          const th = getEnemyThreat(b, targetObj);
-          if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(targetObj); }
-          const hasBossNonMinion = !isPurgeBoss && alive.some(e => !e.def?.minion);
-          if (alive.length === 1 || (hasBossNonMinion && alive.every(e => e === targetObj || e.def?.minion))) clearsCurrentWave = true;
-          else addMateRage(targetObj);
-        }
-      } else if (targetObj && !targetCanMiss) {
-        if (targetObj.st?.lunge > 0 && primaryDmg >= targetObj.st.lunge) {
-          interruptsLunge = true;
-          killedThreatDmg += imminentThreatOf(targetObj);
-        } else if (targetObj === lungeFoe && canBreakLungeThisTurn && primaryDmg > 0) {
-          breaksLungeCombo = true;
-        }
-        if (targetObj.id === 'sniper' && (targetObj.key === 'shot' || targetObj === sniperShootingFoe)) {
-          const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
-          if ((targetObj.took || 0) + hpDmg >= sniperFlinchThreshold) {
-            flinchesSniper = true;
-            killedThreatDmg += imminentThreatOf(targetObj);
-          } else if (targetObj === sniperShootingFoe && canFlinchSniperThisTurn && hpDmg > 0) {
-            breaksSniperCombo = true;
-          }
-        }
-        if (targetObj.def?.hang && primaryDmg > 0) focusesTurret = true;
-        const preShellBlock = stripsBlock(def.id) ? 0 : (targetObj.block || 0);
-        if ((targetKind === 'indie' || targetKind === 'spcx') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
-          cracksIndieShell = true;
-          killedThreatDmg += imminentThreatOf(targetObj);
-        }
-        if ((targetKind === 'wrapper' || targetKind === 'riot') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
-          cracksWrapperShell = true;
-        }
-        if (targetKind === 'loopagent' && (targetObj.st?.loopn || 1) >= 2) {
-          const hpDmg = Math.max(0, primaryDmg - (targetObj.block || 0));
-          if ((targetObj.took || 0) + hpDmg >= 15) {
-            resetsLoopAgent = true;
-            if (targetObj.key === 'sorry' && isImminentFoe(targetObj)) killedThreatDmg += 3 * ((targetObj.st.loopn || 1) - 1);
-          }
-        }
-        if (targetObj.id === 'mysql' && (targetObj.scan ?? 0) >= 0 && (targetObj.key === 'out' || getEnemyThreat(b, targetObj) >= 20)) {
-          const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
-          if ((targetObj.scan || 0) + hpDmg >= 26) {
-            interruptsMysql = true;
-            killedThreatDmg += imminentThreatOf(targetObj);
-          }
-        }
-        if (targetObj.id === 'stim' && primaryDmg > 0) addStimRage(targetObj, primaryDmg, stimHitsPerFoe);
-        if (targetKind === 'clonecrab' && unsplitCloneCrab && targetObj.hp >= 6 && (stats.times || 1) === 1) {
-          const hpAfter = targetObj.hp - Math.max(0, primaryDmg - (targetObj.block || 0));
-          if (hpAfter < 6) preventsCloneSplit = true;
-        }
-      }
-      // For `bench`: also check if `bench` dmg + post-halving end-of-turn raw RIIR tick finishes the target this turn!
-      if (def.id === 'bench' && targetObj && !willEnemyRevive(b, targetObj)) {
-        let remRiir = targetObj.st?.riir || 0;
-        const triggers = (b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
-        for (let i = 0; i < triggers; i++) remRiir = Math.floor(remRiir / 2);
-        const hpAfterHit = targetObj.hp - Math.max(0, totalDmg - (targetObj.block || 0));
-        if (hpAfterHit <= remRiir) {
-          benchFinishesTarget = true;
-          const th = getEnemyThreat(b, targetObj);
-          if (th > 0) killsThreat = true;
-        }
-      }
-    }
-  }
-  // `fc_debunk` (`st.joint`) deals `st.joint` AoE damage to all alive enemies on every debunked fake news card!
-  const debunkCountNow = !hasJsonBug
-    ? def.id === 'fc_retract'
-      ? fakeInAllPiles
-      : def.id === 'fc_chain'
-        ? fakeInHand
-        : (def.id === 'fc_paper' || def.id === 'fc_source') && fakeInHand > 0
-          ? 1
-          : 0
-    : 0;
-  const jointDebunkDmgPerFoe = debunkCountNow * (b.player?.st?.joint || 0);
-  if (jointDebunkDmgPerFoe > 0 && alive.length > 0) {
-    const nonUltra = alive.filter(e => !e.def?.ultra);
-    totalDmg += jointDebunkDmgPerFoe * nonUltra.length;
-    if (nonUltra.length > 0 && alive.every(e => !e.def?.ultra && !willEnemyRevive(b, e) && jointDebunkDmgPerFoe >= e.hp + (e.block || 0) + (e.st?.shell || 0))) {
-      killsAny = true;
-      if (nonUltra.some(e => !e.def?.minion && !e.def?.hang && !e.copy)) killsNonMinion = true;
-      clearsCurrentWave = true;
-    }
-  }
-  if (blameRawAoeDmg > 0 && !hasJsonBug) {
-    const nonUltra = alive.filter(e => !e.def?.ultra);
-    totalDmg += blameRawAoeDmg * nonUltra.length;
-    if (blameKillsAllNow) {
-      killsAny = true;
-      killsNonMinion = true;
-      clearsCurrentWave = true;
-    }
-  }
-  killsAll = clearsCurrentWave && !hasMoreWaves;
 
-  // Preserve RIIR stacks on healthy enemies:
-  // 1) Never detonate `bench` early while playable RIIR-stacking cards remain (unless `bench` already finishes the battle now).
-  // 2) Never halve low/medium RIIR stacks on a healthy enemy just for spare energy — let RIIR keep ticking & stacking!
-  if (def.id === 'bench' && targetObj) {
-    const curRiir = targetObj.st?.riir || 0;
-    const finishesNow = killsAll || benchFinishesTarget;
-    if (!killsAll && hasPlayableRiir) return null;
-    if (!finishesNow) {
-      const effMul = (stats.mul || 2) * (targetObj.st?.vuln ? 1.5 : 1) * (b.player?.st?.macro ? 1.5 : 1);
-      const bigStack = effMul >= 3 ? curRiir >= 12 : curRiir >= 18;
-      const bigChunk = totalDmg >= (targetObj.hp + (targetObj.block || 0)) * (effMul >= 3 ? 0.55 : 0.65);
-      if (!bigStack && !bigChunk) return null;
-    }
-  }
+  const off = simulateOffense(S, helpers, b, alive, ctx, evalCtx);
+  if (off.holdBenchEarly) return null;
+  const {
+    totalDmg,
+    primaryDmg,
+    killsThreat,
+    clearsCurrentWave,
+    killsAll,
+    killsAny,
+    killsNonMinion,
+    killsLastCite,
+    unlocksDeadlockCard,
+    cracksIndieShell,
+    cracksWrapperShell,
+    flinchesSniper,
+    breaksSniperCombo,
+    breaksTurret,
+    focusesTurret,
+    resetsLoopAgent,
+    preventsCloneSplit,
+    interruptsLunge,
+    breaksLungeCombo,
+    interruptsMysql,
+    stimRageStacks,
+    triggersUnrisenZombieRevive,
+    revivedZombieTarget,
+    benchFinishesTarget,
+    recoilRaw,
+    debunkCountNow,
+    targetCanMiss,
+    playerBlock,
+  } = off;
 
-  // Compute exact end-of-turn HP survival including thorns & `sandwich` counter-hit eating Block before enemy attacks land!
-  const reactRaw = reactTriggerNext && !killsAll ? 2 : 0;
-  const sandwichRaw = sandwichFirstAtk && def.type === 'attack' && !killsAll ? 3 : 0;
-  const flatBlockableRecoil = recoilRaw + deathBlastRaw + reactRaw + sandwichRaw;
-  const passiveCardBlock =
-    (def.kw?.includes('move') ? (b.player?.st?.own_system || 0) : 0) +
-    (card.temp && b.has?.('gpl') ? 2 : 0) +
-    (b.has?.('lambda') && costNum >= 2 ? 4 : 0) +
-    (b.has?.('dongle') && b.playedThisTurn === 2 ? 5 : 0) +
-    ((b.player?.st?.sig || 0) > 0 && b.playedThisTurn === 2 ? b.player.st.sig : 0);
-  const tCheckBlock = def.id === 't_check' ? (curBlock < 10 ? (stats.block || 0) : 0) : (stats.block || 0);
-  const archiveBlockNow = debunkCountNow * (b.player?.st?.archive || 0);
-  const cardBlockNow =
-    passiveCardBlock +
-    archiveBlockNow +
-    (hasJsonBug
-      ? 0
-      : tCheckBlock +
-        (def.id === 'lv_hedge' && b.flags?.levered ? (stats.block || 0) : 0) +
-        (stats.tb || 0) +
-        (def.id === 't_double' ? curBlock : 0) +
-        (baseId === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0) +
-        (def.id === 'x_same' ? (targetObj?.block || 0) : 0));
-  const opLeechHealNow =
-    def.id === 'op_leech' && targetObj && !hasJsonBug
-      ? Math.floor(Math.min(targetObj.hp || 0, Math.max(0, primaryDmg - (targetObj.block || 0))) / 3)
-      : 0;
-  const opReapHealNow =
-    killsNonMinion && (b.player?.st?.reap || 0) > 0 ? b.player.st.reap : 0;
-  const turretMendHealNow = breaksTurret ? (b.rule?.run?.mend || 6) : 0;
-  const cardHealNow = hasJsonBug
-    ? 0
-    : def.id === 'bankrupt'
-      ? Math.max(0, playerMaxHp - playerHp)
-      : ((def.id === 'dk_frisk' ? 0 : (stats.heal || 0)) + (stats.th || 0) + opLeechHealNow + opReapHealNow + turretMendHealNow);
-  const totalBlockPool = playerBlock + cardBlockNow;
-  const blockAfterRecoil = Math.max(0, totalBlockPool - flatBlockableRecoil);
-  const overflowRecoilHp = Math.max(0, flatBlockableRecoil - totalBlockPool);
-  // `cite.death` calls `uncite()` BEFORE `this.rules(i)` executes! So killing the last `cite` incurs 0 rule HP loss!
-  // Under `op_twin`/`macro`, trigger 2 of `op_cut`/`op_vein`/`op_share`/`op_both` runs ONLY if trigger 1 doesn't clear all enemies!
-  let singleTriggerClearsAll = false;
-  if (opsExtraTriggerSelfHp > 0 && clearsCurrentWave && alive.length === 1 && targetObj && !willEnemyRevive(b, targetObj)) {
-    const oneEffHp = stripsBlock(def.id) ? (targetObj.hp || 0) + (targetObj.st?.shell || 0) : (targetObj.hp || 0) + (targetObj.block || 0) + (targetObj.st?.shell || 0);
-    const oneDmg = def.id === 'op_both'
-      ? Math.floor(b.outgoing(opsSelfHp1 * (stats.mul || 2)) * (targetObj.st?.vuln ? 1.5 : 1))
-      : Math.floor(primaryDmg / Math.max(1, opsCardTriggers));
-    if (oneDmg >= oneEffHp) singleTriggerClearsAll = true;
-  }
-  const appliedExtraOpsHp = singleTriggerClearsAll ? 0 : opsExtraTriggerSelfHp;
-  const effectiveCiteRuleHp = killsLastCite ? 0 : citeRuleSelfHp;
-  const effectivePostSelfHp = postDamageSelfHp - citeRuleSelfHp + effectiveCiteRuleHp + appliedExtraOpsHp;
-  const effectiveSelfHpCost = preDamageSelfHp + effectivePostSelfHp;
-  const hpAfterCard = Math.min(playerMaxHp, playerHp - preDamageSelfHp - effectivePostSelfHp - overflowRecoilHp + cardHealNow);
-
-  // Estimate how much additional block can still be played with remaining energy after this card
-  let maxExtraBlockAfter = 0;
-  const remEnergyAfter = Math.max(0, b.energy - costNum);
-  if (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0) {
-    let energyBudget = remEnergyAfter;
-    const otherBlocks = [];
-    for (const oc of b.hand) {
-      if (oc === card || oc.neg || oc.bugs?.includes('json')) continue;
-      const od = CARDS[oc.id];
-      if (!od || !b.canPlay(oc)) continue;
-      const ost = getCardStats(b, oc, od);
-      const ob = (ost.block || 0) + ((od.pic || od.id) === 'matching' && b.anyAttack?.() ? (ost.b2 || 0) : 0);
-      if (ob <= 0) continue;
-      const ocst = b.cost(oc);
-      const ocNum = ocst === 'X' ? 0 : (Number(ocst) || 0);
-      if (ocNum <= energyBudget) otherBlocks.push({ ob, ocNum });
-    }
-    otherBlocks.sort((a, c) => c.ob / Math.max(0.5, c.ocNum) - a.ob / Math.max(0.5, a.ocNum));
-    for (const { ob, ocNum } of otherBlocks) {
-      if (ocNum <= energyBudget) {
-        maxExtraBlockAfter += ob;
-        energyBudget -= ocNum;
-      }
-    }
-    if (b.has?.('coroutine') && energyBudget > 0) maxExtraBlockAfter += energyBudget * 4;
-  }
-
-  // Newly spawned wave enemies start asleep (`kind: 'sleep'`), so `clearsCurrentWave` zeroes combat damage this turn,
-  // while `endTurnSelfDmg` / `rule_save` STILL apply unless `!hasMoreWaves` (`killsAll`)!
-  // `d_catch` / `op_ghost` grant `catcher` (+1 attack dodge), neutralizing the soonest imminent attacker's threat!
-  const firstDodgedThreat =
-    !clearsCurrentWave && (def.id === 'd_catch' || def.id === 'op_ghost') && !b.player?.st?.catcher
-      ? (() => {
-          const cands = alive
-            .filter(e => getEnemyThreat(b, e) > 0 && isImminentFoe(e))
-            .sort((a, c) => (Number.isFinite(a.cd) ? a.cd : 0) - (Number.isFinite(c.cd) ? c.cd : 0));
-          return cands.length ? getEnemyThreat(b, cands[0]) : 0;
-        })()
-      : 0;
-  const selfVulnBug = Boolean(bugs.includes('vuln') && !b.player?.st?.vuln && !killsAll && !clearsCurrentWave);
-  const rawRemIncoming = clearsCurrentWave
-    ? 0
-    : Math.max(0, incomingDmg - killedThreatDmg - firstDodgedThreat) + mateRageExtraDmg;
-  const vulnBugExtraDmg = selfVulnBug && rawRemIncoming > 0 ? Math.floor(rawRemIncoming * 0.5) : 0;
-  const remIncoming = rawRemIncoming + vulnBugExtraDmg;
-  const baseNodeBlock = isLiveBattle ? 0 : (b.player?.st?.node || 0);
-  const nodeEndBlock = isLiveBattle ? 0 : (baseNodeBlock + (def.id === 'st_node' ? (stats.v || 6) : 0));
-  const projectedBlockAtEnd = blockAfterRecoil + maxExtraBlockAfter;
-  const fwEndBlock = !isLiveBattle && b.has?.('firewall') && projectedBlockAtEnd === 0 ? 6 : 0;
-  const panicSellReduced =
-    panicSellEndDmg > 0
-      ? def.id === 'fc_seen' || def.id === 'fc_chain' || def.id === 'fc_retract'
-        ? panicSellEndDmg
-        : def.fake || def.id === 'fc_paper' || def.id === 'fc_source'
-          ? Math.min(
-              panicSellEndDmg,
-              Math.ceil((def.fake ? (stats.hurt || 4) : 4) * (b.flags?.front === 'panic' ? 2 : 1) * (b.has?.('foil') ? 0.5 : 1))
-            )
-          : 0
-      : 0;
-  const effectiveEndTurnSelfDmg = Math.max(0, endTurnSelfDmg - panicSellReduced);
-  const ruleSaveAfter = hasRuleSave && !killsAll && !killsLastCite ? remEnergyAfter * 3 : 0;
-  const ruleSaveBase = hasRuleSave ? Math.max(0, b.energy) * 3 : 0;
-  const projectedEndDmg = killsAll
-    ? 0
-    : effectiveEndTurnSelfDmg + ruleSaveAfter + Math.max(0, remIncoming - (projectedBlockAtEnd + fwEndBlock + nodeEndBlock));
-  const projectedHpAfterTurn = hpAfterCard - projectedEndDmg;
-  const baselineFw = !isLiveBattle && b.has?.('firewall') && playerBlock === 0 ? 6 : 0;
-  const baselineProjectedHp =
-    playerHp - endTurnSelfDmg - ruleSaveBase - Math.max(0, incomingDmg - (playerBlock + baselineFw + baseNodeBlock));
-
-  // Strict anti-suicide checks (when !godMode):
-  // 1) Never die during card execution (e.g. `c` core-dumped blast fires BEFORE `checkWin()`, `thorns` fires on hit!)
-  if (!H.cfg.godMode && !isLastStand && (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0) && hpAfterCard <= 0) return null;
-  // 2) Never let self-damage, self-vuln bug, OR thorns/redis/react recoil leave projected post-turn HP in lethal/critical range (<= 4),
-  //    EXCEPT when this card genuinely saves you from death (`projectedHpAfterTurn > 0 && projectedHpAfterTurn > baselineProjectedHp`)!
-  if (!H.cfg.godMode && !killsAll && !isLastStand && (flatBlockableRecoil > 0 || effectiveSelfHpCost > 0 || vulnBugExtraDmg > 0)) {
-    const savesLife = projectedHpAfterTurn > 0 && projectedHpAfterTurn > baselineProjectedHp;
-    if (projectedHpAfterTurn <= 4 && !savesLife) return null;
-    if (effectiveSelfHpCost > 0 && !(savesLife && baselineProjectedHp <= 0) && playerHp <= effectiveSelfHpCost + hpReserve) return null;
-  }
+  const surv = simulateSurvival(H, S, helpers, b, alive, ctx, evalCtx, off, selfCosts);
+  if (surv.blocked) return null;
+  const {
+    passiveCardBlock,
+    tCheckBlock,
+    archiveBlockNow,
+    cardBlockNow,
+    opLeechHealNow,
+    overflowRecoilHp,
+    effectiveSelfHpCost,
+    remEnergyAfter,
+    vulnBugExtraDmg,
+  } = surv;
 
   let score = 0;
   let giftAllyBlock = false;
@@ -2425,7 +1971,6 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     }
   }
 
-  let reason = 'PLAY';
   let savesForgetBlock = false;
   if (forgetThreatensBlock && !killsAll && score > 0) {
     const tCheckDraw = def.id === 't_check' ? (curBlock >= 10 ? (stats.draw || 0) : 0) : (stats.draw || 0);
@@ -2452,101 +1997,6 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card) {
     score -= 180;
   }
 
-  if (killsAll) reason = 'KILL ALL';
-  else if (clearsCurrentWave) reason = 'CLEAR WAVE';
-  else if (def.id === 'd_todo') reason = 'FINISHER';
-  else if (def.id === 'd_catch' || def.id === 'op_ghost') reason = 'DODGE HIT';
-  else if (def.id === 'op_nda') reason = 'CLEAR NDA';
-  else if (def.id === 's_plug' && ultraFoe?.key === 'raise') reason = 'UNPLUG';
-  else if (def.id === 'inj_system') reason = 'REWRITE AI';
-  else if (def.id === 'p_restore' && fallenMate) reason = 'REVIVE ALLY';
-  else if (interruptsLunge || breaksLungeCombo || interruptsMysql) reason = 'INTERRUPT';
-  else if (flinchesSniper || breaksSniperCombo) reason = 'FLINCH SNIPER';
-  else if (breaksTurret || focusesTurret) reason = 'BREAK TURRET';
-  else if (cracksIndieShell || cracksWrapperShell) reason = 'CRACK SHELL';
-  else if (def.id === 'conflict') reason = 'CLEAR CURSE';
-  else if (def.fake) reason = 'CLEAR FAKE';
-  else if (def.trade && b.live) {
-    if (def.id === 'tr_take') reason = 'TAKE PROFIT';
-    else if (def.id === 'tr_squeeze' || def.id === 'tr_spoof') reason = 'LIQUIDATE';
-    else if (def.id === 'tr_pump' || def.id === 'tr_dump') reason = b.live.her && ((def.id === 'tr_pump' ? 1 : -1) === -b.live.her.side) ? 'LIQUIDATE' : 'PUSH BET';
-    else if (def.id === 'tr_up') reason = 'BET UP';
-    else if (def.id === 'tr_down') reason = 'BET DOWN';
-    else if (def.id === 'tr_stop') reason = 'STOP LOSS';
-    else if (def.id === 'tr_iceberg') reason = 'HIDE';
-    else if (def.id === 'tr_lazy') reason = 'NO DMG';
-    else if (def.id === 'tr_halt') reason = 'HALT';
-    else if (def.id === 'tr_npe') reason = 'GLITCH AI';
-    else if (def.id === 'tr_flash') reason = 'ENERGY';
-    else if (def.id === 'tr_pure') reason = 'REWIND';
-    else if (def.id === 'tr_news') reason = 'FORECAST';
-    else reason = 'CLEAR BOTS';
-  }
-  else if (def.id === 'fc_unplug') reason = 'CANCEL FOE';
-  else if ((def.id === 'fc_paper' || def.id === 'fc_chain' || def.id === 'fc_source' || def.id === 'fc_retract') && (fakeInHand > 0 || (def.id === 'fc_retract' && fakeInAllPiles > 0))) reason = 'DEBUNK';
-  else if (def.id === 'fc_seen' && fakeInHand > 0) reason = 'NO PANIC';
-  else if (def.id === 'lv_stop' && (b.player?.st?.margin || 0) > 0) reason = 'STOP LOSS';
-  else if (def.id === 'st_halving') reason = 'HALVE HP';
-  else if (def.id === 'lq_51') reason = 'STEAL PRIDE';
-  else if (def.id === 'bankrupt') reason = 'FULL HEAL';
-  else if (daoQuorumFoe && def.type !== 'attack' && daoQuorumFoe.st?.quorum === 1) reason = 'VETO FOE';
-  else if (def.id === 'dk_frisk' && killsAny && playerHp < playerMaxHp) reason = 'KILL +HEAL';
-  else if (def.id === 'ds_upper' && killsAny) reason = 'KILL +1E';
-  else if (def.id === 'op_order' && killsAny && opOrderResetAvailable) reason = 'KILL +RESET';
-  else if (def.id === 'op_last' && killsAny) reason = `KILL +${stats.en || 1}E`;
-  else if (def.id === 'op_rush' && killsAny) reason = 'KILL +DRAW';
-  else if (unlocksDeadlockCard) reason = 'UNLOCK';
-  else if (killsThreat || killsAny || benchFinishesTarget) reason = 'KILL';
-  else if (resetsLoopAgent) reason = 'RESET LOOP';
-  else if (preventsCloneSplit) reason = 'NO SPLIT';
-  else if (stripsBlock(def.id) && (targetObj?.block || 0) >= 6) reason = 'STRIP BLOCK';
-  else if (def.id === 'op_wire' || (def.id === 'op_quiet' && (targetObj?.st?.siren || 0) > 0)) reason = 'DELAY ALARM';
-  else if (def.id === 'op_pain') reason = 'BLOOD +PRIDE';
-  else if (def.id === 'op_reap') reason = 'ON-KILL HEAL';
-  else if (def.id === 'op_four') reason = '3X 4TH ATK';
-  else if (def.id === 'op_sleeve') reason = 'GEN KNIVES';
-  else if (def.id === 'op_pop' && (targetObj?.st?.vuln || 0) > 0) reason = 'POP VULN';
-  else if (def.id === 'op_leech') reason = 'LEECH';
-  else if (def.id === 'ds_price') reason = '0-COST HAND';
-  else if (def.id === 'ds_r1' || def.id === 'op_focus') reason = '2X FOCUS';
-  else if (def.id === 'macro' || def.id === 'op_twin') reason = '2X NEXT ATK';
-  else if (def.id === 'x_blame' && hasPlayableSelfDmg) reason = 'REFLECT DMG';
-  else if (def.id === 's_audit') reason = '2X SHORT';
-  else if (normId === 'dk_generator') reason = 'RECHARGE';
-  else if (def.id === 'dk_bandage' && darkBiteCount > 0) reason = 'CLEAN BITE';
-  else if (hasUnrisenNonVulnZombie && ((stats.vuln || 0) > 0 || def.id === 'x_mock')) reason = 'ANTI-REVIVE';
-  else if (def.id === 'p_power') reason = 'GIVE ENERGY';
-  else if (def.id === 'p_canary' || def.id === 'p_review') reason = 'BUFF ALLY';
-  else if (def.id === 'p_pair') reason = 'TEAM DRAW';
-  else if (def.id === 'p_undo' && mateHasDebuff) reason = 'CLEANSE ALLY';
-  else if (mateInLethalDanger && (giftAllyBlock || def.id === 'p_ward' || def.id === 'p_undo' || def.id === 't_share' || def.id === 't_cover' || def.id === 't_anchor' || def.id === 't_freeze')) reason = 'SAVE ALLY';
-  else if (giftAllyBlock || def.id === 'p_ward' || def.id === 'p_undo') reason = 'SHIELD ALLY';
-  else if (def.id === 'p_patch') reason = 'HEAL ALLY';
-  else if (def.id === 'p_rolling' || def.id === 'p_restore') reason = 'TEAM HEAL';
-  else if (def.id === 'p_degrade' || def.id === 'p_limit') reason = 'WEAKEN FOE';
-  else if (def.id === 't_freeze') reason = 'HALF DMG';
-  else if (def.id === 't_share') reason = 'TEAM BLOCK';
-  else if (def.id === 't_cover' || def.id === 't_anchor') reason = 'TANK COVER';
-  else if (def.id === 't_double') reason = '2X BLOCK';
-  else if (def.id === 't_keep') reason = 'KEEP BLOCK';
-  else if (def.id === 'inj_roleplay' || (stats.confuse || 0) > 0) reason = 'CONFUSE';
-  else if (def.id === 'tab_copilot' || def.id === 'tab_agent' || def.id === 'tab_accept' || def.id === 'tab_prompt') reason = 'BUFF TAB';
-  else if (isCloneLoopPlay) reason = 'CLONE LOOP';
-  else if (def.id === 'clone' || def.id === 'fork_fork' || def.id === 'fork_upstream' || def.id === 'x_paste') reason = 'COPY CARD';
-  else if (def.id === 'ds_open' || def.id === 'ds_distill') reason = 'GEN CARDS';
-  else if (def.id === 'transmute') reason = 'TRANSMUTE';
-  else if (def.id === 'dk_paper' || def.id === 'hand_offline' || def.id === 'hand_masterpiece') reason = '+CRAFT';
-  else if ((stats.vuln || 0) > 0 || def.id === 'x_mock') reason = 'APPLY VULN';
-  else if (def.type === 'power') reason = 'POWER';
-  else if (savesForgetBlock) reason = 'SAVE BLOCK';
-  else if (needBlock > 0 && cardBlockNow > 0) reason = 'BLOCK';
-  else if (b.player?.st?.bond > 0 && isCoopBattle && mateNeedsBlock && cardBlockNow > 0) reason = 'SHARE BLOCK';
-  else if ((stats.en || stats.e || 0) > costNum) reason = 'ENERGY';
-  else if ((stats.draw || 0) > 0 && costNum === 0) reason = 'DRAW';
-  else if (def.rarity === 'short') reason = 'SHORT';
-  else if (totalDmg > 0) reason = 'DAMAGE';
-  else if (stats.heal > 0) reason = 'HEAL';
-  else if (def.type === 'skill') reason = 'SETUP';
-
+  const reason = resolveCardReason(b, ctx, evalCtx, off, surv, { giftAllyBlock, savesForgetBlock });
   return score > 0 ? { card, targetIdx, pickUid, score, reason, giftAllyBlock } : null;
 }

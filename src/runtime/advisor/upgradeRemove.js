@@ -48,7 +48,12 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   if (drawGain > 0) add(drawGain * 16, `+${drawGain} Draw`);
 
   const enGain = ((n1.en || 0) + (n1.e || 0) + (n1.me || 0)) - ((n0.en || 0) + (n0.e || 0) + (n0.me || 0));
-  if (enGain > 0) add(enGain * 20, `+${enGain} Energy`);
+  if (enGain > 0) {
+    add(enGain * 20, `+${enGain} Energy`);
+    if (profile.hasXCostFinisher || profile.hasCloneLoopEngine) {
+      add(8, profile.hasXCostFinisher ? 'X-Cost Fuel' : 'Loop Energy');
+    }
+  }
 
   const copyGain = ((n1.n || 0) + (n1.copies || 0) + (n1.cards || 0)) - ((n0.n || 0) + (n0.copies || 0) + (n0.cards || 0));
   if (copyGain > 0) add(copyGain * 24, `+${copyGain} Copy`);
@@ -82,14 +87,23 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
 
   const timesGain = (n1.times || 1) - (n0.times || 1);
   const suiteMul = id === 'p_suite' && (profile.weaks >= 1 || profile.vulns >= 1) ? 2 : 1;
+  const xExpectedMul =
+    def.cost === 'X' && n0.dmg != null
+      ? (profile.hasEnergyCycleEngine || (profile.hasCloneLoopEngine && profile.zeroEnergyCards >= 1) ? 6 : profile.energies >= 2 ? 4 : 3)
+      : 1;
   const avgRange0 = n0.lo != null && n0.hi != null ? (n0.lo + n0.hi) / 2 : 0;
   const avgRange1 = n1.lo != null && n1.hi != null ? (n1.lo + n1.hi) / 2 : avgRange0;
-  const dmg0 = (n0.dmg || avgRange0) * (n0.times || 1) * suiteMul;
-  const dmg1 = (n1.dmg || avgRange1) * (n1.times || 1) * suiteMul;
+  const dmg0 = (n0.dmg || avgRange0) * (n0.times || 1) * suiteMul * xExpectedMul;
+  const dmg1 = (n1.dmg || avgRange1) * (n1.times || 1) * suiteMul * xExpectedMul;
   const isAoe = def.target === 'all';
   const effDmgGain = (dmg1 - dmg0) * (isAoe ? 1.55 : 1);
   if (timesGain > 0) add(timesGain * 20, `+${timesGain} Hit`);
-  if (effDmgGain > 0) add(Math.min(26, effDmgGain * 1.35), `+${Math.round(dmg1 - dmg0)} Dmg`);
+  if (effDmgGain > 0) {
+    const perHitDelta = Math.round((n1.dmg || 0) - (n0.dmg || 0));
+    const dmgLabel =
+      def.cost === 'X' && perHitDelta > 0 ? `+${perHitDelta}/X Dmg` : `+${Math.round(dmg1 - dmg0)} Dmg`;
+    add(Math.min(def.cost === 'X' ? 32 : 26, effDmgGain * 1.35), dmgLabel);
+  }
 
   const blkGain = ((n1.block || 0) + (n1.tb || 0) + (n1.b2 || 0) + (n1.mb || 0)) - ((n0.block || 0) + (n0.tb || 0) + (n0.b2 || 0) + (n0.mb || 0));
   if (blkGain > 0) {

@@ -194,6 +194,93 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
       const st = getCardStats(b, c, d);
       return (st.block || 0) > 0;
     });
+  const hasDrawableCards =
+    (b.far ? ((b.drawCount || 0) + (b.discardCount || 0)) : ((b.draw_?.length || 0) + (b.discard?.length || 0))) > 0;
+  const getImmediateEnergyGain = (card, def, st) => {
+    if (!def || def.id === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last') return 0;
+    if (def.id === 'op_tempo') return b.flags?.hits || 0;
+    return (st?.en || st?.e || 0);
+  };
+  const xCostFinishersInHand = b.hand.filter(c => {
+    if (!c || c.neg || helpers.isCardLocked(b, c)) return false;
+    const d = CARDS[c.id];
+    if (!d || d.cost !== 'X' || b.cost(c) !== 'X') return false;
+    if (d.id === 's_prompt') return alive.some(e => e.def?.ultra);
+    return alive.some(e => !e.def?.ultra);
+  });
+  const hasXCostInHand = xCostFinishersInHand.length > 0;
+  const hasUnlethalXCostInHand = xCostFinishersInHand.some(c => {
+    const d = CARDS[c.id];
+    const st = getCardStats(b, c, d);
+    if (d.id === 's_prompt') {
+      const ultra = alive.find(e => e.def?.ultra);
+      if (!ultra) return false;
+      const curVal = b.flags?.val?.v ?? 100;
+      const mul = b.player?.st?.audit ? 2 : 1;
+      return b.energy * (st.pct || 6) * mul < curVal;
+    }
+    const nonUltra = alive.filter(e => !e.def?.ultra);
+    if (!nonUltra.length) return false;
+    if (b.energy <= 0) return true;
+    if (d.target === 'all') {
+      return nonUltra.some(
+        e =>
+          helpers.estimateCardDamage(b, c, d, st, e, junkCount, 'X', handJunkCount) <
+          e.hp + (e.block || 0) + (e.st?.shell || 0)
+      );
+    }
+    const target = nonUltra.reduce(
+      (best, e) => (e.hp + (e.block || 0) + (e.st?.shell || 0) > best.hp + (best.block || 0) + (best.st?.shell || 0) ? e : best),
+      nonUltra[0]
+    );
+    return (
+      nonUltra.length > 1 ||
+      helpers.estimateCardDamage(b, c, d, st, target, junkCount, 'X', handJunkCount) <
+        target.hp + (target.block || 0) + (target.st?.shell || 0)
+    );
+  });
+  let pileMaxEnergyGain = 0;
+  let pileHasCloneOrAmp = false;
+  const inspectCycleCard = c => {
+    if (!c || c.neg) return;
+    const d = CARDS[c.id];
+    if (!d || d.type === 'junk' || d.kw?.includes('unplayable')) return;
+    if (d.id === 'clone' || d.id === 'fork_fork' || d.id === 'macro' || d.id === 'op_twin' || d.id === 'ds_r1' || d.id === 'op_focus') {
+      pileHasCloneOrAmp = true;
+    }
+    const st = getCardStats(b, c, d);
+    const en = getImmediateEnergyGain(c, d, st);
+    if (en <= 0) return;
+    const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
+    const cNum = typeof baseC === 'number' ? baseC : 0;
+    const isSelfBleed = d.id === 'leak' || d.id === 'lv_margin' || d.id === 'op_adren';
+    if (isSelfBleed && !H.cfg.godMode && playerHp <= hpReserve + (st.hp || 3) + 4) return;
+    if (d.id === 'lq_flash' && !H.cfg.godMode && !hasXCostInHand) return;
+    const net = en - cNum;
+    if (net > pileMaxEnergyGain) pileMaxEnergyGain = net;
+  };
+  if (b.far) {
+    if (hasDrawableCards && Array.isArray(b.runDeck)) {
+      for (const c of b.runDeck) inspectCycleCard(c);
+    }
+  } else {
+    for (const c of b.draw_ || []) inspectCycleCard(c);
+    for (const c of b.discard || []) inspectCycleCard(c);
+  }
+  const hasNetEnergyInHand = b.hand.some(c => {
+    if (!c || c.neg || !b.canPlay(c)) return false;
+    const d = CARDS[c.id];
+    if (!d) return false;
+    const cst = b.cost(c);
+    if (cst === 'X') return false;
+    const st = getCardStats(b, c, d);
+    return getImmediateEnergyGain(c, d, st) > (Number(cst) || 0);
+  });
+  const hasSafeEnergyCycleInDeck = Boolean(
+    !isLiveBattle &&
+      hasXCostInHand &&
+      (pileMaxEnergyGain >= 1 || hasNetEnergyInHand || (hasDrawableCards && pileHasCloneOrAmp))
+  );
   const playableNonJunkCount = b.hand.filter(c => {
     const d = CARDS[c.id];
     return d && d.type !== 'junk' && !c.neg && b.canPlay(c);
@@ -242,6 +329,13 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     hasPlayableFreeDraw,
     hasZeroCostInDeck,
     hasPlayableBlock,
+    hasDrawableCards,
+    hasXCostInHand,
+    hasUnlethalXCostInHand,
+    pileMaxEnergyGain,
+    pileHasCloneOrAmp,
+    hasSafeEnergyCycleInDeck,
+    xCostHoldLimit: b.far ? 32 : 68,
     playableNonJunkCount,
     activeModes: [],
   };

@@ -167,9 +167,19 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       const urgentBlk = needBlock >= 10 || (co.tankSoakNeed || 0) >= 10 || co.mateInLethalDanger;
       val += blk * (urgentBlk ? 3.2 : (needBlock > 0 || (co.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7));
     }
-    const en = d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last' ? 0 : (st.en || st.e || st.me || 0);
+    const en =
+      d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last'
+        ? 0
+        : d.id === 'op_tempo'
+          ? (b.flags?.hits || 0)
+          : (st.en || st.e || st.me || 0);
     const draw = Math.min((st.draw || 0) + (st.td || 0), Math.max(1, freeHandSlots));
     val += en * 34 + draw * 26;
+    if (ctx?.hasUnlethalXCostInHand && en > 0 && !(st.me && !st.en && !st.e)) {
+      const aoeFoes = b.hand.some(h => h.id === 'fearless' && !h.neg) ? Math.min(3, Math.max(1, alive.filter(e => !e.def?.ultra).length)) : 1;
+      val += en * (48 + (aoeFoes - 1) * 16);
+      if (draw === 0 && b.hand.length >= 7 && ctx.hasDrawableCards) val += 35;
+    }
     if (st.craft) val += st.craft * (b.run?.dark ? 28 : 18);
     if (st.down) val += st.down * (needBlock > 0 || (ctx?.incomingDmg || 0) > 0 ? 22 : 12);
     if (st.riir) val += st.riir * (d.target === 'all' ? Math.max(1, alive.length) : (st.times || 1)) * 7;
@@ -266,10 +276,27 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       }
       // Value-based selection across non-loop targets (allows `clone` -> `fork_upstream`, blocks `clone`/`fork_fork`/`transmute`)
       const scored = [];
+      const xPumpOnly = Boolean(superLoopPick === 'payload' && ctx?.cloneLoop?.xCostSuperPumpActive);
+      const drawTutorOnly = Boolean(superLoopPick === 'payload' && ctx?.cloneLoop?.hasSuperLoopDrawTutor);
       for (const c of others) {
         if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'transmute') continue;
         if (c.id === 'fork_upstream' && def.id !== 'clone') continue;
         if (superLoopPick === 'payload' && (c.id === 'fork_upstream' || CARDS?.[c.id]?.type === 'power')) continue;
+        if (xPumpOnly) {
+          const cd = CARDS?.[c.id];
+          const cst = cd ? getCardStats(b, c, cd) : {};
+          const cEn =
+            !cd || cd.id === 'later' || cd.id === 'dk_shutdown' || cd.id === 'dk_nap' || cd.id === 'ds_upper' || cd.id === 'op_last'
+              ? 0
+              : cd.id === 'op_tempo'
+                ? (b.flags?.hits || 0)
+                : (cst.en || cst.e || 0);
+          if (cEn <= 0) continue;
+        } else if (drawTutorOnly) {
+          const cd = CARDS?.[c.id];
+          const cst = cd ? getCardStats(b, c, cd) : {};
+          if (!cd || cd.id === 'd_npm' || (cst.draw || 0) < 2) continue;
+        }
         const v = evalCopyTargetValue(b, c, ctx);
         if (v > 0) scored.push({ c, v });
       }

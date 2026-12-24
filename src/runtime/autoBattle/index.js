@@ -24,6 +24,7 @@ export function createAutoBattle(H, S, env = {}) {
   let autoPlaysThisTurn = 0;
   let autoUnendsThisTurn = 0;
   let turnUsedCloneLoop = false;
+  let turnUsedEnergyCycle = false;
   let lastUnendSig = '';
   let lastPickHint = null;
   let pendingRemote = null;
@@ -256,12 +257,18 @@ export function createAutoBattle(H, S, env = {}) {
         cl.cloneForkSuperActive ||
         (exhaustSoFar >= 6 && b.hand.some(c => c.temp))
     );
+    const hadEnergyCycleThisTurn = Boolean(
+      (sameTurn && turnUsedEnergyCycle) || ctx.hasSafeEnergyCycleInDeck
+    );
     const maxPlaysLimit =
-      cl.cloneLoopDirectKill || cl.cloneForkSuperActive
+      cl.cloneLoopDirectKill || cl.cloneForkSuperActive || cl.cloneLoopThermalXCost
         ? (b.far ? 60 : 140)
-        : hadCloneLoopThisTurn
-          ? (b.far ? 36 : 56)
-          : MAX_PLAYS_PER_TURN;
+        : hadEnergyCycleThisTurn
+          ? (b.far ? 36 : 72)
+          : hadCloneLoopThisTurn
+            ? (b.far ? 36 : 56)
+            : MAX_PLAYS_PER_TURN;
+    ctx.xCostHoldLimit = Math.max(4, maxPlaysLimit - 4);
     if (!isRealtimeBattle && playsThisTurn >= maxPlaysLimit) {
       return finalizeAction({ type: 'end', reason: endReason() });
     }
@@ -540,10 +547,14 @@ export function createAutoBattle(H, S, env = {}) {
       autoPlaysThisTurn = 0;
       autoUnendsThisTurn = 0;
       turnUsedCloneLoop = false;
+      turnUsedEnergyCycle = false;
       lastUnendSig = '';
     }
     if (action.reason === 'CLONE LOOP' || action.reason === 'GEN LOOP') {
       turnUsedCloneLoop = true;
+    }
+    if (action.reason === 'ENERGY' || action.reason === 'DRAW' || (rawB.energy || 0) >= 6) {
+      turnUsedEnergyCycle = true;
     }
 
     const markRemoteSent = (extra = {}) => {

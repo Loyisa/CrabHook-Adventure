@@ -1482,6 +1482,274 @@ export async function run() {
   ab.ch3 = false;
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
+  // 23) Energy-Stack Cycle & Clone Super-Loop -> `fearless` (`无畏并发`) / `lv_ape` One-Shot!
+  autoCards.x_token = { id: 'x_token', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { en: 2 }, up: { en: 3 } };
+  autoCards.x_dump = { id: 'x_dump', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', ai: true, kw: [], n: { draw: 4 }, up: { draw: 5 } };
+  autoCards.baozi = { id: 'baozi', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'neutral', kw: [], n: { draw: 2 }, up: { draw: 3 } };
+  autoCards.lv_ape = { id: 'lv_ape', type: 'attack', target: 'enemy', cost: 'X', rarity: 'rare', school: 'lever', kw: [], n: { dmg: 9 }, up: { dmg: 12 } };
+  autoCards.clone.cost = 1;
+  autoCards.clone.up = { cost: 0 };
+  autoCards.zero_cost.up = { draw: 4 };
+  autoCards.macro.cost = 1;
+  autoCards.macro.up = { cost: 0 };
 
-  console.log('  [PASS] all 268 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
+  const origPlay = ab.play.bind(ab);
+  let simUid = 9000;
+  const runEnergySim = ({ bossHp, hand, draw = [], relics = [], waves = [], maxSteps = 150 }) => {
+    ab.turn += 1;
+    ab.energy = 3;
+    ab.maxEnergy = 3;
+    ab.over = null;
+    ab.flags = {};
+    ab.playedThisTurn = 0;
+    ab.relics = new Set(relics);
+    ab.waves = waves.slice();
+    ab.player = { hp: 60, maxHp: 75, block: 0, st: {} };
+    ab.enemies = [{ i: 0, id: 'boss', hp: bossHp, maxHp: bossHp, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+    ab.hand = hand.map(c => ({ ...c }));
+    ab.draw_ = draw.map(c => ({ ...c }));
+    ab.discard = [];
+    ab.exhaust = [];
+    ab.played = [];
+    abv.ended = 0;
+    let maxEnergySeen = ab.energy;
+    let fearlessFireEnergy = 0;
+    let steps = 0;
+    const drawN = n => {
+      for (let i = 0; i < n; i++) {
+        if (ab.hand.length >= 10) return;
+        if (!ab.draw_.length) {
+          if (!ab.discard.length) return;
+          ab.draw_ = ab.discard.splice(0).reverse();
+        }
+        ab.hand.push(ab.draw_.pop());
+      }
+    };
+    ab.play = (uid, target, pickUid) => {
+      const idx = ab.hand.findIndex(c => c.uid === uid);
+      if (idx < 0) return false;
+      const c = ab.hand.splice(idx, 1)[0];
+      const d = autoCards[c.id];
+      const st = c.up && d.up ? { ...d.n, ...d.up } : { ...d.n };
+      const cst = ab.cost(c);
+      const xVal = cst === 'X' ? ab.energy : 0;
+      const spent = cst === 'X' ? ab.energy : (Number(cst) || 0);
+      ab.energy -= spent;
+      ab.playedThisTurn++;
+      if (ab.has('thermal') && ab.playedThisTurn % 10 === 0) ab.energy += 1;
+      const timesMul = d.type === 'attack' && ab.player.st.macro ? 2 : 1;
+      if (d.type === 'attack' && ab.player.st.macro) ab.player.st.macro--;
+      if (d.id === 'clone') {
+        const tgt = ab.hand.find(x => x.uid === pickUid);
+        if (tgt && ab.hand.length < 10) ab.hand.push({ ...tgt, uid: ++simUid, free: true, temp: true });
+      } else if (d.id === 'fork_fork') {
+        const tgt = ab.hand.find(x => x.uid === pickUid);
+        for (let k = 0; k < (st.copies || 1); k++) {
+          if (tgt && ab.hand.length < 10) ab.hand.push({ ...tgt, uid: ++simUid, free: true, temp: true });
+        }
+      } else if (d.id === 'fearless') {
+        fearlessFireEnergy = xVal;
+        const dmg = st.dmg * xVal * timesMul;
+        for (const e of ab.alive()) {
+          e.hp = Math.max(0, e.hp - dmg);
+          if (e.hp <= 0) e.alive = false;
+        }
+        if (!ab.alive().length) ab.over = 'win';
+      } else if (d.id === 'macro') {
+        ab.player.st.macro = (ab.player.st.macro || 0) + 1;
+      } else {
+        if (st.en) ab.energy += st.en;
+        if (st.e) ab.energy += st.e;
+        if (st.block) ab.player.block += st.block;
+        if (st.draw) drawN(st.draw);
+        if (st.dmg && ab.enemies[target]?.alive) {
+          ab.enemies[target].hp = Math.max(0, ab.enemies[target].hp - st.dmg * timesMul);
+          if (ab.enemies[target].hp <= 0) {
+            ab.enemies[target].alive = false;
+            if (!ab.alive().length) ab.over = 'win';
+          }
+        }
+      }
+      if (c.temp || d.kw?.includes('move') || d.kw?.includes('exhaust')) ab.exhaust.push(c);
+      else ab.discard.push(c);
+      maxEnergySeen = Math.max(maxEnergySeen, ab.energy);
+      ab.played.push({ id: c.id, uid, target, pickUid, energyAfter: ab.energy });
+      return true;
+    };
+    const prevAuto = autoH.cfg.autoBattle;
+    autoH.cfg.autoBattle = true;
+    while (!ab.over && abv.ended === 0 && steps < maxSteps) {
+      if (!autoApi.stepAutoBattle()) break;
+      steps++;
+    }
+    autoH.cfg.autoBattle = prevAuto;
+    ab.play = origPlay;
+    ab.playedThisTurn = 0;
+    return { over: ab.over, ended: abv.ended, maxEnergySeen, fearlessFireEnergy, steps, bossHpLeft: ab.enemies[0].hp, played: ab.played };
+  };
+
+  //   23a) Super-Loop (`2x clone+` + `fork_fork+` + `coffee+` + `fearless+`, NO non-X attacks!) stacks 23+ energy & one-shots 250 HP boss!
+  let sim = runEnergySim({
+    bossHp: 250,
+    hand: [
+      { uid: 720, id: 'clone', up: true },
+      { uid: 721, id: 'clone', up: true },
+      { uid: 722, id: 'fork_fork', up: true },
+      { uid: 723, id: 'coffee', up: true },
+      { uid: 724, id: 'fearless', up: true },
+    ],
+  });
+  assert.equal(sim.over, 'win', 'Super-Loop + coffee+ + fearless+ one-shots 250 HP boss without any non-X attack in hand');
+  assert.ok(sim.fearlessFireEnergy >= 23, `stacked >=23E before firing fearless+ (got ${sim.fearlessFireEnergy}E)`);
+
+  //   23b) Super-Loop `zero_cost+` Tutor -> draws `coffee+` + `fearless+` -> switches to energy stacking -> one-shots 200 HP boss!
+  sim = runEnergySim({
+    bossHp: 200,
+    hand: [
+      { uid: 730, id: 'clone', up: true },
+      { uid: 731, id: 'clone', up: true },
+      { uid: 732, id: 'fork_fork', up: true },
+      { uid: 733, id: 'zero_cost', up: true },
+    ],
+    draw: [
+      { uid: 734, id: 'println' },
+      { uid: 735, id: 'borrowck' },
+      { uid: 736, id: 'coffee', up: true },
+      { uid: 737, id: 'fearless', up: true },
+    ],
+  });
+  assert.equal(sim.over, 'win', 'Super-Loop tutors combo pieces with temp zero_cost+, then stacks energy & kills 200 HP boss with fearless+');
+  assert.ok(sim.fearlessFireEnergy >= 19, `zero_cost tutor -> energy stack fired fearless+ at >=19E (got ${sim.fearlessFireEnergy}E)`);
+
+  //   23c) Thin-deck Cycle Loop (`zero_cost+` thins deck -> `x_dump` + `baozi` + `x_token+` + `coffee+` -> `fearless+`, NO `fork_fork+`!) stacks 20+ energy & kills 220 HP boss!
+  sim = runEnergySim({
+    bossHp: 220,
+    hand: [
+      { uid: 740, id: 'zero_cost', up: true },
+      { uid: 741, id: 'x_dump' },
+      { uid: 742, id: 'fearless', up: true },
+    ],
+    draw: [
+      { uid: 743, id: 'baozi' },
+      { uid: 744, id: 'borrowck' },
+      { uid: 745, id: 'coffee', up: true },
+      { uid: 746, id: 'x_token', up: true },
+    ],
+  });
+  assert.equal(sim.over, 'win', 'thin-deck zero_cost+ + x_dump + baozi + x_token+ cycle stacks 20+ energy and one-shots 220 HP boss with fearless+');
+  assert.ok(sim.fearlessFireEnergy >= 20, `thin-deck cycle fired fearless+ at >=20E (got ${sim.fearlessFireEnergy}E)`);
+
+  //   23d) Unreachable 9999 HP boss: cycle stops cleanly before maxPlaysLimit and STILL fires stacked `fearless+` (never wastes 30+ energy!)
+  sim = runEnergySim({
+    bossHp: 9999,
+    hand: [
+      { uid: 750, id: 'x_token', up: true },
+      { uid: 751, id: 'x_dump' },
+      { uid: 752, id: 'fearless', up: true },
+    ],
+    draw: [{ uid: 753, id: 'baozi', up: true }],
+  });
+  assert.ok(sim.fearlessFireEnergy >= 30, `unreachable-HP headroom cutoff fires fearless+ with >=30E instead of ending turn (got ${sim.fearlessFireEnergy}E)`);
+  assert.ok(sim.bossHpLeft <= 9999 - 330, 'dealt massive stacked AoE damage before ending turn');
+
+  //   23e) Multi-wave (`hasMoreWaves = true`): Super-Loop stops once `fearless+` clears the current wave instead of looping forever!
+  ab.turn += 1;
+  ab.over = null;
+  ab.waves = [['next_wave']];
+  ab.energy = 10;
+  ab.enemies = [{ i: 0, id: 'e0', hp: 100, maxHp: 100, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.hand = [
+    { uid: 760, id: 'clone', up: true },
+    { uid: 761, id: 'clone', up: true },
+    { uid: 762, id: 'fork_fork', up: true },
+    { uid: 763, id: 'coffee', up: true },
+    { uid: 764, id: 'fearless', up: true },
+  ];
+  ab.draw_ = [];
+  ab.discard = [];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fearless', 'Super-Loop stops pumping energy once fearless+ already clears current wave in multi-wave battle');
+  assert.equal(hint.reason, 'CLEAR WAVE', 'labels wave-clearing fearless+ as CLEAR WAVE');
+  ab.waves = [];
+
+  //   23f) Hand-10 unjam during Super-Loop energy stack: plays non-draw filler (`println`) BEFORE firing non-lethal `fearless+`!
+  ab.turn += 1;
+  ab.energy = 9;
+  ab.enemies = [{ i: 0, id: 'boss', hp: 250, maxHp: 250, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.hand = [
+    { uid: 770, id: 'clone', up: true },
+    { uid: 771, id: 'fork_fork', up: true },
+    { uid: 772, id: 'fork_fork', up: true },
+    { uid: 773, id: 'coffee', up: true },
+    { uid: 774, id: 'fearless', up: true },
+    { uid: 775, id: 'println' },
+    { uid: 776, id: 'println' },
+    { uid: 777, id: 'println' },
+    { uid: 778, id: 'println' },
+    { uid: 779, id: 'println' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'println', 'plays non-draw filler to drop 10-card hand to 9 and unjam Super-Loop instead of firing premature fearless+');
+
+  //   23g) `clone+` <-> `clone+` + `thermal` relic pumps PAST 4E for `fearless+`!
+  ab.turn += 1;
+  ab.relics = new Set(['thermal']);
+  ab.energy = 5;
+  ab.enemies = [{ i: 0, id: 'boss', hp: 140, maxHp: 140, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.hand = [
+    { uid: 780, id: 'clone', up: true },
+    { uid: 781, id: 'clone', up: true },
+    { uid: 782, id: 'fearless', up: true },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'clone', 'thermal + 2x clone+ keeps pumping energy past 4E for fearless+');
+  assert.equal(hint.reason, 'CLONE LOOP', 'labels thermal + X-cost clone pump as CLONE LOOP');
+  ab.relics = new Set();
+
+  //   23h) DAG Ordering: 1E `clone` BEFORE 0E `coffee` (Move!), 1E `macro` BEFORE 5E `fearless` (but NOT at 2E!), non-draw `x_token+` preferred over `coffee+` at hand>=7!
+  ab.turn += 1;
+  ab.energy = 1;
+  ab.enemies = [{ i: 0, id: 'e0', hp: 120, maxHp: 120, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.hand = [{ uid: 785, id: 'clone' }, { uid: 786, id: 'coffee' }, { uid: 787, id: 'fearless' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'clone', '1E clone plays BEFORE 0E Move coffee so coffee is cloned instead of exhausted first');
+  assert.equal(hint.pickUid, 786, '1E clone picks coffee');
+
+  ab.energy = 5;
+  ab.hand = [{ uid: 788, id: 'macro' }, { uid: 789, id: 'fearless' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'macro', '1E macro plays BEFORE 5E fearless (4E x 2 = 64 dmg > 5E = 40 dmg)');
+
+  ab.energy = 1;
+  ab.enemies[0].hp = 8;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'fearless', 'plays lethal 1E fearless directly instead of stalling on macro');
+  ab.enemies[0].hp = 120;
+
+  ab.energy = 3;
+  ab.draw_ = [{ uid: 799, id: 'println' }];
+  ab.hand = [
+    { uid: 790, id: 'clone', up: true },
+    { uid: 791, id: 'coffee', up: true },
+    { uid: 792, id: 'x_token', up: true },
+    { uid: 793, id: 'fearless', up: true },
+    { uid: 794, id: 'println' },
+    { uid: 795, id: 'println' },
+    { uid: 796, id: 'println' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'clone', '0E clone+ copies energy engine before playing it');
+  assert.equal(hint.pickUid, 792, 'prefers non-drawing +3E x_token+ over +2E draw coffee+ at 7-card hand with fearless+');
+
+  // Restore shared fixture mutations
+  autoCards.clone.cost = 0;
+  delete autoCards.clone.up;
+  autoCards.macro.cost = 0;
+  delete autoCards.macro.up;
+  ab.draw_ = [];
+  ab.discard = [];
+  ab.relics = new Set();
+
+
+  console.log('  [PASS] all 286 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
 }

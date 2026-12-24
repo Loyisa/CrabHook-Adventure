@@ -195,7 +195,9 @@ export const ch1HardMode = {
       return 'ch1:x-reset-skip';
     }
     if (def.id === 'x_heal' && ctx.playerHp >= ctx.playerMaxHp) return 'ch1:full-hp-heal';
-    if (((baseId === 'zero_cost' || def.id === 'x_dump' || def.id === 'd_npm') && freeHandSlots < 2) || (baseId === 'baozi' && freeHandSlots < 1)) {
+    const pileSize = b.far ? ((b.drawCount || 0) + (b.discardCount || 0)) : ((b.draw_?.length || 0) + (b.discard?.length || 0));
+    const canDrawAll = freeHandSlots >= 1 && pileSize > 0 && pileSize <= freeHandSlots;
+    if (((baseId === 'zero_cost' || def.id === 'x_dump' || def.id === 'd_npm') && freeHandSlots < 2 && !canDrawAll) || (baseId === 'baozi' && freeHandSlots < 1)) {
       return 'ch1:hand-full-draw';
     }
     if (def.id === 'static_life' && b.player?.st?.static_life) return 'ch1:static-life-dup';
@@ -545,12 +547,86 @@ export const ch1HardMode = {
       before: a => Boolean((a.def.kw?.includes('move') || a.def.kw?.includes('exhaust')) && a.def.id !== 'd_rm' && a.def.id !== 's_audit' && !a.def.fake),
       after: c => c.def.id === 'drop' || c.def.id === 'raii',
     },
+    // Wave-clearing `X`-cost (`fearless` / `lv_ape`) fires immediately in multi-wave battles instead of burning energy/clone cards into Wave 1 overkill
+    {
+      id: 'ch1:xcost-waveclear-first',
+      priority: 89,
+      inheritScore: true,
+      before: a => Boolean(a.rawCost === 'X' && a.off?.clearsCurrentWave && !a.off?.killsAll),
+      after: c => !c.off?.killsAll && !c.off?.clearsCurrentWave && c.def.id !== 'd_todo',
+      requireAffordBoth: false,
+    },
     // Urgent block before `X`-cost energy drain (`fearless`)
     {
       id: 'ch1:block-before-xcost',
       priority: 78,
       before: (a, ctx) => ctx.needBlock > 0 && a.blockGain > 0 && a.rawCost !== 'X',
       after: (c, ctx) => ctx.needBlock > 0 && c.rawCost === 'X',
+      requireAffordBoth: false,
+    },
+    // Net-positive energy generators (`coffee`, `x_token`, `dk_bios`, `ds_think`, `op_tempo`, etc.) play BEFORE non-lethal `X`-cost drainers
+    {
+      id: 'ch1:energy-before-xcost',
+      priority: 84,
+      inheritScore: true,
+      before: (a, ctx) => {
+        if (ctx.autoPlaysThisTurn >= (ctx.xCostHoldLimit ?? 21)) return false;
+        if (a.rawCost === 'X' || a.hasHaltBug) return false;
+        const id = a.def.id;
+        if (id === 'later' || id === 'dk_shutdown' || id === 'dk_nap' || id === 'ds_upper' || id === 'op_last') return false;
+        const en = id === 'op_tempo' ? (ctx.b.flags?.hits || 0) : (a.stats.en || a.stats.e || 0);
+        return en > a.costNum;
+      },
+      after: c => c.rawCost === 'X' && !c.off?.killsAll && !c.off?.clearsCurrentWave,
+      requireAffordBoth: false,
+    },
+    // Attack amplifiers (`macro`, `op_twin`, `ds_r1`, `op_focus`, `deprecated`, `x_mock`, `d_btw`, `x_readme`, `lq_add`) & copies play BEFORE non-lethal `X`-cost
+    {
+      id: 'ch1:amp-before-xcost',
+      priority: 76,
+      inheritScore: true,
+      before: (a, ctx) => {
+        if (ctx.autoPlaysThisTurn >= (ctx.xCostHoldLimit ?? 21)) return false;
+        if (a.rawCost === 'X' || a.hasHaltBug || a.score <= 0) return false;
+        const id = a.def.id;
+        if (id === 'macro' || id === 'op_twin' || id === 'ds_r1' || id === 'op_focus') {
+          return a.costNum === 0 || ctx.b.energy >= a.costNum + 2;
+        }
+        if (id === 'clone' || id === 'fork_fork') {
+          return a.pickUid != null && (a.costNum === 0 || ctx.b.energy >= a.costNum + 1);
+        }
+        if (id === 'd_btw' || id === 'x_readme' || id === 'lq_add') {
+          return a.costNum === 0 || ctx.b.energy >= a.costNum + 2;
+        }
+        return false;
+      },
+      after: c => c.rawCost === 'X' && c.def.type === 'attack' && !c.off?.killsAll && !c.off?.clearsCurrentWave,
+      requireAffordBoth: true,
+    },
+    // Free draw (`zero_cost`, `baozi`, `dk_manual`, `ds_think`, `coffee`, etc.) & net-positive paid cycle draw (`x_dump` -> `x_token`/`coffee+`) play BEFORE non-lethal `X`-cost
+    {
+      id: 'ch1:draw-before-xcost',
+      priority: 72,
+      inheritScore: true,
+      before: (a, ctx) => {
+        if (ctx.autoPlaysThisTurn >= (ctx.xCostHoldLimit ?? 21)) return false;
+        if (!ctx.hasDrawableCards || a.rawCost === 'X' || a.hasHaltBug || a.effectiveDraw <= 0) return false;
+        if (a.def.id === 'd_npm' && ctx.b.hand.length >= 8) return false;
+        const m = ctx.ch1Hard;
+        const hasUnsafeLoopFoe =
+          ctx.ch2?.hasRuleSkill ||
+          ctx.ch2?.hasRuleMany ||
+          ctx.ch3?.hasQuantHft ||
+          ctx.alive.some(e => (e.id === 'react' && !e.st?.paused) || e.id === 'bsod');
+        if (hasUnsafeLoopFoe && !ctx.b.has?.('gpl') && a.costNum > 0) return false;
+        if (a.costNum === 0) return !hasUnsafeLoopFoe || a.effectiveDraw >= 2;
+        if (a.costNum === 1 && (!ctx.hasPlayableBlock || ctx.b.energy >= 2) && !ctx.isLiveBattle) {
+          if (ctx.ch2?.hasGradientFoe || ctx.ch3?.hasFeedFoe) return ctx.pileMaxEnergyGain >= 3;
+          return ctx.pileMaxEnergyGain > a.costNum || (ctx.pileHasCloneOrAmp && ctx.b.energy >= 2);
+        }
+        return false;
+      },
+      after: c => c.rawCost === 'X' && !c.off?.killsAll && !c.off?.clearsCurrentWave,
       requireAffordBoth: false,
     },
     // Heavy 2+ cost nukes wait for affordable `vuln` maker when target isn't vuln yet

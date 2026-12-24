@@ -90,8 +90,68 @@ export const cloneLoopMode = {
       return false;
     };
     const hasSuperLoopOffensivePayload = b.hand.some(isSuperLoopOffensiveCard);
+    const superLoopMaxPlays = b.far ? 60 : 140;
+    const xCostPerEnergyDmg = (() => {
+      if (!core.hasUnlethalXCostInHand) return 0;
+      let best = 0;
+      for (const c of b.hand) {
+        if (!c || c.neg || helpers.isCardLocked(b, c)) continue;
+        const d = CARDS[c.id];
+        if (!d || d.cost !== 'X' || b.cost(c) !== 'X') continue;
+        const st = getCardStats(b, c, d);
+        if (d.id === 's_prompt') {
+          if (hasUltraFoe) best = Math.max(best, (st.pct || 6) * (b.player?.st?.audit ? 2 : 1) * 4);
+        } else if (tankiestFoe) {
+          const evalFoe = tankiestFoe.slim ? { ...tankiestFoe, slim: false } : tankiestFoe;
+          const basePerHit = b.outgoing(st.dmg || 8) * (evalFoe.st?.vuln ? 1.5 : 1) * (b.player?.st?.macro ? 2 : 1);
+          best = Math.max(best, basePerHit);
+        }
+      }
+      return best;
+    })();
+    const isSuperLoopSafeEnergyCard = c => {
+      if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'fork_upstream' || c.id === 'transmute') return false;
+      const d = CARDS[c.id];
+      if (!d || d.type === 'power' || d.type === 'junk' || d.cost === 'X' || c.neg) return false;
+      if (d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last') return false;
+      if (!H.cfg.godMode && (d.id === 'leak' || d.id === 'lv_margin' || d.id === 'op_adren' || d.id === 'lq_flash')) return false;
+      const st = getCardStats(b, c, d);
+      const en = d.id === 'op_tempo' ? (b.flags?.hits || 0) : (st.en || st.e || 0);
+      if (en <= 0) return false;
+      if ((hasGradientFoe || hasFeedFoe) && !soloUltra) {
+        const enemyBlockPerCycle = (hasGradientFoe ? 24 : 0) + (hasFeedFoe ? 16 : 0);
+        if (xCostPerEnergyDmg * en <= enemyBlockPerCycle) return false;
+      }
+      return true;
+    };
+    const hasSuperLoopSafeEnergyCard = b.hand.some(isSuperLoopSafeEnergyCard);
+    const xCostSuperPumpActive = Boolean(
+      core.hasUnlethalXCostInHand &&
+        hasSuperLoopSafeEnergyCard &&
+        core.autoPlaysThisTurn < superLoopMaxPlays - 4
+    );
+    const isSuperLoopDrawTutorCard = c => {
+      if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'fork_upstream' || c.id === 'transmute' || c.id === 'd_npm') return false;
+      const d = CARDS[c.id];
+      if (!d || d.type === 'power' || d.type === 'junk' || d.cost === 'X' || c.neg) return false;
+      if (!H.cfg.godMode && (d.id === 'leak' || d.id === 'lv_margin' || d.id === 'op_adren' || d.id === 'lq_flash')) return false;
+      const st = getCardStats(b, c, d);
+      return (st.draw || 0) >= 2;
+    };
+    const hasSuperLoopDrawTutor = Boolean(
+      !hasSuperLoopOffensivePayload &&
+        !xCostSuperPumpActive &&
+        !hasGradientFoe &&
+        !hasFeedFoe &&
+        core.hasDrawableCards &&
+        b.hand.length <= 7 &&
+        core.autoPlaysThisTurn < (b.far ? 28 : 48) &&
+        b.hand.some(isSuperLoopDrawTutorCard)
+    );
     const hasSuperLoopPayload =
       hasSuperLoopOffensivePayload ||
+      xCostSuperPumpActive ||
+      hasSuperLoopDrawTutor ||
       (!hasGradientFoe &&
         !hasFeedFoe &&
         b.hand.some(c => {
@@ -104,6 +164,12 @@ export const cloneLoopMode = {
           if ((st.heal || 0) + (st.th || 0) > 0 && (core.playerHp < core.playerMaxHp || totalTeamMissingHp > 0)) return true;
           return false;
         }));
+    const superLoopHandJammedForX = Boolean(
+      xCostSuperPumpActive &&
+        forksUpInHand.length >= 2 &&
+        clonesInHand.length >= 1 &&
+        b.hand.length >= 10
+    );
     const hasReadyFreeSuperPayload = b.hand.some(c => {
       if (!c.temp || c.neg || c.id === 'clone' || c.id === 'fork_fork' || !b.canPlay(c)) return false;
       const d = CARDS[c.id];
@@ -203,17 +269,27 @@ export const cloneLoopMode = {
         const st = getCardStats(b, c, CARDS.raii);
         return (st.block || 0) < blockTargetDemand;
       });
+    const thermalPumpLimit = b.far ? 50 : 120;
+    const cloneLoopThermalXCost = Boolean(
+      cloneLoopAvailable &&
+        hasThermalRelic &&
+        core.hasUnlethalXCostInHand &&
+        core.autoPlaysThisTurn < thermalPumpLimit &&
+        (!hasGradientFoe || xCostPerEnergyDmg > 60) &&
+        (!hasFeedFoe || xCostPerEnergyDmg > 40)
+    );
     const hasUnaffordableUsefulCard =
       hasThermalRelic &&
-      b.hand.some(c => {
-        if (c.neg || helpers.isCardLocked(b, c) || c.id === 'clone' || c.id === 'fork_fork') return false;
-        const d = CARDS[c.id];
-        if (!d || d.type === 'junk' || d.kw?.includes('unplayable')) return false;
-        const cst = b.cost(c);
-        if (cst === 'X') return b.energy < 4;
-        const cn = Number(cst) || 0;
-        return cn > b.energy - igniteCost && cn <= 4;
-      });
+      (cloneLoopThermalXCost ||
+        b.hand.some(c => {
+          if (c.neg || helpers.isCardLocked(b, c) || c.id === 'clone' || c.id === 'fork_fork') return false;
+          const d = CARDS[c.id];
+          if (!d || d.type === 'junk' || d.kw?.includes('unplayable')) return false;
+          const cst = b.cost(c);
+          if (cst === 'X') return core.hasUnlethalXCostInHand && b.energy < 4;
+          const cn = Number(cst) || 0;
+          return cn > b.energy - igniteCost && cn <= 4;
+        }));
 
     const cloneLoopDirectKill = Boolean(cloneLoopAvailable && !soloUltra && (hasEffectPower || (hasGplRelic && hasZeroPower)));
     const cloneLoopDirectHeal = Boolean(cloneLoopAvailable && hasEffectPower && core.playerHp < core.playerMaxHp);
@@ -228,7 +304,11 @@ export const cloneLoopMode = {
           hasRaiiInHandNeedBlock ||
           (b.has?.('dongle') && (b.playedThisTurn || 0) < 3 && core.needBlock > 0))
     );
-    const cloneLoopEnergy = Boolean(cloneLoopAvailable && hasUnaffordableUsefulCard && core.autoPlaysThisTurn < maxPumpPlays);
+    const cloneLoopEnergy = Boolean(
+      cloneLoopAvailable &&
+        hasUnaffordableUsefulCard &&
+        (cloneLoopThermalXCost || core.autoPlaysThisTurn < maxPumpPlays)
+    );
     const exhaustTotal = b.far ? (b.exhaustCount || 0) : (b.exhaust?.length || 0);
     const cloneLoopPreStackExhaust = Boolean(
       cloneLoopAvailable &&
@@ -252,7 +332,7 @@ export const cloneLoopMode = {
         !hasRuleMany &&
         reactSafeForLoop &&
         (!hasBsodAlive || core.curBlock >= 36 || hasGplRelic || hasSuperLoopOffensivePayload));
-    const cloneForkSuperActive = Boolean(superLoopState && superLoopSafe && (!hasGradientFoe || !soloUltra));
+    const cloneForkSuperActive = Boolean(superLoopState && superLoopSafe && (!hasGradientFoe || !soloUltra || xCostSuperPumpActive));
     const bsodSafeForLoop =
       !hasBsodAlive ||
       core.curBlock >= 36 ||
@@ -263,7 +343,11 @@ export const cloneLoopMode = {
     const cloneLoopBaseSafe =
       H.cfg.godMode || (core.conflictCount === 0 && !hasRuleSkill && !hasRuleMany && reactSafeForLoop && bsodSafeForLoop);
     const cloneLoopBeatsGradient =
-      (!hasGradientFoe && !hasFeedFoe) || cloneLoopDirectKill || cloneLoopPumpKill || (hasGplRelic && cloneLoopDefense);
+      (!hasGradientFoe && !hasFeedFoe) ||
+      cloneLoopDirectKill ||
+      cloneLoopPumpKill ||
+      cloneLoopThermalXCost ||
+      (hasGplRelic && cloneLoopDefense);
     const cloneLoopActive = Boolean(
       !cloneForkSuperActive &&
         cloneLoopAvailable &&
@@ -307,9 +391,13 @@ export const cloneLoopMode = {
       canForkIgniteLoop,
       hasPlayableLoopEnablerPower,
       cloneLoopDirectKill,
+      cloneLoopThermalXCost,
       cloneLoopActive,
       superLoopState,
       cloneForkSuperActive,
+      xCostSuperPumpActive,
+      hasSuperLoopDrawTutor,
+      superLoopHandJammedForX,
       hasReadyFreeSuperPayload,
       genIgniteCloneIdx,
     };
@@ -327,7 +415,11 @@ export const cloneLoopMode = {
     if (def.id === 'clone' || def.id === 'fork_fork') {
       const isFork = def.id === 'fork_fork';
       if (isCloneLoopPlay) {
-        c.score += 1500 + (card.temp ? 40 : 0);
+        c.score += 2000 + (card.temp ? 40 : 0);
+      } else if (cl.cloneForkSuperActive || cl.superLoopHandJammedForX) {
+        // Preserve the non-active template piece (`fork_fork+` in State A/C, `clone+` in State B, or while unjamming a 10-card hand)
+        c.abort = 'cloneLoop:preserve-super-template';
+        return;
       } else if (H.cfg.infEnergy && ctx.autoPlaysThisTurn >= 10) {
         c.score += -20;
       } else {
@@ -337,12 +429,12 @@ export const cloneLoopMode = {
         const pStats = picked && pDef ? getCardStats(b, picked, pDef) : {};
         const pBaseC = picked && pDef ? (picked.up && pDef.up?.cost != null ? pDef.up.cost : pDef.cost) : 0;
         const pEn =
-          pDef && pDef.id !== 'later' && pDef.id !== 'dk_shutdown' && pDef.id !== 'dk_nap' && pDef.id !== 'ds_upper'
-            ? (pStats.en || pStats.e || pStats.me || 0)
+          pDef && pDef.id !== 'later' && pDef.id !== 'dk_shutdown' && pDef.id !== 'dk_nap' && pDef.id !== 'ds_upper' && pDef.id !== 'op_last'
+            ? (pDef.id === 'op_tempo' ? (b.flags?.hits || 0) : (pStats.en || pStats.e || pStats.me || 0))
             : 0;
         const pDraw = (pStats.draw || 0) + (pStats.td || 0);
         const isEnergyEngineTarget = pEn > 0;
-        const isDrawEngineTarget = pDraw >= 2 && b.hand.length <= 7;
+        const isDrawEngineTarget = pDraw >= 2 && b.hand.length <= 8;
         const isUltraPriorityTarget = Boolean(
           pDef && (pDef.id === 's_plug' || pDef.id === 'inj_system' || pDef.id === 'p_restore' || pDef.id === 'd_catch')
         );
@@ -410,6 +502,7 @@ export const cloneLoopMode = {
           } else {
             let sc = Math.min(760, Math.max(120, pVal * 2.4));
             if (isEnergyEngineTarget && pEn >= 2 && b.hand.length <= 9) sc = Math.max(sc, 1520);
+            else if (isEnergyEngineTarget && pEn >= 1 && pDraw >= 1 && b.hand.length <= 9) sc = Math.max(sc, 1450);
             else if (isUltraPriorityTarget && pVal >= 120 && b.hand.length <= 9) sc = Math.max(sc, 1280);
             else if (isHighSetupTarget && pVal >= 100 && b.hand.length <= 9) sc = Math.max(sc, 950);
             else if (typeof pBaseC === 'number' && pBaseC >= 2 && pVal >= 75) sc = Math.max(sc, 380 + pVal);
@@ -423,7 +516,7 @@ export const cloneLoopMode = {
 
     // During `clone`+`fork_fork+` super-loop, immediately fire freshly minted 0-cost `temp` payload cards
     if (cl.cloneForkSuperActive && card.temp && costNum === 0 && def.id !== 'clone' && def.id !== 'fork_fork' && c.score > 0) {
-      c.score += 1650;
+      c.score += 2200;
     }
 
     // Play infinite-loop enabler powers (`d_effect`, `t_zero`+`gpl`, `p_shared`+`gpl`) BEFORE starting the `clone` loop!
@@ -439,7 +532,7 @@ export const cloneLoopMode = {
   },
 
   orderRules: [
-    // Activate loop-enabler powers (`d_effect` / `t_zero`+`gpl` / `p_shared`+`gpl`) BEFORE starting the `clone` loop
+    // Activate loop-enabler powers (`d_effect` / `t_zero`+`gpl` / `p_shared`+`gpl`) BEFORE starting or spending `clone`/`fork_fork`
     {
       id: 'cloneLoop:enabler-before-loop',
       priority: 94,
@@ -452,7 +545,78 @@ export const cloneLoopMode = {
               (a.def.id === 't_zero' && ctx.b.has?.('gpl') && !(ctx.b.player?.st?.zero > 0)) ||
               (a.def.id === 'p_shared' && ctx.b.has?.('gpl') && ctx.coop?.isCoopBattle && !ctx.b.player?.st?.bond))
         ),
-      after: c => Boolean(c.isCloneLoopPlay),
+      after: c => Boolean(c.isCloneLoopPlay || c.def.id === 'clone' || c.def.id === 'fork_fork'),
+      requireAffordBoth: false,
+    },
+    // During active Super-Loop, run loop steps & freshly minted `temp` payloads BEFORE spending original non-`temp` cards (keeps `coffee+`/`zero_cost+` templates alive!)
+    {
+      id: 'cloneLoop:super-before-originals',
+      priority: 92,
+      inheritScore: true,
+      before: (a, ctx) =>
+        Boolean(
+          ctx.cloneLoop?.cloneForkSuperActive &&
+            (a.isCloneLoopPlay || (a.card.temp && a.costNum === 0 && a.def.id !== 'clone' && a.def.id !== 'fork_fork'))
+        ),
+      after: (c, ctx) =>
+        Boolean(
+          ctx.cloneLoop?.cloneForkSuperActive &&
+            !c.isCloneLoopPlay &&
+            !c.card.temp &&
+            !c.off?.killsAll &&
+            !c.off?.clearsCurrentWave
+        ),
+      requireAffordBoth: false,
+    },
+    // Play `clone`/`fork_fork` BEFORE its chosen target (`coffee`, `zero_cost`, `x_token`, 2E+ bomb) so move/exhaust targets aren't consumed first
+    {
+      id: 'cloneLoop:copy-before-target',
+      priority: 90,
+      inheritScore: true,
+      before: (a, ctx) =>
+        !a.isCloneLoopPlay &&
+        (a.def.id === 'clone' || a.def.id === 'fork_fork') &&
+        a.pickUid != null &&
+        a.score > 0 &&
+        !(ctx.cloneLoop?.cloneLoopAvailable && ctx.cloneLoop?.hasPlayableLoopEnablerPower),
+      after: c => c.def.id !== 'clone' && c.def.id !== 'fork_fork',
+      when: (ctx, a, c) => {
+        if (a.pickUid !== c.card.uid) return false;
+        if (a.costNum === 0) return true;
+        const en =
+          c.def.id === 'later' || c.def.id === 'dk_shutdown' || c.def.id === 'dk_nap' || c.def.id === 'ds_upper' || c.def.id === 'op_last'
+            ? 0
+            : c.def.id === 'op_tempo'
+              ? (ctx.b.flags?.hits || 0)
+              : (c.stats.en || c.stats.e || 0);
+        if (en >= a.costNum) return true;
+        if (c.costNum === 0 && (c.def.kw?.includes('move') || c.def.kw?.includes('exhaust'))) return true;
+        return c.costNum >= 2;
+      },
+      requireAffordBoth: true,
+    },
+    // Unjam a 10-card hand during `clone`+`fork_fork+` energy-stack super-loop by playing a non-drawing filler BEFORE firing X-cost or burning templates
+    {
+      id: 'cloneLoop:unjam-hand-before-xcost',
+      priority: 91,
+      inheritScore: true,
+      before: (a, ctx) =>
+        Boolean(
+          ctx.cloneLoop?.superLoopHandJammedForX &&
+            a.rawCost !== 'X' &&
+            a.def.id !== 'clone' &&
+            a.def.id !== 'fork_fork' &&
+            a.effectiveDraw === 0 &&
+            !(a.stats.en || a.stats.e) &&
+            !a.hasHaltBug
+        ),
+      after: (c, ctx) =>
+        Boolean(
+          ctx.cloneLoop?.superLoopHandJammedForX &&
+            !c.off?.killsAll &&
+            !c.off?.clearsCurrentWave &&
+            (c.rawCost === 'X' || c.effectiveDraw > 0 || (c.stats.en || c.stats.e))
+        ),
       requireAffordBoth: false,
     },
   ],

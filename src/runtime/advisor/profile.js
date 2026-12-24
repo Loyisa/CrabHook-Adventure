@@ -76,6 +76,9 @@ export function analyzeRunProfile(H, S) {
   let cloneCount = 0;
   let cloneUpCount = 0;
   let forkForkCount = 0;
+  let xCostFinishers = 0;
+  let zeroEnergyCards = 0;
+  let strongDrawEngines = 0;
   let checkCards = 0;
   let debunks = 0;
   let leverCards = 0;
@@ -107,6 +110,29 @@ export function analyzeRunProfile(H, S) {
       if (c.up) cloneUpCount++;
     }
     if (c.id === 'fork_fork') forkForkCount++;
+    if (d.cost === 'X' && (d.id === 'fearless' || d.id === 'lv_ape')) xCostFinishers++;
+    if (
+      baseCost === 0 &&
+      d.id !== 'later' &&
+      d.id !== 'dk_shutdown' &&
+      d.id !== 'dk_nap' &&
+      d.id !== 'ds_upper' &&
+      d.id !== 'op_last' &&
+      ((n.en || 0) > 0 || (n.e || 0) > 0 || d.id === 'op_tempo')
+    ) {
+      zeroEnergyCards++;
+    }
+    if (
+      baseId === 'zero_cost' ||
+      baseId === 'coffee' ||
+      baseId === 'baozi' ||
+      d.id === 'x_dump' ||
+      d.id === 'dk_manual' ||
+      d.id === 'dk_bios' ||
+      d.id === 'ds_think'
+    ) {
+      strongDrawEngines++;
+    }
     if (d.type === 'attack') {
       attacks++;
       if (n.wear == null) nonWearAttacks++;
@@ -140,7 +166,7 @@ export function analyzeRunProfile(H, S) {
     if (n.wear != null) wearCards++;
 
     if (baseCost === 0) zeroCost++;
-    if (typeof baseCost === 'number' && baseCost >= 2) highCost++;
+    if (baseCost === 'X' || (typeof baseCost === 'number' && baseCost >= 2)) highCost++;
     if (((n.times || 1) >= 2 && n.dmg != null) || d.id === 'op_chain') multiHits++;
     if (d.type === 'attack' && (n.dmg || 0) >= 14 && (n.times || 1) === 1) bigSingleHits++;
     if (d.type === 'attack' && typeof baseCost === 'number' && baseCost <= 1) opsCheapAtks++;
@@ -318,6 +344,7 @@ export function analyzeRunProfile(H, S) {
   const hasCloneLoopEngine = Boolean(
     cloneLoopLegal && (cloneCount >= 2 || (cloneCount >= 1 && forkForkCount >= 1 && forkCloneLegal))
   );
+  const hasXCostFinisher = xCostFinishers > 0;
   const hasCloneLoopPayoff = Boolean(
     relics.has('gpl') ||
     relics.has('thermal') ||
@@ -325,7 +352,13 @@ export function analyzeRunProfile(H, S) {
     idCounts.has('drop') ||
     idCounts.has('raii') ||
     idCounts.has('fork_army') ||
-    idCounts.has('t_zero')
+    idCounts.has('t_zero') ||
+    (hasXCostFinisher && zeroEnergyCards >= 1)
+  );
+  const hasEnergyCycleEngine = Boolean(
+    (energies >= 2 && draws >= 2) ||
+    (zeroEnergyCards >= 1 && strongDrawEngines >= 2) ||
+    (hasCloneLoopEngine && (zeroEnergyCards >= 1 || relics.has('thermal')))
   );
 
   return {
@@ -394,6 +427,11 @@ export function analyzeRunProfile(H, S) {
     cloneCount,
     cloneUpCount,
     forkForkCount,
+    xCostFinishers,
+    hasXCostFinisher,
+    zeroEnergyCards,
+    strongDrawEngines,
+    hasEnergyCycleEngine,
     cloneLoopLegal,
     forkCloneLegal,
     hasCloneLoopEngine,

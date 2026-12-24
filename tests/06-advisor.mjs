@@ -1329,6 +1329,30 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   r = advApi.evaluatePicks('remove', [{ id: 'fc_retract' }, { id: 'println' }]);
   assert.ok(!r.results[0].reasons.includes('Dead Card'), 'does NOT flag fc_retract as Dead Card inside Ch3');
 
-  console.log('  [PASS] all 235 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
+  // 6y. Energy-Cycle & Clone-Loop -> X-cost (`fearless` / `lv_ape`) pick & upgrade synergies!
+  advCards.fearless = { id: 'fearless', type: 'attack', target: 'all', cost: 'X', rarity: 'epic', school: 'own', kw: [], n: { dmg: 8 }, up: { dmg: 11 } };
+  advCards.x_dump = { id: 'x_dump', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'ai', kw: [], n: { draw: 4 }, up: { draw: 5 } };
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 90, ch: 1, relics: [], beaten: [],
+    deck: [{ id: 'clone', up: true }, { id: 'fork_fork', up: true }, { id: 'coffee', up: true }, { id: 'zero_cost' }, { id: 'println' }, { id: 'borrowck' }],
+  };
+  r = advApi.evaluatePicks('card', [{ id: 'fearless' }, { id: 'filler_atk' }]);
+  assert.equal(r.best.id, 'fearless', 'Clone Super-Loop + coffee deck prioritizes fearless X-cost finisher');
+  assert.ok(r.best.reasons.includes('Loop X-Nuke'), 'labels fearless in Clone+Energy deck as Loop X-Nuke');
+
+  advState.run.deck = [{ id: 'fearless' }, { id: 'coffee' }, { id: 'println' }, { id: 'println' }, { id: 'borrowck' }, { id: 'borrowck' }];
+  r = advApi.evaluatePicks('card', [{ id: 'x_token' }, { id: 'zero_cost' }, { id: 'filler_atk' }]);
+  assert.ok(r.results[0].reasons.includes('X-Cost Fuel'), 'labels 0E energy card x_token as X-Cost Fuel when deck has fearless');
+  assert.ok(r.results[1].reasons.includes('Cycle Engine'), 'labels zero_cost as Cycle Engine when deck has fearless + energy');
+
+  const upRes = advApi.evaluatePicks('upgrade', [{ id: 'fearless' }, { id: 'println' }]);
+  assert.equal(upRes.best.id, 'fearless', 'fearless upgrade (+3/X AoE dmg) easily outscores basic println upgrade');
+  assert.ok(upRes.best.reasons.includes('+3/X Dmg'), `labels fearless upgrade as +3/X Dmg instead of misleading +3 Dmg (got ${upRes.best.reasons})`);
+  assert.ok(upRes.best.score >= 70, `fearless upgrade scores >=70 even in basic 1-energy deck (got ${upRes.best.score})`);
+  advState.run.deck.push({ id: 'x_token' }, { id: 'zero_cost' }, { id: 'x_dump' });
+  const cycleUpRes = advApi.evaluatePicks('upgrade', [{ id: 'fearless' }, { id: 'println' }]);
+  assert.ok(cycleUpRes.best.score >= 82, `fearless upgrade scales to >=82 in full energy-cycle deck (got ${cycleUpRes.best.score})`);
+
+  console.log('  [PASS] all 243 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
 }
 }

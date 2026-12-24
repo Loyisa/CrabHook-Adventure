@@ -392,6 +392,16 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   ) {
     add(22, 'Clone Loop Win');
   }
+  // Energy-cycle & Clone-Loop -> X-cost nuke (`fearless` / `lv_ape`) synergy
+  if (id === 'fearless' || id === 'lv_ape') {
+    if (profile.hasCloneLoopEngine && (profile.zeroEnergyCards >= 1 || profile.relics.has('thermal'))) {
+      add(22, 'Loop X-Nuke');
+    } else if (profile.hasEnergyCycleEngine) {
+      add(18, 'Energy Cycle');
+    } else if (profile.energies >= 2) {
+      add(12, 'Energy Payoff');
+    }
+  }
 
   // --- 3. Deck Balance & Curve Needs ---
   const blockRatio = profile.deckSize ? profile.blocks / profile.deckSize : 0;
@@ -411,10 +421,39 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (cardDraw > 0) {
     if (profile.draws < 2 || profile.deckSize >= 15) add(13 + Math.min(cardDraw, 3) * 2, 'Draw Engine');
     else add(6, 'Card Draw');
+    if (
+      profile.hasXCostFinisher &&
+      profile.energies >= 1 &&
+      (baseId === 'zero_cost' || baseId === 'baozi' || id === 'x_dump' || id === 'dk_manual' || id === 'dk_bios' || id === 'ds_think')
+    ) {
+      add(10, 'Cycle Engine');
+    } else if (
+      profile.hasCloneLoopEngine &&
+      (baseId === 'zero_cost' || id === 'dk_bios' || id === 'ds_think')
+    ) {
+      add(10, 'Loop Tutor');
+    }
   }
   if (cardEn > 0) {
     if (profile.energies < 2 || profile.highCost >= 3) add(14, 'Energy Engine');
     else add(7, 'Extra Energy');
+    const isImmediateZeroEn =
+      costNum === 0 &&
+      id !== 'later' &&
+      id !== 'dk_shutdown' &&
+      id !== 'dk_nap' &&
+      id !== 'ds_upper' &&
+      id !== 'op_last';
+    if (isImmediateZeroEn && profile.hasXCostFinisher) {
+      add(12, 'X-Cost Fuel');
+    }
+    if (
+      isImmediateZeroEn &&
+      profile.hasCloneLoopEngine &&
+      (profile.hasXCostFinisher || (profile.forkForkCount >= 1 && profile.forkCloneLegal))
+    ) {
+      add(14, 'Loop Energy');
+    }
   }
   if ((cardBlock >= 6 || isDefenseUtility) && !profile.isDarkSlay && !profile.godMode) {
     if (blockRatio < 0.25) add(14, 'Needs Block');

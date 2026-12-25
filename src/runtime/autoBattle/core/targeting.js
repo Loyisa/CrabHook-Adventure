@@ -210,10 +210,10 @@ export function createTargetingHelper(S, damageHelpers) {
       }
 
       // Next: prefer cracking `indie` (stuns & cancels attack!), `spcx` (aborts launch + vuln 2!), or `wrapper`/`zb_wrapper` shell right now!
-      if (!taunters.length && !canMissTarget(def, basePool[0])) {
+      if (!taunters.length) {
         const crackable = basePool.find(e => {
           const kind = enemyKind(e);
-          if (!(e.st?.shell > 0) || (kind !== 'indie' && kind !== 'wrapper' && kind !== 'spcx' && kind !== 'riot')) return false;
+          if (!(e.st?.shell > 0) || (kind !== 'indie' && kind !== 'wrapper' && kind !== 'spcx' && kind !== 'riot') || canMissTarget(def, e)) return false;
           const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
           const preShellBlock = stripsBlock(def.id) ? 0 : (e.block || 0);
           return dmg >= preShellBlock + e.st.shell;
@@ -338,12 +338,18 @@ export function createTargetingHelper(S, damageHelpers) {
         if (aunt && basePool.length >= 2) return aunt.i;
       }
 
-      // Next: prevent `clonecrab`/`zb_clone` split if a single hit drops it below 6 HP (`hp - dmg < 6`)!
-      if (!taunters.length && alive.filter(e => enemyKind(e) === 'clonecrab').length < 3) {
+      // Next: prevent `clonecrab`/`zb_clone` split if a single non-multi hit drops it below 6 HP (`hp - dmg < 6`)!
+      const isSingleNonMultiHit =
+        def.cost !== 'X' &&
+        (stats.times || 1) === 1 &&
+        !b.player?.st?.macro &&
+        (card?.echo || 1) === 1;
+      if (!taunters.length && isSingleNonMultiHit && alive.filter(e => enemyKind(e) === 'clonecrab').length < 3) {
         const noSplitClone = basePool.find(e => {
-          if (enemyKind(e) !== 'clonecrab' || e.hp < 6) return false;
+          if (enemyKind(e) !== 'clonecrab' || e.hp < 6 || canMissTarget(def, e)) return false;
           const dmg = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunk);
-          const hpAfter = e.hp - Math.max(0, dmg - (e.block || 0));
+          const preBlk = stripsBlock(def.id) ? 0 : (e.block || 0);
+          const hpAfter = e.hp - Math.max(0, dmg - preBlk);
           return hpAfter < 6;
         });
         if (noSplitClone) return noSplitClone.i;

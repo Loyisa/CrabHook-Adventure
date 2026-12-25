@@ -1,6 +1,6 @@
 // Secondary hand-card picker for clone, fork_fork, fork_upstream, x_paste, transmute, st_cold, lq_swap, lq_burn.
 
-import { isJunkCard } from '../../cards/meta.js';
+import { isJunkCard, BASIC_FILLERS } from '../../cards/meta.js';
 import { isCheatEnabled } from '../../online.js';
 
 export function createCopyPickerHelpers(H, S, damageHelpers) {
@@ -33,7 +33,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     // Tier 1: `halt`-bugged cards or basic starter cards
     if (c.bugs?.includes('halt')) return 1;
     if (r === 'rare') return Infinity;
-    if (c.id === 'println' || c.id === 'borrowck' || c.id === 'x_hit' || c.id === 'x_def') return 1;
+    if (BASIC_FILLERS.has(normCardId(c.id))) return 1;
     // Tier 2: other common/uncommon cards only when unplayable this turn (e.g. out of energy)
     if (!b.canPlay(c)) return 2;
     return Infinity;
@@ -91,10 +91,15 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     if (d.id === 'op_ghost' && (b.player?.st?.catcher || (ctx?.incomingDmg || 0) < 8)) return -1;
     if (d.id === 'op_focus' && b.player?.st?.focus) return -1;
     if (d.id === 'op_twin' && b.player?.st?.macro) return -1;
+    if (d.id === 'op_four' && (b.player?.st?.four || 9) <= (c.up && d.up?.v != null ? d.up.v : (d.n?.v || 4))) return -1;
+    if (d.id === 'op_drink' && playerHp >= playerMaxHp) return -1;
+    if (d.id === 'op_wire' && ctx?.ops && !ctx.ops.hasSirenFoe) return -1;
+    if (d.id === 'op_pain' && (isCheatEnabled(H, S, 'godMode') || ctx?.ops?.opPainCapped || !hasAnySelfDmgSource(b))) return -1;
     if (d.id === 'x_reset') return -1;
     if ((d.id === 't_slam' || d.id === 't_switch' || d.id === 't_double') && curBlock <= 0) return -1;
     const baseId = d.pic || d.id;
     const normId = normCardId(d.id);
+    if (baseId === 'hand_artisan' && b.player?.st?.artisan) return -1;
     if (!isCheatEnabled(H, S, 'godMode') && (baseId === 'leak' || baseId === 'lv_margin' || d.id === 'op_adren' || d.id === 'op_both' || d.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
     if (!isCheatEnabled(H, S, 'godMode') && c.id === 'lq_flash' && ctx && !ctx.needsMoreEnergy) return -1;
 
@@ -245,7 +250,10 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       });
       if (!candidates.length) return null;
       const alive = b.alive();
-      const refFoe = alive[0];
+      const rawRefFoe =
+        alive.find(e => !e.def?.ultra && e.id !== 'deepfake_x' && !(e.id === 'uturn' && (e.st?.flip || 0) > 0)) ||
+        alive[0];
+      const refFoe = rawRefFoe?.slim ? { ...rawRefFoe, slim: false } : rawRefFoe;
       const pasteVal = c => {
         const d = CARDS[c.id];
         const curC = Number(b.cost(c)) || 0;
@@ -353,7 +361,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
         if (c.id === 'ap_drop') return 3;
         if (isJunkCard(CARDS, c.id)) return 4;
         if (c.id === 'bankrupt' && (b.player?.hp || 0) >= (b.player?.maxHp || 75) * 0.85) return 5;
-        if (c.id === 'println' || c.id === 'borrowck' || c.id === 'x_hit' || c.id === 'x_def') return 10;
+        if (BASIC_FILLERS.has(normCardId(c.id))) return 10;
         if (d.rarity === 'common') return 20;
         if (d.rarity === 'uncommon') return 30;
         return 60 + Math.max(0, evalCopyTargetValue(b, c, ctx));

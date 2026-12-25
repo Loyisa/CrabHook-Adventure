@@ -1951,6 +1951,50 @@ export async function run() {
   autoCards.d_important.target = origImpTarget;
   autoCards.d_important.n.dmg = origImpDmg;
 
+  // 25g) Targeting & CopyPicker edge fixes: shell-crack when slot-0 has dodge, single-hit-only clonecrab anti-split, `x_paste` vs slot-0 immune/fake foe, & `clone` skipping active `hand_artisan` / `op_four`!
+  ab.run = { ch: 2, gold: 60, relics: [], deck: [] };
+  ab.player = { hp: 60, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [
+    { i: 0, id: 'e404', hp: 30, maxHp: 30, block: 0, alive: true, st: { dodge: 1 }, key: 'atk', move: { dmg: 8, times: 1 }, def: {} },
+    { i: 1, id: 'indie', hp: 50, maxHp: 50, block: 0, alive: true, st: { shell: 12 }, key: 'atk', move: { dmg: 18, times: 1 }, def: {} },
+  ];
+  ab.energy = 1;
+  ab.hand = [{ uid: 836, id: 'move_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'cracks slot-1 indie shell even when slot-0 e404 has dodge');
+
+  // Multi-hit `iter` (4x3=12) must NOT treat 15-HP `clonecrab` as a single-hit split-preventer over another non-clone target!
+  autoCards.iter = { id: 'iter', type: 'attack', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'own', kw: [], n: { dmg: 3, times: 4 } };
+  ab.enemies = [
+    { i: 0, id: 'clonecrab', hp: 15, maxHp: 24, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 8, times: 1 }, def: {} },
+    { i: 1, id: 'e1', hp: 14, maxHp: 30, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 8, times: 1 }, def: {} },
+  ];
+  ab.hand = [{ uid: 837, id: 'iter' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'multi-hit iter does NOT falsely aim at 15-HP clonecrab thinking it prevents split');
+
+  // `x_paste` skips slot-0 `deepfake_x` (0 dmg) and compares real attack dmg against slot-1 `deepfake` (`move_heavy` 17 dmg > `println` 6 dmg at equal 2E)!
+  autoCards.big_atk_2e = { id: 'big_atk_2e', type: 'attack', target: 'enemy', cost: 2, rarity: 'rare', school: 'neutral', kw: [], n: { dmg: 22 } };
+  autoCards.weak_atk_2e = { id: 'weak_atk_2e', type: 'attack', target: 'enemy', cost: 2, rarity: 'common', school: 'neutral', kw: [], n: { dmg: 8 } };
+  ab.enemies = [
+    { i: 0, id: 'deepfake_x', hp: 10, maxHp: 10, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 8, times: 1 }, def: {} },
+    { i: 1, id: 'deepfake', hp: 80, maxHp: 80, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} },
+  ];
+  ab.energy = 3;
+  ab.hand = [{ uid: 838, id: 'weak_atk_2e' }, { uid: 839, id: 'big_atk_2e' }, { uid: 840, id: 'x_paste' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'x_paste', 'plays x_paste when 2E attacks are in hand');
+  assert.equal(hint.pickUid, 839, 'x_paste ignores slot-0 deepfake_x and picks 22-dmg big_atk_2e over 8-dmg weak_atk_2e');
+
+  // `clone` skips already-active non-stacking `hand_artisan` (`st.artisan: 1`) & already-active `op_four` (`st.four: 3`)!
+  ab.player = { hp: 60, maxHp: 75, block: 0, st: { artisan: 1, four: 3 } };
+  ab.enemies = [{ i: 0, id: 'e0', hp: 60, maxHp: 60, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 841, id: 'hand_artisan' }, { uid: 842, id: 'op_four' }, { uid: 843, id: 'move_heavy' }, { uid: 844, id: 'clone' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'clone', 'plays 0E clone');
+  assert.equal(hint.pickUid, 843, 'clone skips active hand_artisan & active op_four and copies move_heavy');
+
   // Restore shared fixture mutations
   autoCards.clone.cost = 0;
   delete autoCards.clone.up;
@@ -1962,5 +2006,5 @@ export async function run() {
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
 
-  console.log('  [PASS] all 313 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
+  console.log('  [PASS] all 319 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
 }

@@ -147,8 +147,8 @@ export function analyzeRunProfile(H, S) {
       d.id === 't_double' ||
       d.id === 't_anchor' ||
       d.id === 't_freeze' ||
-      d.id === 'st_node' ||
-      d.id === 'st_multisig' ||
+      normId === 'st_node' ||
+      normId === 'st_multisig' ||
       d.id === 'fc_archive' ||
       d.id === 'op_ghost'
     ) {
@@ -181,7 +181,7 @@ export function analyzeRunProfile(H, S) {
     if (d.school === 'hand' || (n.craft || 0) > 0) hand++;
     if (d.school === 'fork' || d.id === 'ds_open' || d.id === 'ds_distill') fork++;
     if (d.school === 'inject') inject++;
-    if ((n.confuse || 0) > 0 || d.id === 'inj_chain') confuseSources++;
+    if ((n.confuse || 0) > 0 || normId === 'inj_chain') confuseSources++;
     if (d.school === 'tab') tab++;
     if (d.school === 'short' || d.rarity === 'short') short++;
     if (d.school === 'check') {
@@ -192,7 +192,7 @@ export function analyzeRunProfile(H, S) {
     if (d.school === 'stake') stakeCards++;
     if (d.school === 'pool') {
       poolCards++;
-      if (d.id === 'lq_add' || d.id === 'lq_drain' || d.id === 'lq_farm' || d.id === 'lq_51' || d.id === 'lq_burn') liqSources++;
+      if (d.id === 'lq_add' || d.id === 'lq_drain' || d.id === 'lq_farm' || d.id === 'lq_51' || normId === 'lq_burn') liqSources++;
     }
     if (d.ops) {
       if (d.school === 'kill') opsKill++;

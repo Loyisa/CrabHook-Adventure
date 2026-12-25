@@ -91,6 +91,8 @@ export function checkCh2TabLethal(H, S, helpers, b, alive, ctx) {
   if (!safeTab) return null;
   const ld = CARDS[b.last.id];
   if (!ld || ld.type !== 'attack' || ld.cost === 'X' || ld.tabless || ld.pick || b.last.neg || b.last.bugs?.includes('json')) return null;
+  const lBaseId = ld.pic || ld.id;
+  if (lBaseId === 'ub' || ((ld.id === 'ds_chan' || ld.target === 'random') && alive.length > 1)) return null;
   if (!H.cfg.godMode && !ctx.isLastStand && ld.id === 'op_both') return null;
   if (ld.target !== 'all' && alive.length > 1) return null;
   const fullPower = Boolean(st.tabfull || st.tabsure || st.yolo);
@@ -98,7 +100,6 @@ export function checkCh2TabLethal(H, S, helpers, b, alive, ctx) {
   const tabStats = fullPower
     ? rawStats
     : { ...rawStats, dmg: rawStats.dmg != null ? Math.max(1, Math.floor(rawStats.dmg * 0.7)) : rawStats.dmg };
-  const lBaseId = ld.pic || ld.id;
   if (!H.cfg.godMode && !ctx.isLastStand) {
     const tabSelfHp =
       (ld.kw?.includes('unsafe') || lBaseId === 'lv_margin' ? (tabStats.hp || 0) : 0) +

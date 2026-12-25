@@ -274,10 +274,15 @@ export function installHooks(H, S) {
     const snapTurn = ev.snap?.turn ?? bv.b?.turn ?? 0;
     const foes = bv.b?.enemies;
     if (ev.type === 'turn' && Array.isArray(foes)) {
-      // V12 `EV.round()` resets `flags.hits = flags.again = 0` on every turn/beat (including realtime `dash`/`purge`)!
+      // V12 `EV.round()` resets `flags.hits = flags.again = 0` on every turn/beat (including realtime `dash`/`purge`),
+      // and resets `flags.usb = flags.keyed = false` on non-ops live beats (`AH.round()`)!
       bv._chaHitsTurn = 0;
       bv._chaOrderAgainTurn = null;
       bv._chaPendingOrderUid = null;
+      if (bv.b?.rule?.live && !bv.run?.ops) {
+        bv._chaKeyed = false;
+        bv._chaUsbUsed = false;
+      }
       for (const foe of foes) {
         if (!foe) continue;
         foe.took = 0;

@@ -139,7 +139,7 @@ export function simulateSurvival(H, S, helpers, b, alive, ctx, evalCtx, off, sel
     ? 0
     : def.id === 'bankrupt'
       ? Math.max(0, playerMaxHp - playerHp)
-      : ((def.id === 'dk_frisk' ? 0 : (stats.heal || 0)) + (stats.th || 0) + opLeechHealNow + opReapHealNow + turretMendHealNow);
+      : ((def.id === 'dk_frisk' ? (off.killsAny ? (stats.heal || 0) : 0) : (stats.heal || 0)) + (stats.th || 0) + opLeechHealNow + opReapHealNow + turretMendHealNow);
   const totalBlockPool = playerBlock + cardBlockNow;
   const blockAfterRecoil = Math.max(0, totalBlockPool - flatBlockableRecoil);
   const overflowRecoilHp = Math.max(0, flatBlockableRecoil - totalBlockPool);

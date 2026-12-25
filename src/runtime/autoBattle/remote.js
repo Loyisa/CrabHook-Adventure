@@ -191,9 +191,11 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   // Reverse-lookup Copilot last card ID from localized card name (or Hard Mode custom card title) in `snap.tab.last`
   let lastCard = null;
   if (snap.tab?.last && CARDS) {
+    const isProdRun = Boolean(run.mode === 'prod' && !run.old && !run.hard && !run.dark && !run.ops && !run.loop && !run.cls);
     const foundId = Object.keys(CARDS).find(id => CARDS[id]?.name === snap.tab.last);
     if (foundId) {
-      lastCard = { id: foundId };
+      const prodId = `prod_${foundId}`;
+      lastCard = { id: isProdRun && Object.hasOwn(CARDS, prodId) ? prodId : foundId };
     } else {
       const titled = (Array.isArray(run.deck) ? run.deck : []).find(c => c?.title === snap.tab.last)
         || hand.find(c => c?.title === snap.tab.last);
@@ -268,17 +270,19 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     if (def.id === 't_slam' || def.id === 't_switch') {
       out = { ...base, dmg: player.block };
     } else if (def.id === 't_retry') {
-      // Server renders live `t_retry` damage (scales with hits taken) inside `<b>N</b>` of `card.text`
-      const m = String(card.text || '').match(/<b>(\d+)<\/b>/);
+      // Server renders live `t_retry` damage (scales with hits taken) inside `<b class="...">N</b>` of `card.text`
+      const m = String(card.text || '').match(/<b(?:\s+class="[^"]*")?>(\d+)<\/b>/);
       if (m) {
         const rendered = Number(m[1]);
         const flatAdd =
           (player.st.pride || 0) +
           (player.st.craft || 0) +
+          (player.st.liq || 0) +
           (player.st.boost || 0) +
           (run.cls === 'ferris' ? 2 : 0) +
           (has('keyboard') && !keyedFlag ? 8 : 0);
-        const unscaled = player.st.focus ? rendered / 2 : rendered;
+        const unfour = player.st.four && hitsThisTurn + 1 === player.st.four ? rendered / 3 : rendered;
+        const unscaled = player.st.focus ? unfour / 2 : unfour;
         const unboosted = rawB.rule?.mine ? unscaled / rawB.rule.mine : unscaled;
         const raw = player.st.weak ? Math.round(unboosted / 0.75) : Math.round(unboosted);
         out = { ...base, dmg: Math.max(base.dmg || 7, raw - flatAdd) };
@@ -297,7 +301,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     } else if (def.id === 'fork_army') {
       out = { ...base, times: playsThisTurn + 1 };
     } else if (def.id === 'x_fool') {
-      const m = String(card.text || '').match(/<b>(\d+)<\/b>/);
+      const m = String(card.text || '').match(/<b(?:\s+class="[^"]*")?>(\d+)<\/b>/);
       if (m) out = { ...base, block: Math.max(base.block || 5, Number(m[1])) };
     } else if (def.id === 'x_ship') {
       const hj = hand.filter(c => CARDS?.[c.id]?.type === 'junk' && c.id !== 'nullptr').length;
@@ -323,7 +327,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     } else if (def.id === 'fc_time') {
       out = { ...base, block: (base.block || 7) + (base.per || 1) * ch3Facts };
     } else if (def.id === 'st_hodl') {
-      const m = String(card.text || '').match(/<b>(\d+)<\/b>/);
+      const m = String(card.text || '').match(/<b(?:\s+class="[^"]*")?>(\d+)<\/b>/);
       if (m) {
         out = { ...base, block: Math.max(base.block || 6, Number(m[1])) };
         hodlRendered = true;

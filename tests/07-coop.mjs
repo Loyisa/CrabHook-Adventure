@@ -1721,6 +1721,62 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   );
   coopModals.length = 0;
 
+  // V14 Co-op HTML `<b class="up">N</b>` parsing on `t_retry`, `x_fool`, `st_hodl` + live beat `keyed`/`usb` reset!
+  coopCards.st_hodl = { id: 'st_hodl', ch: 3, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'stake', kw: ['stay'], n: { block: 6, grow: 3 }, up: { block: 8, grow: 4 } };
+  remoteB.turn = 26;
+  remoteB.rule = {};
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 26 }];
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 26,
+    energy: 1,
+    player: { hp: 60, maxHp: 62, block: 0, st: {} },
+    seats: [{ hp: 60, maxHp: 62, block: 0, st: {}, down: false, ended: false, out: false }],
+    enemies: [{ i: 0, id: 'e0', hp: 26, maxHp: 60, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 18, times: 1 } }],
+    hand: [
+      { uid: 230, id: 'println', cost: 1, playable: true },
+      { uid: 231, id: 't_retry', cost: 1, playable: true, text: '造成 <b class="up">28</b> 点伤害。' },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch?.cardId, 't_retry', 'parses V14 <b class="up">28</b> on t_retry in Co-op to spot lethal');
+  assert.equal(ch?.reason, 'KILL ALL', 'labels class="up" lethal t_retry as KILL ALL');
+
+  remoteB.enemies = [{ i: 0, id: 'e0', def: {}, alive: true, hp: 90 }];
+  remoteB.base = {
+    ...remoteB.base,
+    enemies: [{ i: 0, id: 'e0', hp: 90, maxHp: 90, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 20, times: 1 } }],
+    hand: [
+      { uid: 232, id: 'borrowck', cost: 1, playable: true },
+      { uid: 233, id: 'x_fool', cost: 1, playable: true, text: '获得 <b class="up">19</b> 点护盾。' },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch?.cardId, 'x_fool', 'parses V14 <b class="up">19</b> block on x_fool over 5-block borrowck');
+
+  remoteBv.run.ch = 3;
+  remoteB.base = {
+    ...remoteB.base,
+    lev: { n: 1, on: 0, ok: true },
+    hand: [
+      { uid: 234, id: 'borrowck', cost: 1, playable: true },
+      { uid: 235, id: 'st_hodl', cost: 1, playable: true, text: '获得 <b class="up">24</b> 点护盾。' },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch?.cardId, 'st_hodl', 'parses V14 <b class="up">24</b> block on st_hodl over 5-block borrowck');
+  remoteB.base.lev = null;
+  remoteBv.run.ch = 1;
+
+  // Non-ops live beat (`rule.live`) `turn` event resets `_chaKeyed` and `_chaUsbUsed` (matching `AH.round()`)
+  remoteB.rule = { live: true };
+  remoteBv._chaKeyed = true;
+  remoteBv._chaUsbUsed = true;
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'turn', snap: { turn: 27, enemies: [] } });
+  assert.equal(remoteBv._chaKeyed, false, 'resets _chaKeyed on non-ops live beat turn event');
+  assert.equal(remoteBv._chaUsbUsed, false, 'resets _chaUsbUsed on non-ops live beat turn event');
+  remoteB.rule = {};
+
   // Leaving co-op restores solo mode cleanly
   onlineState.room = null;
   coopState.run = { hp: 62, maxHp: 62, gold: 40, deck: [], relics: [] };
@@ -1729,6 +1785,6 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 225 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 231 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 }

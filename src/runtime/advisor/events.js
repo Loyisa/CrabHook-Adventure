@@ -1,6 +1,6 @@
 // Route selection, camp/event choices, shop services, and Hard Mode AI Forge evaluation.
 
-import { isJunkCard, BASIC_FILLERS } from '../cards/meta.js';
+import { isJunkCard, normCardId, BASIC_FILLERS } from '../cards/meta.js';
 import { analyzeRunProfile } from './profile.js';
 import { clamp, compressHigh, createReasonTracker, getCardSkipThreshold, isHardBillTight } from './shared.js';
 import { scoreCardPick } from './cardPick.js';
@@ -18,7 +18,7 @@ export function scoreRouteChoice(routeInput, profile, S) {
   };
 
   const upgradeableCount = (profile.run?.deck || []).filter(
-    c => !c.up && CARDS?.[c.id]?.up && Object.keys(CARDS[c.id].up).length > 0 && !BASIC_FILLERS.has(c.id)
+    c => !c.up && CARDS?.[c.id]?.up && Object.keys(CARDS[c.id].up).length > 0 && !BASIC_FILLERS.has(normCardId(c.id))
   ).length;
 
   // 1. Floor Perk value
@@ -134,7 +134,7 @@ export function scoreEventChoice(choiceInput, profile, S) {
   const upgradeableAll = deck.filter(
     c => !c.up && CARDS?.[c.id]?.up && Object.keys(CARDS[c.id].up).length > 0
   );
-  const upgradeableGood = upgradeableAll.filter(c => !BASIC_FILLERS.has(c.id));
+  const upgradeableGood = upgradeableAll.filter(c => !BASIC_FILLERS.has(normCardId(c.id)));
   const basicCount = deck.filter(c => c.id === 'println' || c.id === 'borrowck').length;
   const debtCount = deck.filter(c => c.id === 'debt').length;
 
@@ -440,7 +440,7 @@ export function scoreShopService(serviceInput, profile, S) {
         tag = 'Save For Bill';
       } else if (bestRm && (bestRm.id === 'debt' || isJunkCard(CARDS, bestRm.id))) {
         tag = 'Shred Junk';
-      } else if (bestRm && bestRm.score >= 88 && !BASIC_FILLERS.has(bestRm.id)) {
+      } else if (bestRm && bestRm.score >= 88 && !BASIC_FILLERS.has(normCardId(bestRm.id))) {
         tag = 'Shred Bad Card';
       } else if (bestRm && bestRm.score >= 68) {
         tag = profile.deckSize >= 13 ? 'Thin Deck' : 'Shred Weak';

@@ -202,7 +202,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
             breaksLungeCombo = true;
           }
           if (e.id === 'sniper' && (e.key === 'shot' || e === sniperShootingFoe)) {
-            const hpDmg = Math.max(0, d - (e.block || 0));
+            const hpDmg = Math.max(0, d - (stripsBlock(def.id) ? 0 : (e.block || 0)));
             if ((e.took || 0) + hpDmg >= sniperFlinchThreshold) {
               flinchesSniper = true;
               killedThreatDmg += imminentThreatOf(e);
@@ -219,7 +219,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
             cracksWrapperShell = true;
           }
           if (kind === 'loopagent' && (e.st?.loopn || 1) >= 2) {
-            const hpDmg = Math.max(0, d - (e.block || 0));
+            const hpDmg = Math.max(0, d - (stripsBlock(def.id) ? 0 : (e.block || 0)));
             if ((e.took || 0) + hpDmg >= 15) {
               resetsLoopAgent = true;
               if (e.key === 'sorry' && isImminentFoe(e)) killedThreatDmg += 3 * ((e.st.loopn || 1) - 1);

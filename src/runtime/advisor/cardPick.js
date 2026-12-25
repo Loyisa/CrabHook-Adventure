@@ -159,7 +159,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
   if (def.school === 'tab') {
     if (profile.hasTab) {
-      if (profile.hand >= 4 && !profile.idCounts.has('hand_artisan') && id !== 'tab_reject') {
+      if (profile.hand >= 4 && !profile.idCounts.has('hand_artisan') && !profile.idCounts.has('prod_hand_artisan') && id !== 'tab_reject') {
         add(-14, 'Breaks Craft');
       } else {
         add(12, 'Tab Synergy');
@@ -190,7 +190,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
   if (def.school === 'lever') {
     if (profile.isCh3) {
-      if (id === 'lv_stop' || id === 'lv_whale' || id === 'lv_perp' || id === 'lv_100x') {
+      if (id === 'lv_stop' || normId === 'lv_whale' || id === 'lv_perp' || id === 'lv_100x') {
         add(profile.leverCards >= 2 || profile.relics.has('whitepaper') ? 12 : 6, 'Lever Engine');
       } else if (profile.leverCards >= 2 || profile.relics.has('whitepaper')) {
         add(8, 'Lever Synergy');
@@ -200,10 +200,10 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     }
   }
   if (def.school === 'pool') {
-    if (id === 'lq_run' || id === 'lq_arb') {
+    if (id === 'lq_run' || normId === 'lq_arb') {
       if (profile.liqSources >= 2) add(14, 'Liq Payoff');
       else if (profile.liqSources === 0) add(-8, 'Low Liquidity');
-    } else if (id === 'lq_add' || id === 'lq_farm' || id === 'lq_drain' || id === 'lq_51' || id === 'lq_burn') {
+    } else if (id === 'lq_add' || id === 'lq_farm' || id === 'lq_drain' || id === 'lq_51' || normId === 'lq_burn') {
       if (profile.poolCards >= 2 || profile.multiHits >= 2) add(12, 'Liq Scaling');
       else add(6, '+Liquidity');
     }
@@ -271,7 +271,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (
     profile.playerClass === 'ferris' &&
     stats.dmg != null &&
-    ((stats.times || 1) >= 2 || id === 'hand_kata' || id === 'fork_army' || id === 'fearless' || id === 'p_suite')
+    ((stats.times || 1) >= 2 || id === 'hand_kata' || id === 'fork_army' || normId === 'fearless' || id === 'p_suite')
   ) {
     add(12, 'Ferris +2/Hit');
   }
@@ -371,7 +371,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   if (profile.relics.has('rgb') && (stats.times || 1) >= 3 && stats.dmg != null) add(10, 'RGB Multi-Hit');
   if ((profile.relics.has('usb') || profile.relics.has('lambda')) && costNum >= 2) add(10, '2E+ Relic');
   if ((profile.relics.has('dongle') || profile.relics.has('thermal')) && costNum === 0) add(9, '0-Cost Engine');
-  if (profile.relics.has('gpl') && (id === 'ds_open' || id === 'ds_distill' || id === 'clone' || id === 'fork_fork' || id === 'fork_upstream' || id === 'fork_star')) {
+  if (profile.relics.has('gpl') && (id === 'ds_open' || id === 'ds_distill' || normId === 'clone' || normId === 'fork_fork' || normId === 'fork_upstream' || id === 'fork_star')) {
     add(8, 'GPL Temp');
   }
   // Future-proof `clone` infinite loop & `clone`+`fork_fork+` super-loop synergies (gated on live `pickOf` probes)
@@ -397,7 +397,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     add(22, 'Clone Loop Win');
   }
   // Energy-cycle & Clone-Loop -> X-cost nuke (`fearless` / `lv_ape`) synergy
-  if (id === 'fearless' || id === 'lv_ape') {
+  if (normId === 'fearless' || id === 'lv_ape') {
     if (profile.hasCloneLoopEngine && (profile.zeroEnergyCards >= 1 || profile.relics.has('thermal'))) {
       add(22, 'Loop X-Nuke');
     } else if (profile.hasEnergyCycleEngine) {
@@ -415,7 +415,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   const cardEn = (id === 'op_last' ? 0 : (stats.en || 0)) + (stats.e || 0) + (profile.isCoop ? (stats.me || 0) : 0) + (id === 'dk_ups' ? 2 : 0);
   const cardHeal = (stats.heal || 0) + (stats.th || 0);
   const cardGen =
-    id === 'ds_open' || id === 'ds_distill' || id === 'clone' || id === 'fork_fork' || id === 'fork_upstream' || id === 'x_paste'
+    id === 'ds_open' || id === 'ds_distill' || normId === 'clone' || normId === 'fork_fork' || normId === 'fork_upstream' || id === 'x_paste'
       ? (stats.n || stats.copies || 1)
       : 0;
   const isDefenseUtility = id === 't_double' || id === 't_anchor' || id === 't_freeze' || id === 'd_catch';
@@ -443,9 +443,9 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     else add(7, 'Extra Energy');
     const isImmediateZeroEn =
       costNum === 0 &&
-      id !== 'later' &&
-      id !== 'dk_shutdown' &&
-      id !== 'dk_nap' &&
+      normId !== 'later' &&
+      normId !== 'dk_shutdown' &&
+      normId !== 'dk_nap' &&
       id !== 'ds_upper' &&
       id !== 'op_last';
     if (isImmediateZeroEn && profile.hasXCostFinisher) {
@@ -489,7 +489,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
       add(-8, 'Enough Damage');
     }
   }
-  if (def.type === 'power' && !NON_STACK_POWERS.has(id) && profile.powers <= 1 && profile.deckSize >= 10 && score >= 58) {
+  if (def.type === 'power' && !NON_STACK_POWERS.has(normId) && profile.powers <= 1 && profile.deckSize >= 10 && score >= 58) {
     add(6, 'Scaling Power');
   }
   if (cardHeal > 0) {
@@ -558,7 +558,7 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
     if (effAtk && (stats.times || 1) >= 3 && (stats.dmg || 0) <= 6) add(-12, 'Eats Thorns');
     if (stats.riir != null && def.type !== 'attack') add(8, 'Bypasses Thorns');
   }
-  if (profile.hasViberust && id === 'inj_err') add(20, 'Vibe Counter');
+  if (profile.hasViberust && normId === 'inj_err') add(20, 'Vibe Counter');
   if (profile.hasAgent && (id === 'inj_system' || (stats.confuse || 0) > 0)) add(14, 'Agent Counter');
   if (profile.hasSwarmOrBossAdds && isAoe && profile.aoes < 2) {
     addAtkCounter(Math.round(12 * aoeScale), 'AoE Clear');

@@ -208,8 +208,9 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
   };
 
   // Duplicate non-stacking power is dead weight
+  const normRmId = normCardId(id);
   const owned = profile.idCounts.get(id) || 0;
-  if (NON_STACK_POWERS.has(id) && owned >= 2) {
+  if (NON_STACK_POWERS.has(normRmId) && owned >= 2) {
     add(30, 'Duplicate Power');
   }
 
@@ -221,7 +222,6 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
     else if (bug === 'forget' || bug === 'slow' || bug === 'json' || bug === 'owe') add(12, 'Bad Bug');
   }
 
-  const normRmId = normCardId(id);
   // Basic starters are classic deck-thinning targets; prioritize excess role!
   if (BASIC_FILLERS.has(normRmId)) {
     const atkRatio = profile.deckSize ? profile.attacks / profile.deckSize : 0.4;
@@ -286,7 +286,7 @@ export function scoreCardCopy(cardInput, profile, S, opts = {}) {
     score += delta;
     reasons.add(delta, label);
   };
-  if (NON_STACK_POWERS.has(id)) add(-55, 'Non-Stackable');
+  if (NON_STACK_POWERS.has(normCardId(id))) add(-55, 'Non-Stackable');
   if (id === 'clone' && profile.cloneLoopLegal && profile.cloneCount === 1) {
     add(profile.hasCloneLoopPayoff ? 26 : 16, profile.hasCloneLoopPayoff ? 'Clone Loop!' : 'Clone Loop');
   }

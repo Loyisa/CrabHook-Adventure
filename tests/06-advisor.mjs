@@ -1472,7 +1472,15 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   const sustainBoth = advApi.evaluatePicks('card', [{ id: 'op_both' }]).results[0];
   assert.ok(sustainBoth.score > lowHpBoth.results[0].score + 12, 'scores op_both higher with healthy HP + op_reap sustain');
 
-  // V14 Production Mode `prod_clone` (exhaust + non-self pickOf) disables `cloneLoopLegal` cleanly!
+  // V14 Production Mode `prod_*` AGI Advisor parity: `prod_fearless`, `prod_later`, `prod_inj_err`, `prod_st_node`, `prod_hand_artisan`!
+  Object.assign(advCards, {
+    prod_fearless: { id: 'prod_fearless', from: 'fearless', pic: 'fearless', type: 'attack', target: 'all', cost: 'X', rarity: 'rare', school: 'own', kw: [], n: { dmg: 7 }, up: { dmg: 10 } },
+    prod_later: { id: 'prod_later', from: 'later', pic: 'later', type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'own', kw: ['exhaust'], n: { en: 2, draw: 1 }, up: { draw: 2 } },
+    prod_inj_err: { id: 'prod_inj_err', from: 'inj_err', pic: 'inj_err', ch: 2, type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: [], n: { err: 2 }, up: { err: 3 } },
+    prod_hand_artisan: { id: 'prod_hand_artisan', from: 'hand_artisan', pic: 'hand_artisan', ch: 2, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'hand', kw: [], n: { craft: 2 }, up: { craft: 4 } },
+    prod_st_node: { id: 'prod_st_node', from: 'st_node', pic: 'st_node', ch: 3, type: 'power', target: 'self', cost: 1, rarity: 'uncommon', school: 'stake', kw: [], n: { v: 5 }, up: { v: 7 } },
+    prod_lq_burn: { id: 'prod_lq_burn', from: 'lq_burn', pic: 'lq_burn', ch: 3, type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'pool', kw: [], pick: true, n: { liq: 1, draw: 1 }, up: { draw: 2 } },
+  });
   advState.run = {
     hp: 65, maxHp: 75, gold: 80, ch: 1, mode: 'prod', relics: [], beaten: [],
     deck: [{ id: 'prod_clone', up: true }, { id: 'println' }, { id: 'borrowck' }],
@@ -1480,8 +1488,35 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   const prodCloneEval = advApi.evaluatePicks('card', [{ id: 'prod_clone' }]);
   assert.equal(prodCloneEval.profile.cloneLoopLegal, false, 'disables cloneLoopLegal in V14 prod mode where prod_clone has exhaust & non-self pickOf');
   assert.ok(!prodCloneEval.results[0].reasons.includes('Clone Loop!'), 'does NOT give bogus Clone Loop! bonus to V14 prod_clone');
+
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 1, mode: 'prod', relics: [], beaten: [],
+    deck: [{ id: 'coffee' }, { id: 'coffee' }, { id: 'zero_cost' }, { id: 'zero_cost' }, { id: 'prod_st_node' }, { id: 'prod_lq_burn' }],
+  };
+  const prodFearlessEval = advApi.evaluatePicks('card', [{ id: 'prod_fearless' }]);
+  assert.ok(prodFearlessEval.profile.blocks >= 1, 'profile counts prod_st_node toward deck blocks');
+  assert.ok(prodFearlessEval.profile.liqSources >= 1, 'profile counts prod_lq_burn toward liqSources');
+  assert.ok(prodFearlessEval.results[0].reasons.includes('Energy Cycle'), 'credits prod_fearless with Energy Cycle synergy');
+
+  advState.run.deck = [{ id: 'prod_fearless' }, { id: 'println' }];
+  const prodLaterEval = advApi.evaluatePicks('card', [{ id: 'prod_later' }]);
+  assert.ok(!prodLaterEval.results[0].reasons.includes('X-Cost Fuel'), 'prod_later (next-turn energy) does NOT receive bogus X-Cost Fuel bonus');
+
+  advState.world.s.foes = [{ id: 'viberust', dead: false, ai: 'boss' }];
+  const prodInjErrEval = advApi.evaluatePicks('card', [{ id: 'prod_inj_err' }]);
+  assert.ok(prodInjErrEval.results[0].reasons.includes('Vibe Counter'), 'credits prod_inj_err with Vibe Counter against viberust');
+  advState.world.s.foes = [];
+
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 2, mode: 'prod', relics: [], beaten: [],
+    deck: [{ id: 'prod_hand_artisan' }, { id: 'prod_hand_artisan' }, { id: 'println' }],
+  };
+  const prodDupRm = advApi.evaluatePicks('remove', [{ id: 'prod_hand_artisan' }, { id: 'println' }]);
+  assert.ok(prodDupRm.results[0].reasons.includes('Duplicate Power'), 'flags duplicate non-stacking prod_hand_artisan for removal');
+  const prodCopyRes = advApi.evaluatePicks('copy', [{ id: 'prod_hand_artisan' }, { id: 'println' }]);
+  assert.ok(prodCopyRes.results[0].reasons.includes('Non-Stackable'), 'penalizes copying non-stacking prod_hand_artisan');
   advState.wv = null;
 
-  console.log('  [PASS] all 257 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
+  console.log('  [PASS] all 264 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
 }
 }

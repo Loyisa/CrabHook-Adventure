@@ -330,7 +330,10 @@ export function createDamageHelpers(H, S) {
     }
     if (id === 'ub') {
       const avg = ((stats.lo || 1) + (stats.hi || 34)) / 2;
-      return applyTargetMods(b.outgoing(avg), 1);
+      let perHit = b.outgoing(avg);
+      if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
+      const totalHits = (b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
+      return applyTargetMods(perHit, totalHits);
     }
     if (def.id === 'op_both') {
       const triggers = (b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);

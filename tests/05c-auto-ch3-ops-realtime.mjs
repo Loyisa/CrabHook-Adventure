@@ -1903,7 +1903,53 @@ export async function run() {
   ab.last = { uid: 829, id: 'move_heavy' };
   hint = autoApi.getBattleHint();
   assert.equal(hint.type, 'end', 'checkCh2TabLethal blocks suicidal Tab lethal against thorns when player has 2 HP & 0 block');
+
+  // 25f) Tab lethal rejects random-damage `ub` and multi-target random `ds_chan`; `dk_frisk` credits kill-heal in survival; AoE `d_important` flinches shielded `sniper`!
+  autoCards.ub = { id: 'ub', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'unsafe', kw: ['sure'], n: { lo: 1, hi: 34 } };
+  ab.player = { hp: 50, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 10, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.last = { uid: 830, id: 'ub' };
+  ab.energy = 1;
+  ab.hand = [{ uid: 831, id: 'move_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'play', 'checkCh2TabLethal does NOT fire random-damage ub as guaranteed TAB LETHAL over deterministic move_heavy');
+
+  ab.enemies = [
+    { i: 0, id: 'guard', hp: 20, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} },
+    { i: 1, id: 'guard', hp: 20, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} },
+  ];
+  ab.last = { uid: 832, id: 'ds_chan' };
+  ab.hand = [{ uid: 833, id: 'borrowck' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.reason, 'TAB LETHAL', 'checkCh2TabLethal does NOT treat multi-target random ds_chan as guaranteed TAB LETHAL');
   ab.ch2 = false; ab.tabs = 0; ab.last = null; ab.relics = new Set();
+
+  // `dk_frisk` credits its +6 on-kill heal in survival so player at 6 HP vs 10 dmg + 8-HP minion survives (`6+6-10=2` > baseline `-4`) instead of aborting!
+  ab.run = { ch: 2, dark: { light: 60, slay: false }, gold: 60, relics: [], deck: [] };
+  ab.player = { hp: 6, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [
+    { i: 0, id: 'e0', hp: 8, maxHp: 20, block: 0, alive: true, st: { thorns: 3 }, key: 'idle', move: { block: 0 }, def: {} },
+    { i: 1, id: 'e1', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 8, times: 1 }, def: {} },
+  ];
+  ab.energy = 1;
+  ab.hand = [{ uid: 834, id: 'dk_frisk' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'dk_frisk', 'dk_frisk credits +6 kill heal in survival so 6 HP - 3 thorns + 6 heal - 8 dmg = 1 HP saves life vs -2 baseline');
+
+  // AoE block-stripping `d_important` strips sniper block to recognize `FLINCH SNIPER`!
+  const origImpTarget = autoCards.d_important.target;
+  const origImpDmg = autoCards.d_important.n.dmg;
+  autoCards.d_important.target = 'all';
+  autoCards.d_important.n.dmg = 14;
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [] };
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'sniper', hp: 40, maxHp: 40, block: 12, took: 0, alive: true, st: {}, key: 'shot', move: { dmg: 22, times: 1 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 835, id: 'd_important' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.reason, 'FLINCH SNIPER', 'AoE block-stripping d_important ignores sniper block and spots FLINCH SNIPER');
+  autoCards.d_important.target = origImpTarget;
+  autoCards.d_important.n.dmg = origImpDmg;
 
   // Restore shared fixture mutations
   autoCards.clone.cost = 0;
@@ -1916,5 +1962,5 @@ export async function run() {
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
 
-  console.log('  [PASS] all 309 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
+  console.log('  [PASS] all 313 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
 }

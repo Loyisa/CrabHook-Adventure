@@ -312,7 +312,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
           def.id === 'consensus' ||
           def.id === 'x_jit' ||
           def.id === 'fork_community' ||
-          def.id === 'inj_chain' ||
+          baseId === 'inj_chain' ||
           def.id === 'dk_ups'
         ) {
           c.score += 45;

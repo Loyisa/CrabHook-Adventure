@@ -778,5 +778,42 @@ export async function run() {
     `planEnergyBudget skips self-HP-cost op_cut via selfCosts.selfHpCost (got planner=${hint.trace?.planner?.kind})`
   );
 
+  // 27. V14 `prod_later` (next-turn energy!) & `prod_ub` (random damage!) do NOT trigger phantom `comboPlanner` lethals!
+  autoCards.prod_later = { id: 'prod_later', from: 'later', pic: 'later', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'neutral', kw: ['exhaust'], n: { en: 2, draw: 1 } };
+  autoCards.prod_ub = { id: 'prod_ub', from: 'ub', pic: 'ub', type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'unsafe', kw: ['unsafe'], n: { hp: 2, lo: 1, hi: 28 } };
+  resetBattle({
+    energy: 1,
+    run: { ch: 1, mode: 'prod' },
+    player: { hp: 50, maxHp: 75, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 20, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} }],
+    hand: [
+      { uid: 295, id: 'prod_later' },
+      { uid: 296, id: 'atk2e' }, // costs 2E -> unaffordable at 1E since prod_later gives energy NEXT turn!
+      { uid: 297, id: 'borrowck' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.trace?.planner?.kind !== 'lethal',
+    `comboPlanner does NOT treat V14 prod_later as immediate +2E phantom lethal (got planner=${hint.trace?.planner?.kind})`
+  );
+
+  resetBattle({
+    energy: 2,
+    run: { ch: 1, mode: 'prod' },
+    player: { hp: 50, maxHp: 75, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'e0', hp: 22, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 12, times: 1 }, def: {} }],
+    hand: [
+      { uid: 298, id: 'prod_ub' },   // random 1..28 dmg (avg 14.5) -> must NOT count as deterministic lethal!
+      { uid: 299, id: 'println' },   // 8 dmg
+      { uid: 300, id: 'borrowck' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.trace?.planner?.kind !== 'lethal',
+    `comboPlanner excludes random-damage V14 prod_ub from deterministic lethal search (got planner=${hint.trace?.planner?.kind})`
+  );
+
   console.log(`  [PASS] all ${passed} comboPlanner & tactical optimization assertions passed!`);
 }

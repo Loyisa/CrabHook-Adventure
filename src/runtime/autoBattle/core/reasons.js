@@ -17,7 +17,7 @@ export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
   const fakeInAllPiles = ctx.ch3?.fakeInAllPiles || 0;
   const daoQuorumFoe = ctx.ch3?.daoQuorumFoe || null;
   const opOrderResetAvailable = Boolean(ctx.ops?.opOrderResetAvailable);
-  const { def, normId, stats, costNum, targetObj, isCloneLoopPlay } = evalCtx;
+  const { def, baseId, normId, stats, costNum, targetObj, isCloneLoopPlay } = evalCtx;
   const {
     totalDmg,
     killsThreat,
@@ -120,10 +120,10 @@ export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
   else if (def.id === 't_cover' || def.id === 't_anchor') reason = 'TANK COVER';
   else if (def.id === 't_double') reason = '2X BLOCK';
   else if (def.id === 't_keep') reason = 'KEEP BLOCK';
-  else if (def.id === 'inj_roleplay' || (stats.confuse || 0) > 0) reason = 'CONFUSE';
-  else if (def.id === 'tab_copilot' || def.id === 'tab_agent' || def.id === 'tab_accept' || def.id === 'tab_prompt') reason = 'BUFF TAB';
+  else if (baseId === 'inj_roleplay' || (stats.confuse || 0) > 0) reason = 'CONFUSE';
+  else if (baseId === 'tab_copilot' || def.id === 'tab_agent' || baseId === 'tab_accept' || def.id === 'tab_prompt') reason = 'BUFF TAB';
   else if (isCloneLoopPlay) reason = 'CLONE LOOP';
-  else if (def.id === 'clone' || def.id === 'fork_fork' || def.id === 'fork_upstream' || def.id === 'x_paste') reason = 'COPY CARD';
+  else if (baseId === 'clone' || baseId === 'fork_fork' || baseId === 'fork_upstream' || def.id === 'x_paste') reason = 'COPY CARD';
   else if (def.id === 'ds_open' || def.id === 'ds_distill') reason = 'GEN CARDS';
   else if (def.id === 'transmute') reason = 'TRANSMUTE';
   else if (def.id === 'dk_paper' || def.id === 'hand_offline' || def.id === 'hand_masterpiece') reason = '+CRAFT';

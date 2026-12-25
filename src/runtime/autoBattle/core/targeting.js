@@ -302,7 +302,7 @@ export function createTargetingHelper(S, damageHelpers) {
         const proud = basePool.filter(e => (e.st?.pride || 0) > 0);
         if (proud.length) return proud.reduce((best, e) => ((e.st?.pride || 0) > (best.st?.pride || 0) ? e : best), proud[0]).i;
       }
-      if (def.id === 'lv_force' && !taunters.length) {
+      if (id === 'lv_force' && !taunters.length) {
         const halfHp = basePool.filter(e => {
           const maxHp = e.maxHp || e.hp || 1;
           if (e.hp * 2 <= maxHp) return true;

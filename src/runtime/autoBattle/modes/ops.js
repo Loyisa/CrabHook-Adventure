@@ -142,7 +142,7 @@ export const opsMode = {
       def.id === 'op_twin' &&
       (b.player?.st?.macro ||
         (!ctx.hasMoreWaves && !ctx.isPurgeBoss && ctx.totalEnemyHp <= 12) ||
-        (!hasFollowUpAttack && !(ctx.isPurgeBoss && !alive.length)))
+        (!hasFollowUpAttack && !ctx.hasLiveAttackInHand && !(ctx.isPurgeBoss && !alive.length)))
     ) {
       return 'ops:twin-skip';
     }

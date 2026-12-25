@@ -112,10 +112,11 @@ export const isVulnMakerId = id => {
 // Whether playing `card` triggers self-HP loss (`loseHp(..., 'card')`) in combat (e.g. `x_blame` / `op_pain` synergy).
 export const isPlayableSelfDmgCard = (card, def, playerGold = 99) => {
   if (!def) return false;
+  const bid = baseCardId(def);
   return Boolean(
     def.kw?.includes('unsafe') ||
-    (def.pic || def.id) === 'unwrap' ||
-    def.id === 'lv_margin' ||
+    bid === 'unwrap' ||
+    bid === 'lv_margin' ||
     (def.ops && ((def.n?.hp || 0) > 0 || def.id === 'op_both')) ||
     card?.bugs?.includes('blood') ||
     (card?.bugs?.includes('token') && playerGold < 3)
@@ -125,11 +126,12 @@ export const isPlayableSelfDmgCard = (card, def, playerGold = 99) => {
 // Deck-level check for whether a card in the deck can trigger self-damage (`pain` / `op_pain` activation).
 export const isDeckSelfDmgCard = (card, def) => {
   if (!def) return false;
+  const bid = baseCardId(def);
   return Boolean(
     def.kw?.includes('unsafe') ||
-    (def.pic || def.id) === 'unwrap' ||
+    bid === 'unwrap' ||
     def.id === 'nightly' ||
-    def.id === 'lv_margin' ||
+    bid === 'lv_margin' ||
     (def.ops && ((def.n?.hp || 0) > 0 || def.id === 'op_both')) ||
     card?.bugs?.includes('blood') ||
     card?.bugs?.includes('token')

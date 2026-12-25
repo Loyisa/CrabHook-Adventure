@@ -1,6 +1,6 @@
 // Chapter 1, Hard Mode AI cards/bugs, Omega boss, RIIR, and universal enemy mechanics plugin.
 
-import { isJunkCard, enemyKind, isSureOrAoe, stripsBlock, cracksShellInstant, isPlayableSelfDmgCard } from '../../cards/meta.js';
+import { isJunkCard, enemyKind, normCardId, isSureOrAoe, stripsBlock, cracksShellInstant, isPlayableSelfDmgCard } from '../../cards/meta.js';
 
 const isPreciousNginxDef = (card, def) =>
   !card.temp &&
@@ -30,7 +30,7 @@ export const ch1HardMode = {
       !H.cfg.noJunk &&
       b.hand.some(c => {
         const d = CARDS[c.id];
-        if (!d || !d.kw?.includes('unsafe') || d.id === 'leak' || c.neg || !b.canPlay(c)) return false;
+        if (!d || !d.kw?.includes('unsafe') || (d.pic || d.id) === 'leak' || c.neg || !b.canPlay(c)) return false;
         const st = getCardStats(b, c, d);
         return H.cfg.godMode || core.playerHp > (st.hp || 0) + core.conflictCount + core.hpReserve;
       });
@@ -247,7 +247,7 @@ export const ch1HardMode = {
     }
     if (def.id === 'own_system' && m.hasPlayableMove) c.score += 740;
     if (def.id === 'arcmutex' && m.hasPlayableBorrow) c.score += 740;
-    if (def.id === 'macro') c.score += hasFollowUpAttack ? 625 : 45;
+    if (def.id === 'macro') c.score += hasFollowUpAttack || ctx.hasLiveAttackInHand ? 625 : 45;
     if (def.id === 'x_paste') {
       const canInflateN2First =
         m.hasN2AttackInHand &&
@@ -259,7 +259,8 @@ export const ch1HardMode = {
           if (ocst === 'X') return false;
           const oCost = Number(ocst) || 0;
           const ost = getCardStats(b, oc, od);
-          const oEn = od.id === 'later' || od.id === 'dk_shutdown' || od.id === 'dk_nap' || od.id === 'ds_upper' ? 0 : (ost.en || ost.e || 0);
+          const oNid = normCardId(od.id);
+          const oEn = oNid === 'later' || od.id === 'dk_shutdown' || od.id === 'dk_nap' || od.id === 'ds_upper' ? 0 : (ost.en || ost.e || 0);
           return oCost <= 1 && b.energy + oEn >= costNum + oCost;
         });
       c.score += canInflateN2First ? 20 : 590;
@@ -572,7 +573,7 @@ export const ch1HardMode = {
       before: (a, ctx) => {
         if (ctx.autoPlaysThisTurn >= (ctx.xCostHoldLimit ?? 21)) return false;
         if (a.rawCost === 'X' || a.hasHaltBug) return false;
-        const id = a.def.id;
+        const id = a.baseId || normCardId(a.def.id);
         if (id === 'later' || id === 'dk_shutdown' || id === 'dk_nap' || id === 'ds_upper' || id === 'op_last') return false;
         const en = id === 'op_tempo' ? (ctx.b.flags?.hits || 0) : (a.stats.en || a.stats.e || 0);
         return en > a.costNum;
@@ -588,7 +589,7 @@ export const ch1HardMode = {
       before: (a, ctx) => {
         if (ctx.autoPlaysThisTurn >= (ctx.xCostHoldLimit ?? 21)) return false;
         if (a.rawCost === 'X' || a.hasHaltBug || a.score <= 0) return false;
-        const id = a.def.id;
+        const id = a.baseId || normCardId(a.def.id);
         if (id === 'macro' || id === 'op_twin' || id === 'ds_r1' || id === 'op_focus') {
           return a.costNum === 0 || ctx.b.energy >= a.costNum + 2;
         }

@@ -212,6 +212,18 @@ export async function run() {
       hCoop.trace.orderEdges.some(e => e.rule === 'coop:zero-before-block' && e.before === 't_zero' && e.after === 'borrowck'),
       'debug trace captures coop:zero-before-block edge'
     );
+    // 6e. `canAffordBothCards` treats V14 `prod_later` as 0 immediate energy & credits `op_tempo` dynamic `flags.hits`!
+    const prodLaterCand = { def: { id: 'prod_later', pic: 'later' }, normId: 'later', rawCost: 0, costNum: 0, stats: { en: 2 } };
+    const heavyCand = { def: { id: 'op_heavy' }, normId: 'op_heavy', rawCost: 2, costNum: 2, stats: { dmg: 18 } };
+    const opTempoCand = { def: { id: 'op_tempo' }, normId: 'op_tempo', rawCost: 0, costNum: 0, stats: { draw: 1 } };
+    check(
+      !canAffordBothCards({ energy: 0, flags: {} }, prodLaterCand, heavyCand),
+      'canAffordBothCards treats V14 prod_later as next-turn energy (0 immediate energy this turn)'
+    );
+    check(
+      canAffordBothCards({ energy: 0, flags: { hits: 2 } }, opTempoCand, heavyCand),
+      'canAffordBothCards credits op_tempo dynamic flags.hits (+2E) at 0 current energy'
+    );
   }
 
   console.log(`  [PASS] all ${passed} DAG ordering solver & debug trace assertions passed!`);

@@ -416,7 +416,7 @@ export const cloneLoopMode = {
       const isFork = baseId === 'fork_fork';
       if (isCloneLoopPlay) {
         c.score += 2000 + (card.temp ? 40 : 0);
-      } else if (cl.cloneForkSuperActive || cl.superLoopHandJammedForX) {
+      } else if ((def.id === 'clone' || def.id === 'fork_fork') && (cl.cloneForkSuperActive || cl.superLoopHandJammedForX)) {
         // Preserve the non-active template piece (`fork_fork+` in State A/C, `clone+` in State B, or while unjamming a 10-card hand)
         c.abort = 'cloneLoop:preserve-super-template';
         return;
@@ -425,11 +425,12 @@ export const cloneLoopMode = {
       } else {
         const picked = pickUid != null ? b.hand.find(x => x.uid === pickUid) : null;
         const pDef = picked ? CARDS[picked.id] : null;
+        const pBase = pDef ? normCardId(pDef.id) : '';
         const pVal = picked ? helpers.evalCopyTargetValue(b, picked, ctx) : 0;
         const pStats = picked && pDef ? getCardStats(b, picked, pDef) : {};
         const pBaseC = picked && pDef ? (picked.up && pDef.up?.cost != null ? pDef.up.cost : pDef.cost) : 0;
         const pEn =
-          pDef && pDef.id !== 'later' && pDef.id !== 'dk_shutdown' && pDef.id !== 'dk_nap' && pDef.id !== 'ds_upper' && pDef.id !== 'op_last'
+          pDef && pBase !== 'later' && pDef.id !== 'dk_shutdown' && pDef.id !== 'dk_nap' && pDef.id !== 'ds_upper' && pDef.id !== 'op_last'
             ? (pDef.id === 'op_tempo' ? (b.flags?.hits || 0) : (pStats.en || pStats.e || pStats.me || 0))
             : 0;
         const pDraw = (pStats.draw || 0) + (pStats.td || 0);
@@ -446,22 +447,22 @@ export const cloneLoopMode = {
               pDef.id === 'ds_r1' ||
               pDef.id === 'ds_price' ||
               pDef.id === 'ds_roar' ||
-              normCardId(pDef.id) === 'dk_strobe' ||
-              normCardId(pDef.id) === 'dk_torch' ||
+              pBase === 'dk_strobe' ||
+              pBase === 'dk_torch' ||
               pDef.id === 'dk_paper' ||
               pDef.id === 'x_mock' ||
               pDef.id === 'inj_tokens' ||
               pDef.id === 'x_short' ||
-              pDef.id === 'online' ||
-              pDef.id === 'deprecated' ||
+              pBase === 'online' ||
+              pBase === 'deprecated' ||
               pDef.id === 'macro' ||
-              pDef.id === 'tab_accept' ||
+              pBase === 'tab_accept' ||
               pDef.id === 'x_paste' ||
               pDef.id === 's_audit' ||
               pDef.id === 'p_power' ||
               pDef.id === 'p_pair' ||
               pDef.id === 'p_canary' ||
-              pDef.id === 'fork_upstream')
+              pBase === 'fork_upstream')
         );
         if (costNum === 0) {
           let sc = Math.max(610, 240 + pVal * 2.2);
@@ -584,7 +585,7 @@ export const cloneLoopMode = {
         if (a.pickUid !== c.card.uid) return false;
         if (a.costNum === 0) return true;
         const en =
-          c.def.id === 'later' || c.def.id === 'dk_shutdown' || c.def.id === 'dk_nap' || c.def.id === 'ds_upper' || c.def.id === 'op_last'
+          c.baseId === 'later' || c.def.id === 'dk_shutdown' || c.def.id === 'dk_nap' || c.def.id === 'ds_upper' || c.def.id === 'op_last'
             ? 0
             : c.def.id === 'op_tempo'
               ? (ctx.b.flags?.hits || 0)

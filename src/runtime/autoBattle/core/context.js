@@ -120,9 +120,10 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   for (const c of b.hand) {
     if (c.urge != null) continue;
     const d = CARDS[c.id];
-    if (!d || d.id === 'leak' || d.id === 'lv_margin' || d.id === 'op_adren' || d.id === 'op_tempo' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'op_nda' || d.fake || d.kw?.includes('unplayable') || c.neg) continue;
-    if (helpers.isCardLocked(b, c)) continue;
+    if (!d) continue;
     const nid = helpers.normCardId(d.id);
+    if (nid === 'leak' || nid === 'lv_margin' || d.id === 'op_adren' || d.id === 'op_tempo' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'op_nda' || d.fake || d.kw?.includes('unplayable') || c.neg) continue;
+    if (helpers.isCardLocked(b, c)) continue;
     if ((d.id === 'x_heal' || d.id === 'dk_candle' || d.id === 'op_drink') && playerHp >= playerMaxHp) continue;
     if (d.id === 'op_wire' && !hasSirenFoeEarly) continue;
     if (d.id === 'op_ghost' && (H.cfg.godMode || b.player?.st?.catcher || incomingDmg < 8)) continue;
@@ -132,8 +133,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     const cst = b.cost(c);
     if (cst === 'X') otherPlayableCost += Math.max(2, b.energy + 2);
     else otherPlayableCost += Number(cst) || 0;
-    if (d.n?.draw && d.id !== 'lq_arb' && d.id !== 'lv_long' && d.id !== 'op_rush') hasOtherDraw = true;
-    else if (d.id === 'lq_arb' && (b.player?.st?.liq || 0) > 0) hasOtherDraw = true;
+    if (d.n?.draw && nid !== 'lq_arb' && d.id !== 'lv_long' && d.id !== 'op_rush') hasOtherDraw = true;
+    else if (nid === 'lq_arb' && (b.player?.st?.liq || 0) > 0) hasOtherDraw = true;
     else if (d.id === 'lv_long' && b.flags?.levered) hasOtherDraw = true;
   }
   const needsMoreEnergy = (!energyAtCap || otherPlayableCost > b.energy) && (otherPlayableCost > b.energy || hasOtherDraw);
@@ -142,19 +143,33 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const isPurgeBoss = Boolean(b.enemies?.some(e => e?.def?.screen || e?.id === 'purge') || (b.rule?.dash && b.rule?.run?.mend));
   const hasMoreWaves = !!((b.waves?.length || 0) > 0 || isPurgeBoss || (isLastStand && (b.rule?.horde || b.far) && !b.flags?.rescued));
 
-  const isUsefulAttackCard = c => {
-    if (!alive.length || !c || c.urge != null) return false;
-    const d = CARDS[c.id];
-    if (!d || d.type !== 'attack' || c.neg || !b.canPlay(c)) return false;
+  const isUsefulAttackDef = (c, d) => {
+    if (!alive.length || !c || c.urge != null || !d || d.type !== 'attack' || c.neg) return false;
     const nid = helpers.normCardId(d.id);
-    if (d.id === 'gc' && junkCount <= 0) return false;
+    if (nid === 'gc' && junkCount <= 0) return false;
     if (d.id === 'x_ship' && handJunkCount <= 0) return false;
-    if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
+    if (nid === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return false;
     if (nid === 'dk_highbeam' && !hasVulnEnemy) return false;
     if ((d.id === 't_slam' || d.id === 't_switch') && curBlock <= 0) return false;
+    return true;
+  };
+  const isUsefulAttackCard = c => {
+    if (!c || !b.canPlay(c)) return false;
+    const d = CARDS[c.id];
+    if (!isUsefulAttackDef(c, d)) return false;
     if (d.cost === 'X' && (b.cost(c) !== 'X' || b.energy <= 0)) return false;
     return true;
   };
+  const hasLiveAttackInHand =
+    isLiveBattle &&
+    b.hand.some(c => {
+      if (!c || helpers.isCardLocked(b, c)) return false;
+      const d = CARDS[c.id];
+      if (!isUsefulAttackDef(c, d)) return false;
+      if (d.id === 'op_both' && !H.cfg.godMode && !isLastStand) return false;
+      const cst = b.cost(c);
+      return cst === 'X' || (Number(cst) || 0) <= realtimeEnergyCap;
+    });
   const hasPlayableAttack = b.hand.some(isUsefulAttackCard);
   const hasFollowUpAttackAfter = (skipCard, spendEnergy) => {
     const remE = Math.max(0, b.energy - spendEnergy);
@@ -197,7 +212,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const hasDrawableCards =
     (b.far ? ((b.drawCount || 0) + (b.discardCount || 0)) : ((b.draw_?.length || 0) + (b.discard?.length || 0))) > 0;
   const getImmediateEnergyGain = (card, def, st) => {
-    if (!def || def.id === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last') return 0;
+    const nid = def ? helpers.normCardId(def.id) : '';
+    if (!def || nid === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last') return 0;
     if (def.id === 'op_tempo') return b.flags?.hits || 0;
     return (st?.en || st?.e || 0);
   };
@@ -253,7 +269,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     if (en <= 0) return;
     const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
     const cNum = typeof baseC === 'number' ? baseC : 0;
-    const isSelfBleed = d.id === 'leak' || d.id === 'lv_margin' || d.id === 'op_adren';
+    const nid = helpers.normCardId(d.id);
+    const isSelfBleed = nid === 'leak' || nid === 'lv_margin' || d.id === 'op_adren';
     if (isSelfBleed && !H.cfg.godMode && playerHp <= hpReserve + (st.hp || 3) + 4) return;
     if (d.id === 'lq_flash' && !H.cfg.godMode && !hasXCostInHand) return;
     const net = en - cNum;
@@ -324,6 +341,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     isPurgeBoss,
     hasMoreWaves,
     isUsefulAttackCard,
+    hasLiveAttackInHand,
     hasPlayableAttack,
     hasFollowUpAttackAfter,
     hasPlayableFreeDraw,

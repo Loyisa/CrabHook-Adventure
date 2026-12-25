@@ -226,7 +226,11 @@ export const ch3Mode = {
     const ch3DebunkUrgent = Boolean(hasCh3Front || hasClawdPages || hasExpertAnon || hasHotlistUrgent);
     const hasPlayableFakeConsumer = Boolean(
       hasPlayableDebunk ||
-        b.hand.some(c => !c.neg && b.canPlay(c) && (c.id === 'lq_swap' || c.id === 'lq_burn' || c.id === 'fc_seen'))
+        b.hand.some(c => {
+          if (c.neg || !b.canPlay(c)) return false;
+          const bid = CARDS[c.id]?.pic || c.id;
+          return bid === 'lq_swap' || bid === 'lq_burn' || bid === 'fc_seen';
+        })
     );
 
     return {
@@ -261,7 +265,7 @@ export const ch3Mode = {
 
   gate({ H, b, alive }, ctx, c) {
     const ch3 = ctx.ch3;
-    const { card, def } = c;
+    const { card, def, baseId } = c;
     if (def.trade && !b.live) return 'ch3:trade-no-live';
     if (def.id === 'bankrupt' && ctx.playerHp >= ctx.playerMaxHp * 0.9 && !H.cfg.infEnergy) return 'ch3:bankrupt-high-hp';
     if (def.id === 'st_hodl' && ctx.needBlock === 0 && !ch3.daoQuorumFoe && !ctx.isLiveBattle) return 'ch3:hodl-grow';
@@ -274,7 +278,7 @@ export const ch3Mode = {
     if (def.id === 'fc_mute' && ctx.incomingDmg <= 0) return 'ch3:mute-no-atk';
     if (def.id === 'st_airdrop' && Math.max(0, 10 - (b.hand.length - 1)) < 1) return 'ch3:airdrop-full';
     if (def.id === 'lq_flash' && !H.cfg.godMode && (H.cfg.infEnergy || !ctx.needsMoreEnergy)) return 'ch3:flash-no-need';
-    if (def.id === 'fc_bait' && !H.cfg.godMode) {
+    if (baseId === 'fc_bait' && !H.cfg.godMode) {
       const canHandleFake = Boolean(ch3.hasPlayableFakeConsumer || (b.has?.('adblock') && !b.flags?.blocked) || H.cfg.noJunk || ch3.panicSellProtected);
       if (!canHandleFake && (b.energy <= 0 || ch3.hasMelonFoe || b.flags?.front === 'panic')) return 'ch3:bait-risk';
     }
@@ -322,7 +326,7 @@ export const ch3Mode = {
     const { CARDS } = S;
     const { getEnemyThreat } = helpers;
     const ch3 = ctx.ch3;
-    const { def, stats, targetObj, pickUid, freeHandSlots, hasFollowUpAttack, off, surv } = c;
+    const { def, baseId, stats, targetObj, pickUid, freeHandSlots, hasFollowUpAttack, off, surv } = c;
 
     if (def.id === 'fc_report' && !off.triggersUnrisenZombieRevive && !(targetObj?.st?.vuln >= 2)) {
       c.score += hasFollowUpAttack || ctx.dark?.hasPlayableHighbeam ? 240 : 45;
@@ -346,7 +350,7 @@ export const ch3Mode = {
     if (def.id === 'fc_seen' && ch3.fakeInHand > 0 && !ch3.panicSellProtected) {
       c.score += 420 + ch3.unplayableFakeInHand * 160 + (b.flags?.front === 'panic' ? 200 : 0) + (ch3.hasMelonFoe ? 120 : 0);
     }
-    if (def.id === 'fc_bait') {
+    if (baseId === 'fc_bait') {
       const canHandleFake = Boolean(ch3.hasPlayableFakeConsumer || (b.has?.('adblock') && !b.flags?.blocked) || H.cfg.noJunk || ch3.panicSellProtected);
       if (!canHandleFake && b.energy <= 0 && !H.cfg.godMode) c.score -= 480;
     }
@@ -369,14 +373,14 @@ export const ch3Mode = {
     if (
       def.id === 'lv_100x' || def.id === 'lv_perp' || def.id === 'lq_farm' ||
       def.id === 'st_genesis' || def.id === 'st_diamond' || def.id === 'fc_note' ||
-      def.id === 'fc_archive' || def.id === 'fc_debunk' || def.id === 'st_multisig' ||
-      def.id === 'st_mine' || def.id === 'st_node'
+      def.id === 'fc_archive' || def.id === 'fc_debunk' || baseId === 'st_multisig' ||
+      def.id === 'st_mine' || baseId === 'st_node'
     ) {
       c.score += ctx.totalEnemyHp > 20 || ctx.hasMoreWaves ? 210 : 70;
       if ((def.id === 'fc_archive' || def.id === 'fc_debunk') && ch3.hasPlayableDebunk && (ch3.fakeInHand > 0 || ch3.fakeInAllPiles > 0)) {
         c.score += 380;
       }
-      if (def.id === 'st_multisig' && (b.playedThisTurn || 0) < 2 && ctx.needBlock > 0 && ctx.playableNonJunkCount >= 3 - (b.playedThisTurn || 0)) {
+      if (baseId === 'st_multisig' && (b.playedThisTurn || 0) < 2 && ctx.needBlock > 0 && ctx.playableNonJunkCount >= 3 - (b.playedThisTurn || 0)) {
         c.score += 240;
       }
     }
@@ -385,10 +389,10 @@ export const ch3Mode = {
       c.score += 180 + Math.min(5, ch3.totalEnemyPride) * 65 + (ctx.incomingDmg > 0 ? ch3.totalEnemyPride * 25 : 0);
     }
     if (def.id === 'lq_drain' && (targetObj?.st?.pride || 0) > 0) c.score += 95;
-    if (def.id === 'lq_swap' || def.id === 'lq_burn') {
+    if (baseId === 'lq_swap' || baseId === 'lq_burn') {
       const picked = pickUid != null ? b.hand.find(x => x.uid === pickUid) : null;
       const dumpsFake = Boolean(picked && CARDS[picked.id]?.fake);
-      c.score += dumpsFake ? 420 : (def.id === 'lq_burn' ? 190 : 120);
+      c.score += dumpsFake ? 420 : (baseId === 'lq_burn' ? 190 : 120);
     }
     if (def.id === 'lq_flash') c.score += ctx.needsMoreEnergy ? 540 : 15;
     if (def.id === 'st_airdrop') c.score += freeHandSlots >= (stats.cards || 2) ? 520 : 210;
@@ -500,8 +504,8 @@ export const ch3Mode = {
       id: 'ch3:multisig-before-card3',
       priority: 80,
       inheritScore: true,
-      before: a => a.def.id === 'st_multisig',
-      after: (c, ctx) => c.def.id !== 'st_multisig' && (ctx.b.playedThisTurn || 0) === 1 && ctx.needBlock > 0,
+      before: a => a.baseId === 'st_multisig',
+      after: (c, ctx) => c.baseId !== 'st_multisig' && (ctx.b.playedThisTurn || 0) === 1 && ctx.needBlock > 0,
     },
     // Play `fc_image` (2x hits while fake in hand) BEFORE debunking the VERY LAST fake (unless `claw` or `anon`!)
     {
@@ -530,7 +534,7 @@ export const ch3Mode = {
         return c.def.id === 'fc_live' || c.def.id === 'fc_proof' || c.def.id === 'fc_time';
       },
     },
-    // Liquidity makers BEFORE 0E `lq_arb` when `liq <= 0` so `lq_arb` draws 1 card
+    // Liquidity makers BEFORE `lq_arb` when `liq <= 0` so `lq_arb` draws 1 card
     {
       id: 'ch3:liq-maker-before-arb',
       priority: 76,
@@ -538,9 +542,9 @@ export const ch3Mode = {
       before: (a, ctx) =>
         a.def.id === 'lq_add' ||
         a.def.id === 'lq_drain' ||
-        a.def.id === 'lq_burn' ||
+        a.baseId === 'lq_burn' ||
         (a.def.id === 'lq_51' && (ctx.ch3?.totalEnemyPride || 0) > 0),
-      after: (c, ctx) => c.def.id === 'lq_arb' && (ctx.b.player?.st?.liq || 0) <= 0,
+      after: (c, ctx) => c.baseId === 'lq_arb' && (ctx.b.player?.st?.liq || 0) <= 0,
     },
   ],
 };

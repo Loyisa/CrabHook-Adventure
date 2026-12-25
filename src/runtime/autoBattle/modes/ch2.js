@@ -2,15 +2,21 @@
 
 import { isJunkCard, enemyKind, normCardId } from '../../cards/meta.js';
 
-const isFlatCraftDef = od =>
-  od.id === 'hand_line' ||
-  od.id === 'hand_review' ||
-  od.id === 'hand_comment' ||
-  od.id === 'hand_offline' ||
-  od.id === 'hand_artisan';
+const isFlatCraftDef = od => {
+  const id = od?.pic || od?.id;
+  return (
+    id === 'hand_line' ||
+    id === 'hand_review' ||
+    id === 'hand_comment' ||
+    id === 'hand_offline' ||
+    id === 'hand_artisan'
+  );
+};
 
-const isTempMakerDef = od =>
-  od.id === 'fork_fork' || od.id === 'fork_star' || od.id === 'fork_upstream' || od.id === 'clone';
+const isTempMakerDef = od => {
+  const id = od?.pic || od?.id;
+  return id === 'fork_fork' || id === 'fork_star' || id === 'fork_upstream' || id === 'clone';
+};
 
 const isTabbableCard = (CARDS, c) => {
   const d = c && CARDS[c.id];
@@ -24,7 +30,9 @@ export function evalTabCardValue(H, S, helpers, b, alive, ctx, c) {
   if (!d || (d.type !== 'attack' && d.type !== 'skill')) return 0;
   if (d.cost === 'X' || d.rarity === 'special' || d.tabless) return 0;
   const nid = normCardId(d.id);
+  const bid = d.pic || d.id;
   if (d.id === 'transmute' || d.id === 'x_reset' || d.id === 'dk_slop' || d.id === 'dk_bite' || nid === 'dk_reboot') return 0;
+  if (!H.cfg.godMode && d.id === 'op_both') return 0;
   const ch2 = ctx.ch2 || {};
   const dk = ctx.dark || {};
   if (d.rarity === 'short' && d.id !== 's_plug' && !ch2.hasUltraFoe) return 0;
@@ -35,8 +43,8 @@ export function evalTabCardValue(H, S, helpers, b, alive, ctx, c) {
   if (d.id === 'gc' && ctx.junkCount <= 0) return 0;
   if (d.id === 'x_ship' && ctx.handJunkCount <= 0) return 0;
   if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return 0;
-  if (d.id === 'fork_upstream' && (ch2.discardUpstreamEligible || 0) <= 0) return 0;
-  if (!H.cfg.godMode && (d.kw?.includes('unsafe') || d.id === 'nightly' || (d.pic || d.id) === 'unwrap') && ctx.playerHp <= 20) return 0;
+  if (bid === 'fork_upstream' && (ch2.discardUpstreamEligible || 0) <= 0) return 0;
+  if (!H.cfg.godMode && (d.kw?.includes('unsafe') || d.id === 'nightly' || bid === 'unwrap' || bid === 'lv_margin' || (d.ops && (d.n?.hp || 0) > 0)) && ctx.playerHp <= 20) return 0;
 
   if (d.rarity === 'short') {
     if (d.id === 's_plug') return ch2.ultraFoe?.key === 'raise' ? 100 : (ctx.needBlock > 0 ? 22 : 10);
@@ -57,8 +65,8 @@ export function evalTabCardValue(H, S, helpers, b, alive, ctx, c) {
   const riirVal = (st.riir || 0) * (st.times || 1) * 5;
   const confuseVal = (st.confuse || 0) * (ctx.incomingDmg > 0 ? 28 : 12);
   const specialVal =
-    (d.id === 'macro' || d.id === 'fork_fork' || d.id === 'clone' || d.id === 'fork_upstream' || d.id === 'hand_masterpiece' || d.id === 'ds_r1' || d.id === 'ds_open' || d.id === 'ds_distill' ? 75 : 0) +
-    (d.id === 'inj_roleplay' && ctx.incomingDmg > 0 ? 65 : 0) +
+    (d.id === 'macro' || bid === 'fork_fork' || bid === 'clone' || bid === 'fork_upstream' || d.id === 'hand_masterpiece' || d.id === 'ds_r1' || d.id === 'ds_open' || d.id === 'ds_distill' ? 75 : 0) +
+    (bid === 'inj_roleplay' && ctx.incomingDmg > 0 ? 65 : 0) +
     ((d.id === 'fork_alt' || d.id === 'dk_crowbar' || d.id === 'ds_charge') && alive.some(e => (e.st?.shell || 0) > 0 || (e.block || 0) >= 10) ? 70 : 0);
   const rarityVal =
     d.rarity === 'legendary' ? 25 :
@@ -71,25 +79,46 @@ export function evalTabCardValue(H, S, helpers, b, alive, ctx, c) {
 export function checkCh2TabLethal(H, S, helpers, b, alive, ctx) {
   const { CARDS } = S;
   if (!b.ch2 || b.gen || !b.last || typeof b.canTab !== 'function' || !b.canTab() || typeof b.tab !== 'function') return null;
-  if (!alive.length || ctx.hasMoreWaves || alive.some(e => e.def?.ultra || helpers.willEnemyRevive(b, e))) return null;
+  if (
+    !alive.length ||
+    ctx.hasMoreWaves ||
+    alive.some(e => e.def?.ultra || e.id === 'deepfake_x' || (e.id === 'uturn' && (e.st?.flip || 0) > 0) || helpers.willEnemyRevive(b, e))
+  ) {
+    return null;
+  }
   const st = b.player?.st || {};
   const safeTab = Boolean(st.tabsure || st.yolo || (b.has?.('duck') && !b.flags?.tabbed));
   if (!safeTab) return null;
   const ld = CARDS[b.last.id];
   if (!ld || ld.type !== 'attack' || ld.cost === 'X' || ld.tabless || ld.pick || b.last.neg || b.last.bugs?.includes('json')) return null;
+  if (!H.cfg.godMode && !ctx.isLastStand && ld.id === 'op_both') return null;
   if (ld.target !== 'all' && alive.length > 1) return null;
   const fullPower = Boolean(st.tabfull || st.tabsure || st.yolo);
   const rawStats = helpers.getCardStats(b, b.last, ld);
   const tabStats = fullPower
     ? rawStats
     : { ...rawStats, dmg: rawStats.dmg != null ? Math.max(1, Math.floor(rawStats.dmg * 0.7)) : rawStats.dmg };
+  const lBaseId = ld.pic || ld.id;
   if (!H.cfg.godMode && !ctx.isLastStand) {
     const tabSelfHp =
-      (ld.kw?.includes('unsafe') ? (tabStats.hp || 0) : 0) +
+      (ld.kw?.includes('unsafe') || lBaseId === 'lv_margin' ? (tabStats.hp || 0) : 0) +
+      (ld.ops && (tabStats.hp || 0) > 0 ? tabStats.hp : 0) +
+      (lBaseId === 'unwrap' ? (tabStats.self || 0) : 0) +
       (ctx.ch2?.hasRuleAtk ? 2 : 0) +
       (ctx.ch2?.hasRuleMany && (b.playedThisTurn || 0) >= 3 ? 3 : 0);
-    if (tabSelfHp > 0 && ctx.playerHp <= tabSelfHp) return null;
-    if (alive.some(e => e.id === 'c') && ctx.playerHp + ctx.curBlock <= 10) return null;
+    const triggers = (b.player?.st?.macro ? 2 : 1);
+    const thornsHits =
+      lBaseId === 'gc'
+        ? ctx.junkCount * triggers
+        : ld.id === 'x_ship'
+          ? ctx.handJunkCount * triggers
+          : ld.id === 'fork_army' || ld.id === 'ds_moe'
+            ? (tabStats.times || 1) * triggers
+            : triggers;
+    const thornsRecoil = alive.reduce((sum, e) => sum + (e.st?.thorns || 0) * thornsHits, 0);
+    const cBlast = alive.filter(e => e.id === 'c').length * 10;
+    const overflowRecoil = Math.max(0, thornsRecoil + cBlast - ctx.curBlock);
+    if (tabSelfHp + overflowRecoil >= ctx.playerHp) return null;
   }
   const killsAll = alive.every(e => {
     if (helpers.canMissTarget(ld, e)) return false;
@@ -170,8 +199,12 @@ export function decideCh2TabAction(H, S, helpers, b, alive, ctx, best, beforeEnd
   if (ld.pick && b.hand.some(c => c.neg || isJunkCard(CARDS, c.id))) return null;
   const lStats = helpers.getCardStats(b, b.last, ld);
   if (!H.cfg.godMode) {
+    if (ld.id === 'op_both') return null;
+    const lBaseId = ld.pic || ld.id;
     const tabSelfHp =
-      (ld.kw?.includes('unsafe') ? (lStats.hp || 0) : 0) +
+      (ld.kw?.includes('unsafe') || lBaseId === 'lv_margin' ? (lStats.hp || 0) : 0) +
+      (ld.ops && (lStats.hp || 0) > 0 ? lStats.hp : 0) +
+      (lBaseId === 'unwrap' ? (lStats.self || 0) : 0) +
       (ch2.hasRuleAtk && ld.type === 'attack' ? 2 : 0) +
       (ch2.hasRuleSkill && ld.type === 'skill' ? 2 : 0) +
       (ch2.hasRuleMany && (b.playedThisTurn || 0) >= 3 ? 3 : 0);
@@ -239,7 +272,10 @@ export const ch2Mode = {
         return true;
       });
     const hasPlayableSReport = hasUltraFoe && (ultraFoe.st?.hype || 0) >= 3 && b.hand.some(c => c.id === 's_report' && b.canPlay(c));
-    const hasPlayableTabBuff = b.hand.some(c => (c.id === 'tab_prompt' || c.id === 'tab_accept' || c.id === 'tab_agent') && b.canPlay(c));
+    const hasPlayableTabBuff = b.hand.some(c => {
+      const bid = CARDS[c.id]?.pic || c.id;
+      return (bid === 'tab_prompt' || bid === 'tab_accept' || bid === 'tab_agent') && b.canPlay(c);
+    });
     const unsplitCloneCrab = alive.filter(e => eKind(e) === 'clonecrab').length < 3;
     const hasGradientFoe = alive.some(e => eKind(e) === 'gradient');
     const gradientKillableNow =
@@ -252,7 +288,7 @@ export const ch2Mode = {
           e => eKind(e) === 'gradient' && helpers.estimateCardDamage(b, c, d, st, e, core.junkCount, b.cost(c), core.handJunkCount) >= e.hp + (e.block || 0)
         );
       });
-    const hasPlayableTempMaker = b.hand.some(c => (c.id === 'fork_fork' || c.id === 'fork_star' || c.id === 'fork_upstream' || c.id === 'clone') && b.canPlay(c));
+    const hasPlayableTempMaker = b.hand.some(c => isTempMakerDef(CARDS[c.id]) && b.canPlay(c));
     const tempInHand = b.hand.filter(c => c.temp).length;
     const craft = b.player?.st?.craft || 0;
     const hasPlayableFlatCraftMaker = b.hand.some(c => isFlatCraftDef(CARDS[c.id] || {}) && b.canPlay(c));
@@ -260,7 +296,8 @@ export const ch2Mode = {
     const hasHandDeck = helpers.hasDeckCard(b, (_c, d) => d.school === 'hand');
     const isUpstreamEligible = c => {
       const d = CARDS[c.id];
-      if (!d || d.type === 'junk' || d.id === 'fork_fork' || d.id === 'fork_upstream') return false;
+      const bid = d?.pic || d?.id;
+      if (!d || d.type === 'junk' || bid === 'fork_fork' || bid === 'fork_upstream') return false;
       const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
       return typeof baseC === 'number';
     };
@@ -298,7 +335,7 @@ export const ch2Mode = {
 
   gate({ helpers, b, alive }, ctx, c) {
     const ch2 = ctx.ch2;
-    const { def, stats, costNum, freeHandSlots } = c;
+    const { def, baseId, stats, costNum, freeHandSlots } = c;
     const { getEnemyThreat } = helpers;
     if (def.rarity === 'short' && def.id !== 's_plug' && !ch2.hasUltraFoe) return 'ch2:short-no-ultra';
     if (def.id === 's_report' && !(ch2.ultraFoe?.st?.hype > 0)) return 'ch2:s-report-no-hype';
@@ -308,8 +345,8 @@ export const ch2Mode = {
     if (ch2.soloUltra && def.type === 'attack' && !(stats.block > 0) && !(stats.draw > 0) && !(stats.en > 0) && !(stats.e > 0)) {
       return 'ch2:atk-vs-solo-ultra';
     }
-    if (def.id === 'fork_upstream' && (ch2.discardUpstreamEligible <= 0 || freeHandSlots <= 0)) return 'ch2:upstream-empty';
-    if (def.id === 'inj_roleplay' && costNum > 0 && Math.max(0, ...alive.map(e => getEnemyThreat(b, e))) <= 0) return 'ch2:roleplay-no-atk';
+    if (baseId === 'fork_upstream' && (ch2.discardUpstreamEligible <= 0 || freeHandSlots <= 0)) return 'ch2:upstream-empty';
+    if (baseId === 'inj_roleplay' && costNum > 0 && Math.max(0, ...alive.map(e => getEnemyThreat(b, e))) <= 0) return 'ch2:roleplay-no-atk';
     return null;
   },
 
@@ -334,7 +371,7 @@ export const ch2Mode = {
 
   score({ helpers, b, alive }, ctx, c) {
     const ch2 = ctx.ch2;
-    const { def, stats, targetObj, hasFollowUpAttack, off, blockGain } = c;
+    const { def, baseId, stats, targetObj, hasFollowUpAttack, off, blockGain } = c;
     const { getEnemyThreat } = helpers;
     const coopAllyCanAttack = Boolean(ctx.coop?.isCoopBattle && ctx.coop?.anyMateNotEnded);
     const mateNeedsBlock = Boolean(ctx.coop?.mateNeedsBlock);
@@ -365,22 +402,22 @@ export const ch2Mode = {
     }
 
     // Tab / Hand / Fork / Inject
-    if (def.id === 'tab_copilot') c.score += 680;
+    if (baseId === 'tab_copilot') c.score += 680;
     if (def.id === 'tab_agent') c.score += 660;
     if (def.id === 'tab_prompt') c.score += 220;
     if (def.id === 'hand_offline') c.score += 350;
-    else if (def.id === 'hand_artisan' || def.id === 'hand_focus') c.score += 260;
+    else if (baseId === 'hand_artisan' || def.id === 'hand_focus') c.score += 260;
     if (stats.craft) c.score += stats.craft * 35;
     if (def.id === 'hand_masterpiece' && ch2.craft >= 1 && !ch2.hasPlayableFlatCraftMaker) {
       c.score += ch2.craft * 45 + (ch2.craft < 3 && ch2.craft * 2 >= 3 ? 160 : 0);
     }
-    if (def.id === 'fork_upstream') c.score += 320;
+    if (baseId === 'fork_upstream') c.score += 320;
     if (def.id === 'fork_star') c.score += 110;
     if (def.id === 'fork_pr' && ch2.tempInHand > 0 && !ch2.hasPlayableTempMaker) c.score += ch2.tempInHand * 95;
     if (def.id === 'fork_mirror' && ch2.tempInHand > 0 && !ch2.hasPlayableTempMaker && (ctx.needBlock > 0 || ch2.tempInHand >= 2)) {
       c.score += ch2.tempInHand * 80;
     }
-    if (def.id === 'inj_roleplay') {
+    if (baseId === 'inj_roleplay') {
       const th = getEnemyThreat(b, targetObj);
       if (th > 0) c.score += 280 + th * 8;
     }
@@ -402,7 +439,7 @@ export const ch2Mode = {
     if (off.killsLastCite && (ch2.hasRuleAtk || ch2.hasRuleSkill || ch2.hasRuleMany || ch2.hasRuleSave)) c.score += 140;
     if (enemyKind(targetObj) === 'loopagent' && (targetObj.st?.loopn || 1) >= 2 && off.totalDmg > 0) c.score += 40;
     if (ch2.hasGradientFoe && def.type === 'skill' && !off.killsAll && !c.isCloneLoopPlay) {
-      if (blockGain === 0 && !stats.draw && !stats.en && !stats.e && !stats.confuse && !stats.riir && def.id !== 'clone' && def.id !== 'fork_fork') {
+      if (blockGain === 0 && !stats.draw && !stats.en && !stats.e && !stats.confuse && !stats.riir && baseId !== 'clone' && baseId !== 'fork_fork') {
         c.score -= 25;
       }
     }
@@ -478,7 +515,7 @@ export const ch2Mode = {
     {
       id: 'ch2:tab-buff-before-notab',
       priority: 70,
-      before: a => a.def.id === 'tab_prompt' || a.def.id === 'tab_accept' || a.def.id === 'tab_agent',
+      before: a => a.def.id === 'tab_prompt' || a.baseId === 'tab_accept' || a.def.id === 'tab_agent',
       after: (c, ctx) =>
         Boolean(
           (c.def.id === 'hand_offline' || c.def.id === 'tab_reject') &&

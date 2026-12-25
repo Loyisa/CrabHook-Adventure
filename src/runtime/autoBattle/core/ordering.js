@@ -2,6 +2,8 @@
 // Replaces scattered `delayScore(magic)` heuristics with declarative `A before B` rules,
 // automatic `KILL ALL` exemption, exact cyclic-edge breaking, and optional debug tracing.
 
+import { normCardId } from '../../cards/meta.js';
+
 const CONDITIONAL_ENERGY_CARDS = new Set(['later', 'dk_shutdown', 'dk_nap', 'ds_upper', 'op_last']);
 
 export function canAffordBothCards(b, first, second) {
@@ -9,7 +11,12 @@ export function canAffordBothCards(b, first, second) {
   if (first.rawCost === 'X') return false;
   const firstCost = Number(first.costNum) || 0;
   const secondCost = second.rawCost === 'X' ? 1 : (Number(second.costNum) || 0);
-  const firstEn = CONDITIONAL_ENERGY_CARDS.has(first.def.id) ? 0 : (first.stats.en || first.stats.e || 0);
+  const firstNid = first.normId || normCardId(first.def?.id);
+  const firstEn = CONDITIONAL_ENERGY_CARDS.has(firstNid)
+    ? 0
+    : firstNid === 'op_tempo'
+      ? (b.flags?.hits || 0)
+      : (first.stats.en || first.stats.e || 0);
   return b.energy - firstCost + firstEn >= secondCost;
 }
 

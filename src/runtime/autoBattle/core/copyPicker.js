@@ -93,11 +93,13 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     if (d.id === 'op_twin' && b.player?.st?.macro) return -1;
     if (d.id === 'x_reset') return -1;
     if ((d.id === 't_slam' || d.id === 't_switch' || d.id === 't_double') && curBlock <= 0) return -1;
-    if (!isCheatEnabled(H, S, 'godMode') && (c.id === 'leak' || c.id === 'lv_margin' || c.id === 'op_adren' || c.id === 'op_both' || c.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
+    const baseId = d.pic || d.id;
+    const normId = normCardId(d.id);
+    if (!isCheatEnabled(H, S, 'godMode') && (baseId === 'leak' || baseId === 'lv_margin' || d.id === 'op_adren' || d.id === 'op_both' || d.id === 'nightly' || c.bugs?.includes('halt'))) return -1;
     if (!isCheatEnabled(H, S, 'godMode') && c.id === 'lq_flash' && ctx && !ctx.needsMoreEnergy) return -1;
 
     // `fork_upstream` (only reachable when `clone` copies it, since `fork_fork.pickOf` excludes `fork_upstream`):
-    if (d.id === 'fork_upstream') {
+    if (baseId === 'fork_upstream') {
       const elig = ctx ? (ch2.discardUpstreamEligible || 0) : (b.discard || []).length;
       return elig >= 2 && freeHandSlots >= 2 ? 130 + elig * 15 : -1;
     }
@@ -168,7 +170,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       val += blk * (urgentBlk ? 3.2 : (needBlock > 0 || (co.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7));
     }
     const en =
-      d.id === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last'
+      normId === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last'
         ? 0
         : d.id === 'op_tempo'
           ? (b.flags?.hits || 0)
@@ -176,7 +178,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     const draw = Math.min((st.draw || 0) + (st.td || 0), Math.max(1, freeHandSlots));
     val += en * 34 + draw * 26;
     if (ctx?.hasUnlethalXCostInHand && en > 0 && !(st.me && !st.en && !st.e)) {
-      const aoeFoes = b.hand.some(h => h.id === 'fearless' && !h.neg) ? Math.min(3, Math.max(1, alive.filter(e => !e.def?.ultra).length)) : 1;
+      const aoeFoes = b.hand.some(h => normCardId(h.id) === 'fearless' && !h.neg) ? Math.min(3, Math.max(1, alive.filter(e => !e.def?.ultra).length)) : 1;
       val += en * (48 + (aoeFoes - 1) * 16);
       if (draw === 0 && b.hand.length >= 7 && ctx.hasDrawableCards) val += 35;
     }
@@ -199,7 +201,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     if (d.id === 'ds_distill') val += freeHandSlots >= 2 ? 135 : 40;
     if (d.id === 'macro' && ctx?.hasPlayableAttack) val += 110;
     if (d.id === 'ds_r1' && !b.player?.st?.focus) val += 120;
-    if (d.id === 'tab_accept') val += 85;
+    if (baseId === 'tab_accept') val += 85;
     if (d.id === 'x_paste' && b.hand.some(h => CARDS?.[h.id]?.type === 'attack' && (Number(b.cost(h)) || 0) >= 2)) val += 115;
     // Chapter 3 high-value copy targets
     if (d.id === 'st_halving') {
@@ -256,8 +258,10 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       candidates.sort((a, c) => pasteVal(c) - pasteVal(a));
       return candidates[0].uid;
     }
-    if (def.id === 'clone' || def.id === 'fork_fork') {
-      if (superLoopPick === 'fork_fork') {
+    const defBaseId = def.pic || def.id;
+    if (defBaseId === 'clone' || defBaseId === 'fork_fork') {
+      const isLiveLoopCard = def.id === 'clone' || def.id === 'fork_fork';
+      if (isLiveLoopCard && superLoopPick === 'fork_fork') {
         const forkTargets = others.filter(
           c => c.id === 'fork_fork' && c.up && !c.neg && !isCardLocked(b, c)
         );
@@ -266,7 +270,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
           return forkTargets[0].uid;
         }
       }
-      if (allowCloneLoop || superLoopPick === 'clone') {
+      if (isLiveLoopCard && (allowCloneLoop || superLoopPick === 'clone')) {
         const cloneTargets = others.filter(c => c.id === 'clone' && !c.neg && !isCardLocked(b, c));
         if (cloneTargets.length) {
           // Prefer keeping a permanent (`!c.temp`) upgraded `clone+` as the template target!
@@ -274,26 +278,26 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
           return cloneTargets[0].uid;
         }
       }
-      // Value-based selection across non-loop targets (allows `clone` -> `fork_upstream`, blocks `clone`/`fork_fork`/`transmute`)
+      // Value-based selection across non-loop targets (allows `clone`/`prod_clone` -> `fork_upstream`, blocks `clone`/`fork_fork`/`transmute`)
       const scored = [];
-      const xPumpOnly = Boolean(superLoopPick === 'payload' && ctx?.cloneLoop?.xCostSuperPumpActive);
-      const drawTutorOnly = Boolean(superLoopPick === 'payload' && ctx?.cloneLoop?.hasSuperLoopDrawTutor);
+      const xPumpOnly = Boolean(isLiveLoopCard && superLoopPick === 'payload' && ctx?.cloneLoop?.xCostSuperPumpActive);
+      const drawTutorOnly = Boolean(isLiveLoopCard && superLoopPick === 'payload' && ctx?.cloneLoop?.hasSuperLoopDrawTutor);
       for (const c of others) {
-        if (c.id === 'clone' || c.id === 'fork_fork' || c.id === 'transmute') continue;
-        if (c.id === 'fork_upstream' && def.id !== 'clone') continue;
-        if (superLoopPick === 'payload' && (c.id === 'fork_upstream' || CARDS?.[c.id]?.type === 'power')) continue;
+        const cd = CARDS?.[c.id];
+        const cBase = cd?.pic || normCardId(c.id);
+        if (cBase === 'clone' || cBase === 'fork_fork' || cBase === 'transmute') continue;
+        if (cBase === 'fork_upstream' && defBaseId !== 'clone') continue;
+        if (superLoopPick === 'payload' && (cBase === 'fork_upstream' || cd?.type === 'power')) continue;
         if (xPumpOnly) {
-          const cd = CARDS?.[c.id];
           const cst = cd ? getCardStats(b, c, cd) : {};
           const cEn =
-            !cd || cd.id === 'later' || cd.id === 'dk_shutdown' || cd.id === 'dk_nap' || cd.id === 'ds_upper' || cd.id === 'op_last'
+            !cd || cBase === 'later' || cd.id === 'dk_shutdown' || cd.id === 'dk_nap' || cd.id === 'ds_upper' || cd.id === 'op_last'
               ? 0
               : cd.id === 'op_tempo'
                 ? (b.flags?.hits || 0)
                 : (cst.en || cst.e || 0);
           if (cEn <= 0) continue;
         } else if (drawTutorOnly) {
-          const cd = CARDS?.[c.id];
           const cst = cd ? getCardStats(b, c, cd) : {};
           if (!cd || cd.id === 'd_npm' || (cst.draw || 0) < 2) continue;
         }
@@ -337,7 +341,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       const sorted = others.slice().sort((a, c) => coldVal(c) - coldVal(a));
       return sorted[0].uid;
     }
-    if (def.id === 'lq_swap' || def.id === 'lq_burn') {
+    if (defBaseId === 'lq_swap' || defBaseId === 'lq_burn') {
       // Discard (`lq_swap`) or permanently exhaust (`lq_burn`) worst card in hand:
       // Fake news (`fn_pnp` first!) > junk / `ap_drop` > negated cards > full-HP `bankrupt` > weak starters!
       const dumpRank = c => {
@@ -356,7 +360,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       };
       const sorted = others.slice().sort((a, c) => dumpRank(a) - dumpRank(c) || (Number(!!a.up) - Number(!!c.up)));
       // Never burn (`lq_burn`) an epic/legendary/rare core card just for +1 liq when hand has nothing disposable!
-      if (def.id === 'lq_burn' && dumpRank(sorted[0]) >= 60) return null;
+      if (defBaseId === 'lq_burn' && dumpRank(sorted[0]) >= 60) return null;
       return sorted[0].uid;
     }
     return others[0].uid;

@@ -38,8 +38,11 @@ export const realtimeMode = {
         } else if (od.type === 'attack') {
           const nid = helpers.normCardId(od.id);
           if (nid === 'dk_highbeam' && !core.hasVulnEnemy) continue;
+          if (od.id === 'op_both' && !H.cfg.godMode && !core.isLastStand) continue;
           if (od.id === 'gc' && core.junkCount <= 0) continue;
           if (od.id === 'x_ship' && core.handJunkCount <= 0) continue;
+          if (od.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) continue;
+          if ((od.id === 't_slam' || od.id === 't_switch') && core.curBlock <= 0) continue;
           const ost = getCardStats(b, oc, od);
           let bestEst = 0;
           for (const e of alive) {
@@ -105,7 +108,7 @@ export const realtimeMode = {
     };
   },
 
-  postScore({ H }, ctx, c) {
+  postScore({ H, b }, ctx, c) {
     const rt = ctx.realtime;
     const { card, def, stats, costNum, off, surv } = c;
     if (!ctx.isLiveBattle) return;
@@ -140,6 +143,7 @@ export const realtimeMode = {
       !off.cracksWrapperShell &&
       def.type !== 'power' &&
       !def.trade &&
+      !((def.id === 'op_twin' || def.id === 'macro') && !b.player?.st?.macro) &&
       !(stats.en || stats.e) &&
       !(stats.vuln || 0) &&
       !(surv.cardBlockNow > 0 && ctx.needBlock > 0) &&
@@ -158,6 +162,7 @@ export const realtimeMode = {
     }
 
     // Hold scarce energy 1 tick (~1.36s) when >1.9s remain before enemy strike and a bigger shield / dodge unlocks at +1E
+    // (holds BOTH weak blocks AND non-lethal paid attacks so we don't spend our last energy before the shield unlocks!)
     if (
       rt.realtimeWaitingBlock &&
       costNum > 0 &&
@@ -174,7 +179,6 @@ export const realtimeMode = {
       def.id !== 'd_catch' &&
       !(stats.en || stats.e) &&
       card !== rt.realtimeEvictCard &&
-      surv.cardBlockNow > 0 &&
       surv.cardBlockNow < ctx.needBlock &&
       c.score > 0
     ) {

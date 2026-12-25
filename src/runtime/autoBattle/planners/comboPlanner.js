@@ -287,8 +287,10 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
     const def = CARDS[card.id];
     if (!def || def.pick || def.fake || def.trade || def.type === 'junk' || def.kw?.includes('unplayable')) continue;
     if (card.bugs?.includes('json')) continue;
-    if (def.id === 'ub' || def.id === 'x_reset' || def.id === 'd_rm') continue;
-    if (normCardId(def.id) === 'dk_reboot') continue;
+    const baseId = def.pic || def.id;
+    const normId = normCardId(def.id);
+    if (baseId === 'ub' || def.id === 'x_reset' || def.id === 'd_rm') continue;
+    if (normId === 'dk_reboot') continue;
     if (def.id === 'gc' && ctx.junkCount <= 0) continue;
     if (def.id === 'x_ship' && ctx.handJunkCount <= 0) continue;
     if (def.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) continue;
@@ -305,8 +307,6 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
     const rawCost = b.cost(card);
     if (def.cost === 'X' && rawCost !== 'X') continue;
     const baseStats = helpers.getCardStats(b, card, def);
-    const baseId = def.pic || def.id;
-    const normId = normCardId(def.id);
     const defBaseCost = card.up && def.up?.cost != null ? def.up.cost : def.cost;
     const baseCostNum = rawCost === 'X' ? Math.max(1, b.energy) : (Number(rawCost) || 0);
     const flawsInit = ctx.ch1Hard?.playerFlawCount || 0;
@@ -325,7 +325,7 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
     const usesUsb = Boolean(b.has?.('usb') && !b.flags?.usb && !card.free && rawCost !== 'X' && baseCostNum === 0 && preUsbCalc >= 2);
     const preUsbCost = usesUsb ? preUsbCalc : baseCostNum;
 
-    const immediateEn = CONDITIONAL_ENERGY.has(def.id) ? 0 : (baseStats.en || baseStats.e || 0);
+    const immediateEn = CONDITIONAL_ENERGY.has(normId) ? 0 : (baseStats.en || baseStats.e || 0);
     const isAttack = def.type === 'attack' || baseStats.dmg != null || baseId === 'bench';
     const isEnergy =
       immediateEn > baseCostNum ||

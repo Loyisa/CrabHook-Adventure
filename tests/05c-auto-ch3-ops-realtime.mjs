@@ -1796,6 +1796,115 @@ export async function run() {
   assert.equal(hint.cardId, 'op_both', 'godMode still allows op_both to nuke freely');
   autoH.cfg.godMode = false;
 
+  // 25) V14 `prod_*` cards (`prod_lq_burn`, `prod_clone`, `prod_fork_upstream`, `prod_inj_roleplay`, `prod_fc_bait`, `prod_st_multisig`, `prod_lv_force`),
+  //     Realtime `op_both`/`op_twin`/`realtimeWaitingBlock` fixes, & Ch2 Tab safety (`op_both`, `thorns`, `unwrap`, `deepfake_x`, flipped `uturn`)!
+  Object.assign(autoCards, {
+    prod_clone: { id: 'prod_clone', from: 'clone', pic: 'clone', type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'own', kw: ['exhaust'], pick: true, pickOf: e => e.id !== 'prod_clone', n: {} },
+    prod_fork_upstream: { id: 'prod_fork_upstream', from: 'fork_upstream', pic: 'fork_upstream', ch: 2, type: 'skill', target: 'self', cost: 1, rarity: 'legendary', school: 'fork', kw: ['exhaust'], n: { copies: 3 } },
+    prod_inj_roleplay: { id: 'prod_inj_roleplay', from: 'inj_roleplay', pic: 'inj_roleplay', ch: 2, type: 'skill', target: 'enemy', cost: 1, rarity: 'uncommon', school: 'inject', kw: ['exhaust'], n: { confuse: 1 } },
+    prod_fc_bait: { id: 'prod_fc_bait', from: 'fc_bait', pic: 'fc_bait', ch: 3, type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'check', kw: ['exhaust'], n: { draw: 2 } },
+    prod_lq_burn: { id: 'prod_lq_burn', from: 'lq_burn', pic: 'lq_burn', ch: 3, type: 'skill', target: 'self', cost: 0, rarity: 'rare', school: 'pool', kw: [], pick: true, n: { liq: 1, draw: 1 } },
+    prod_st_multisig: { id: 'prod_st_multisig', from: 'st_multisig', pic: 'st_multisig', ch: 3, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'stake', kw: [], n: { v: 7 } },
+    prod_lv_force: { id: 'prod_lv_force', from: 'lv_force', pic: 'lv_force', ch: 3, type: 'attack', target: 'enemy', cost: 1, rarity: 'rare', school: 'lever', kw: [], n: { dmg: 9 } },
+    big_blk_rt: { id: 'big_blk_rt', type: 'skill', target: 'self', cost: 2, rarity: 'rare', school: 'neutral', kw: [], n: { block: 20 } },
+  });
+
+  // 25a) `prod_lq_burn` burns fake news (`fn_pnp`) instead of Legendary index-0 card, and aborts when only core cards remain!
+  ab.run = { ch: 3, mode: 'prod', gold: 60, relics: [], deck: [] };
+  ab.ch3 = true; ab.player = { hp: 50, maxHp: 75, block: 0, st: {} }; ab.energy = 1;
+  ab.enemies = [{ i: 0, id: 'bear', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.hand = [{ uid: 810, id: 'fc_debunk' }, { uid: 811, id: 'fn_pnp' }, { uid: 812, id: 'prod_lq_burn' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'prod_lq_burn', 'plays prod_lq_burn to exhaust unplayable fn_pnp');
+  assert.equal(hint.pickUid, 811, 'prod_lq_burn picks fn_pnp (uid 811) instead of Legendary fc_debunk at slot 0');
+  ab.hand = [{ uid: 810, id: 'fc_debunk' }, { uid: 812, id: 'prod_lq_burn' }];
+  ab.energy = 0;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'prod_lq_burn refuses to burn Legendary fc_debunk when no disposable card is in hand');
+
+  // 25b) `prod_clone` picks high-value card (`move_heavy`) instead of slot-0 `borrowck` and gets `COPY CARD` reason!
+  ab.ch3 = false; ab.run = { ch: 1, mode: 'prod', gold: 60, relics: [], deck: [] };
+  ab.energy = 1;
+  ab.enemies = [{ i: 0, id: 'e0', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'idle', move: { block: 0 }, def: {} }];
+  ab.hand = [{ uid: 813, id: 'borrowck' }, { uid: 814, id: 'move_heavy' }, { uid: 815, id: 'prod_clone' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'prod_clone', 'plays 0E prod_clone');
+  assert.equal(hint.pickUid, 814, 'prod_clone picks 17-dmg move_heavy over slot-0 borrowck');
+  assert.equal(hint.reason, 'COPY CARD', 'labels prod_clone with COPY CARD reason');
+
+  // 25c) `prod_fork_upstream`, `prod_inj_roleplay`, `prod_fc_bait`, `prod_st_multisig`, & `prod_lv_force`!
+  ab.discard = []; ab.energy = 1;
+  ab.hand = [{ uid: 816, id: 'prod_fork_upstream' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'gates prod_fork_upstream when discard pile is empty');
+
+  ab.hand = [{ uid: 817, id: 'prod_inj_roleplay' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'gates 1E prod_inj_roleplay when enemy is not attacking');
+
+  ab.ch3 = true; ab.energy = 0;
+  ab.hand = [{ uid: 818, id: 'prod_fc_bait' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'gates prod_fc_bait at 0E when player cannot handle generated fake news');
+
+  ab.enemies = [{ i: 0, id: 'bear', hp: 50, maxHp: 50, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 14, times: 1 }, def: {} }];
+  ab.playedThisTurn = 1; ab.energy = 2;
+  ab.hand = [{ uid: 819, id: 'println' }, { uid: 820, id: 'prod_st_multisig' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'prod_st_multisig', 'plays prod_st_multisig BEFORE card #3 when needing block');
+  ab.playedThisTurn = 0;
+
+  ab.enemies = [
+    { i: 0, id: 'bear', hp: 35, maxHp: 40, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 10, times: 1 }, def: {} },
+    { i: 1, id: 'bear', hp: 22, maxHp: 36, block: 0, alive: true, st: {}, key: 'maul', move: { dmg: 10, times: 1 }, def: {} },
+  ];
+  ab.energy = 1;
+  ab.hand = [{ uid: 821, id: 'prod_lv_force' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.targetIdx, 1, 'prod_lv_force targets 22/36 HP enemy pushed under 50% HP by hit 1');
+  ab.ch3 = false;
+
+  // 25d) Realtime fixes: never stall for gated `op_both`, play persistent `op_twin` before 2E `op_heavy`, & hold paid attacks when waiting for 2E shield!
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [] };
+  ab.rule = { dash: true, run: { hand: 5, every: 5.5 } };
+  ab.player = { hp: 50, maxHp: 62, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, cd: 9.0, cd0: 11.0, key: 'baton', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.energy = 1; ab.maxEnergy = 3;
+  ab.hand = [{ uid: 822, id: 'op_stab' }, { uid: 823, id: 'op_both' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint?.cardId, 'op_stab', 'realtime dash does NOT stall 1E op_stab waiting for HP-gated 2E op_both');
+
+  ab.hand = [{ uid: 824, id: 'op_twin' }, { uid: 825, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint?.cardId, 'op_twin', 'realtime dash plays persistent 1E op_twin BEFORE waiting for 2E op_heavy');
+
+  ab.enemies[0].cd = 2.6;
+  ab.enemies[0].move = { dmg: 20, times: 1 };
+  ab.hand = [{ uid: 822, id: 'op_stab' }, { uid: 826, id: 'big_blk_rt' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint, null, 'realtimeWaitingBlock holds paid 1E attack op_stab at cd=2.6s so 2E 20-block unlocks before strike');
+  ab.hand = [{ uid: 822, id: 'op_stab' }, { uid: 826, id: 'big_blk_rt' }, { uid: 827, id: 'op_throw' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint?.cardId, 'op_throw', 'realtimeWaitingBlock still fires free 0E op_throw while saving 1E for 2E shield');
+  ab.rule = {};
+
+  // 25e) Ch2 Tab safety: never Tab-replay `op_both`, and block suicidal Tab lethal against `thorns`!
+  ab.run = { ch: 2, gold: 60, relics: [], deck: [] };
+  ab.ch2 = true; ab.tabs = 1; ab.gen = false; ab.relics = new Set(['duck']);
+  ab.player = { hp: 50, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.last = { uid: 828, id: 'op_both' };
+  ab.energy = 0; ab.hand = [];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'Ch2 Tab refuses to replay op_both and halve player HP');
+
+  ab.player = { hp: 2, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'corro', hp: 8, maxHp: 80, block: 0, alive: true, st: { thorns: 2 }, key: 'atk', move: { dmg: 10, times: 1 }, def: {} }];
+  ab.last = { uid: 829, id: 'move_heavy' };
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'checkCh2TabLethal blocks suicidal Tab lethal against thorns when player has 2 HP & 0 block');
+  ab.ch2 = false; ab.tabs = 0; ab.last = null; ab.relics = new Set();
+
   // Restore shared fixture mutations
   autoCards.clone.cost = 0;
   delete autoCards.clone.up;
@@ -1807,5 +1916,5 @@ export async function run() {
   ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
 
-  console.log('  [PASS] all 294 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
+  console.log('  [PASS] all 309 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
 }

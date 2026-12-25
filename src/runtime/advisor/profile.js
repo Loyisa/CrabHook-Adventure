@@ -1,6 +1,6 @@
 // Analyzes current run deck, relics, player state, mode, and remaining map foes/bosses for Pick Advisor.
 
-import { isJunkCard, ZOMBIE_BASE, stripsBlock, isSureOrAoe } from '../cards/meta.js';
+import { isJunkCard, normCardId, ZOMBIE_BASE, stripsBlock, isSureOrAoe } from '../cards/meta.js';
 import { isOnlineMode, isCheatEnabled } from '../online.js';
 
 const MULTI_HIT_FOES = new Set([
@@ -98,6 +98,7 @@ export function analyzeRunProfile(H, S) {
     const n = c.up && d.up ? { ...(d.n || {}), ...d.up } : (d.n || {});
     const kw = d.kw || [];
     const baseId = d.pic || d.id;
+    const normId = normCardId(c.id);
     const baseCost = c.up && d.up?.cost != null ? d.up.cost : d.cost;
 
     if (isJunkCard(CARDS, c.id)) {
@@ -110,15 +111,15 @@ export function analyzeRunProfile(H, S) {
       if (c.up) cloneUpCount++;
     }
     if (c.id === 'fork_fork') forkForkCount++;
-    if (d.cost === 'X' && (d.id === 'fearless' || d.id === 'lv_ape')) xCostFinishers++;
+    if (d.cost === 'X' && (normId === 'fearless' || normId === 'lv_ape')) xCostFinishers++;
     if (
       baseCost === 0 &&
-      d.id !== 'later' &&
-      d.id !== 'dk_shutdown' &&
-      d.id !== 'dk_nap' &&
-      d.id !== 'ds_upper' &&
-      d.id !== 'op_last' &&
-      ((n.en || 0) > 0 || (n.e || 0) > 0 || d.id === 'op_tempo')
+      normId !== 'later' &&
+      normId !== 'dk_shutdown' &&
+      normId !== 'dk_nap' &&
+      normId !== 'ds_upper' &&
+      normId !== 'op_last' &&
+      ((n.en || 0) > 0 || (n.e || 0) > 0 || normId === 'op_tempo')
     ) {
       zeroEnergyCards++;
     }
@@ -319,26 +320,35 @@ export function analyzeRunProfile(H, S) {
   const hasDeepSeek = isCh2 && relics.has('deepseek');
 
   // Live runtime probe for `clone` <-> `clone` (and `fork_fork` -> `clone`) infinite loop legality:
-  // auto-disables cleanly if a future game update patches `pickOf` or removes 0-cost `clone+`!
-  const cloneDef = CARDS?.clone;
+  // auto-disables cleanly if a future game update (or V14 Production Mode `prod_clone`) patches `pickOf`, adds `exhaust`, or removes 0-cost `clone+`!
+  const isProdBalanceMode = Boolean(
+    run?.mode === 'prod' && !run.old && !run.hard && !run.dark && !run.ops && !run.loop && !run.cls && CARDS?.prod_clone
+  );
+  const cloneDef = isProdBalanceMode ? CARDS.prod_clone : CARDS?.clone;
+  const cloneIdProbe = cloneDef?.id || 'clone';
   const cloneLoopLegal = Boolean(
     cloneDef &&
     cloneDef.pick &&
+    !cloneDef.kw?.includes('exhaust') &&
+    !cloneDef.kw?.includes('move') &&
     (cloneDef.cost === 0 || cloneDef.up?.cost === 0) &&
     (typeof cloneDef.pickOf !== 'function' || (() => {
-      try { return Boolean(cloneDef.pickOf({ id: 'clone', up: true, temp: false })); } catch { return false; }
+      try { return Boolean(cloneDef.pickOf({ id: cloneIdProbe, up: true, temp: false })); } catch { return false; }
     })())
   );
-  const forkDef = CARDS?.fork_fork;
+  const forkDef = isProdBalanceMode && CARDS?.prod_fork_fork ? CARDS.prod_fork_fork : CARDS?.fork_fork;
+  const forkIdProbe = forkDef?.id || 'fork_fork';
   const forkCloneLegal = Boolean(
     cloneLoopLegal &&
     forkDef &&
     forkDef.pick &&
+    !forkDef.kw?.includes('exhaust') &&
+    !forkDef.kw?.includes('move') &&
     (typeof forkDef.pickOf !== 'function' || (() => {
-      try { return Boolean(forkDef.pickOf({ id: 'clone', up: false, temp: false })); } catch { return false; }
+      try { return Boolean(forkDef.pickOf({ id: cloneIdProbe, up: false, temp: false })); } catch { return false; }
     })()) &&
     (typeof cloneDef.pickOf !== 'function' || (() => {
-      try { return Boolean(cloneDef.pickOf({ id: 'fork_fork', up: true, temp: false })); } catch { return false; }
+      try { return Boolean(cloneDef.pickOf({ id: forkIdProbe, up: true, temp: false })); } catch { return false; }
     })())
   );
   const hasCloneLoopEngine = Boolean(

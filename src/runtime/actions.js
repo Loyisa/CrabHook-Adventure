@@ -207,7 +207,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         ? [...MODALS].reverse().find(m => m?.props?.stock)?.props?.stock || null
         : null;
       const hookStock =
-        r?.net && typeof STATE?.wv?.hooks?.stock === 'function' ? STATE.wv.hooks.stock() : null;
+        typeof STATE?.wv?.hooks?.stock === 'function' ? STATE.wv.hooks.stock() : null;
       const stock =
         modalStock ||
         (!STATE?.wv && r?.lab ? r.lab : (STATE?.world?.s?.stock || hookStock || r?.lab || null));
@@ -244,8 +244,12 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       }
       const upPrice = Math.round((55 + (stock.upgraded || 0) * 20) * rate);
       const rmPrice = Math.round((50 + (stock.removed || 0) * 25) * rate);
-      slots.B3 = { kind: 'service', id: 'shop_upgrade', price: upPrice, poor: gold < upPrice };
-      slots.B4 = { kind: 'service', id: 'shop_remove', price: rmPrice, poor: gold < rmPrice };
+      const upSlot = { kind: 'service', id: 'shop_upgrade', price: upPrice, poor: gold < upPrice };
+      const rmSlot = { kind: 'service', id: 'shop_remove', price: rmPrice, poor: gold < rmPrice };
+      slots.B3 = upSlot;
+      slots.B4 = rmSlot;
+      slots.up = upSlot;
+      slots.cut = rmSlot;
       return { gold, rate, slots };
     },
 

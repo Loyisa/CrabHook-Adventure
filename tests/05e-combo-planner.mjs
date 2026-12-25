@@ -733,5 +733,50 @@ export async function run() {
     'clearPopupsAndDebuffs clears forget/owe/slow debuffs and hand card urge/lock flags'
   );
 
+  // 26. `comboPlanner` preserves HP with `op_both` (blocks trivial multi-card lethal, allows life-saving lethal) & excludes self-HP cards from `planEnergyBudget`!
+  autoCards.op_both = { id: 'op_both', ops: true, type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'blood', kw: ['exhaust'], n: { mul: 2 }, up: { mul: 3 } };
+  autoCards.op_cut = { id: 'op_cut', ops: true, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'blood', kw: [], n: { hp: 2, dmg: 12 }, up: { dmg: 16 } };
+  resetBattle({
+    energy: 3,
+    run: { ops: true },
+    player: { hp: 60, maxHp: 75, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'guard', hp: 66, maxHp: 66, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 12, times: 1 }, def: {} }],
+    hand: [
+      { uid: 290, id: 'op_both' }, // 60 dmg, -30 HP
+      { uid: 291, id: 'op_stab' }, // 8 dmg -> 68 >= 66 lethal, but -30 HP on a 12-dmg trash mob!
+      { uid: 292, id: 'borrowck' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.cardId !== 'op_both' && hint.trace?.planner?.kind !== 'lethal',
+    `comboPlanner refuses half-HP op_both+op_stab lethal on trivial 12-dmg guard (got ${hint.cardId}/${hint.trace?.planner?.kind})`
+  );
+
+  // When enemy incoming IS lethal (65 dmg at 60 HP), `comboPlanner` DOES use `op_both + op_stab` to save life!
+  ab.enemies[0].move = { dmg: 65, times: 1 };
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.trace?.planner?.kind === 'lethal' && hint.trace.planner.steps.some(s => s.cardId === 'op_both'),
+    `comboPlanner uses op_both+op_stab lethal to save life against lethal 65-dmg attack (got ${hint.cardId}/${hint.trace?.planner?.kind})`
+  );
+
+  // `planEnergyBudget` properly checks `selfCosts.selfHpCost` (does NOT bundle self-damaging `op_cut` as 0-self-HP!)
+  resetBattle({
+    energy: 2,
+    run: { ops: true },
+    player: { hp: 50, maxHp: 75, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'guard', hp: 90, maxHp: 90, block: 0, alive: true, st: {}, key: 'wait', move: null, def: {} }],
+    hand: [
+      { uid: 293, id: 'op_cut' },  // 1E, 12 dmg, -2 self HP
+      { uid: 294, id: 'atk2e' },   // 2E, 22 dmg, 0 self HP
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.trace?.planner?.kind !== 'budget',
+    `planEnergyBudget skips self-HP-cost op_cut via selfCosts.selfHpCost (got planner=${hint.trace?.planner?.kind})`
+  );
+
   console.log(`  [PASS] all ${passed} comboPlanner & tactical optimization assertions passed!`);
 }

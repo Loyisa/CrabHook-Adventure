@@ -1353,6 +1353,135 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   const cycleUpRes = advApi.evaluatePicks('upgrade', [{ id: 'fearless' }, { id: 'println' }]);
   assert.ok(cycleUpRes.best.score >= 82, `fearless upgrade scales to >=82 in full energy-cycle deck (got ${cycleUpRes.best.score})`);
 
-  console.log('  [PASS] all 243 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
+  // 6z. V14 & Ops 3D Vending Machine (`up`/`cut` attached press/shredder + inline `.modal.vend.picking section.bench`),
+  //     Ops `op_both` Pick Advisor caution, & V14 Production Mode `prod_clone` non-loopable probe!
+  advCards.op_both = { id: 'op_both', ops: true, type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'blood', kw: ['exhaust'], n: { mul: 2 }, up: { mul: 3 } };
+  advCards.op_reap = { id: 'op_reap', ops: true, type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'kill', kw: [], n: { v: 3 }, up: { v: 5 } };
+  advCards.prod_clone = { id: 'prod_clone', from: 'clone', pic: 'clone', type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'own', kw: ['exhaust'], pick: true, pickOf: e => e.id !== 'prod_clone', n: {}, up: { cost: 0 } };
+
+  const opsVendStock = {
+    rate: 1,
+    upgraded: 1,
+    removed: 0,
+    cards: [
+      { id: 'op_four', up: false, price: 158, sold: false },
+      { id: 'op_sleeve', up: false, price: 46, sold: false },
+    ],
+    relics: ['chair'],
+  };
+  advState.run = {
+    hp: 34, maxHp: 75, gold: 80, ch: 3, ops: { deaths: 0 }, relics: [], beaten: [],
+    deck: [{ id: 'op_stab' }, { id: 'op_stab' }, { id: 'op_cut' }, { id: 'op_four' }],
+  };
+  advState.world.s.stock = null;
+  advState.wv = { hooks: { stock: () => opsVendStock } };
+  const opsStock = advApi.getShopStock();
+  assert.equal(opsStock?.slots?.A1?.id, 'op_four', 'solo Ops getShopStock reads A1 card via wv.hooks.stock() fallback');
+  assert.equal(opsStock?.slots?.A1?.poor, true, 'Ops getShopStock marks 158G op_four unaffordable at 80G');
+  assert.equal(opsStock?.slots?.up?.price, 75, 'V14 getShopStock populates up slot price (55 + 1*20 = 75)');
+  assert.equal(opsStock?.slots?.cut?.price, 50, 'V14 getShopStock populates cut slot price (50 + 0*25 = 50)');
+
+  // V14 Vending main screen hotspots (`A1..A5`, `B1..B2`, `up` = "升级 Code Review", `cut` = "删牌 git rm")
+  const mkV14VendModal = (extraCls = '') => ({
+    hidden: false,
+    style: {},
+    classList: mkClassList(`modal vend ${extraCls}`.trim()),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === 'button.hot:not(.key)'
+        ? [
+            { disabled: false, getAttribute: a => (a === 'aria-label' ? 'A1 ' : '') },
+            { disabled: false, getAttribute: a => (a === 'aria-label' ? 'A2 ' : '') },
+            { disabled: false, getAttribute: a => (a === 'aria-label' ? 'B1 人体工学椅' : '') },
+            { disabled: false, getAttribute: a => (a === 'aria-label' ? '升级 Code Review' : '') },
+            { disabled: false, getAttribute: a => (a === 'aria-label' ? '删牌 git rm' : '') },
+          ]
+        : [],
+  });
+  const v14VendScan = scanActiveChoices(mkDoc([mkV14VendModal()]), new Map(), opsStock);
+  assert.deepEqual(
+    v14VendScan?.entries.map(e => `${e.kind}:${e.id}:${e.price}:${e.poor ? 1 : 0}`),
+    ['card:op_four:158:1', 'card:op_sleeve:46:0', 'relic:chair:0:0', 'service:shop_upgrade:75:0', 'service:shop_remove:50:0'],
+    'V14 Vending scanActiveChoices resolves A1..A2 cards, B1 relic, AND V14 up/cut hotspots with exact prices & poor flags'
+  );
+  // Traditional Chinese V14 labels via localeTr
+  const tradTr = s => s.replace(/删/g, '刪').replace(/升/g, '升').replace(/牌/g, '牌');
+  const v14VendTradScan = scanActiveChoices(
+    mkDoc([{
+      hidden: false,
+      style: {},
+      classList: mkClassList('modal vend'),
+      querySelector: () => null,
+      querySelectorAll: sel =>
+        sel === 'button.hot:not(.key)'
+          ? [
+              { disabled: false, getAttribute: a => (a === 'aria-label' ? '升級 Code Review' : '') },
+              { disabled: false, getAttribute: a => (a === 'aria-label' ? '刪牌 git rm' : '') },
+            ]
+          : [],
+    }]),
+    new Map(),
+    opsStock,
+    tradTr
+  );
+  assert.deepEqual(
+    v14VendTradScan?.entries.map(e => `${e.id}:${e.price}`),
+    ['shop_upgrade:75', 'shop_remove:50'],
+    'V14 Vending scanActiveChoices resolves Traditional Chinese up/cut hotspots'
+  );
+
+  // V14 Inline Vending Bench (`.modal.vend.picking section.bench .deck`): detects remove & upgrade, hides on `.watching`!
+  const mkV14VendBench = (mode, watching = false) => {
+    const cards = [
+      { disabled: false, classList: mkClassList('card'), getAttribute: a => (a === 'data-id' ? 'op_stab' : ''), querySelector: () => null },
+      { disabled: false, classList: mkClassList('card'), getAttribute: a => (a === 'data-id' ? 'op_four' : ''), querySelector: () => null },
+    ];
+    const deckEl = { querySelectorAll: sel => (sel === 'button.card[data-id]' ? cards : []) };
+    const benchEl = {
+      querySelector: sel => {
+        if (sel === 'h3') return { textContent: mode === 'rm' ? '删掉一张牌' : '升级一张牌' };
+        if (sel === 'button.go') return { textContent: mode === 'rm' ? '删牌 50' : '升级 75' };
+        if (sel === '.deck') return deckEl;
+        if (sel === 'button.ghost') return { textContent: '先不用' };
+        return null;
+      },
+      querySelectorAll: sel => (sel === 'button.card[data-id]' ? cards : []),
+    };
+    return {
+      hidden: false,
+      style: {},
+      classList: mkClassList(`modal vend ${watching ? 'watching' : 'picking'}`),
+      querySelector: sel => (sel === 'section.bench' ? benchEl : null),
+      querySelectorAll: () => [],
+    };
+  };
+  const v14RmBench = scanActiveChoices(mkDoc([mkV14VendBench('rm')]), new Map(), opsStock);
+  assert.equal(v14RmBench?.kind, 'remove', 'V14 inline vending shredder detected as remove');
+  assert.equal(v14RmBench?.vendBench, true, 'marks V14 inline vending bench with vendBench=true');
+  assert.deepEqual(v14RmBench?.entries.map(e => e.id), ['op_stab', 'op_four'], 'scans all deck cards in V14 inline vending shredder');
+  const v14UpBench = scanActiveChoices(mkDoc([mkV14VendBench('up')]), new Map(), opsStock);
+  assert.equal(v14UpBench?.kind, 'upgrade', 'V14 inline vending press detected as upgrade');
+  assert.equal(scanActiveChoices(mkDoc([mkV14VendBench('rm', true)]), new Map(), opsStock), null, 'hides pills during V14 vending .watching animation');
+
+  // Ops `op_both` Pick Advisor warns on low HP without sustain, and improves with `op_reap` + healthy HP!
+  advState.run = { hp: 28, maxHp: 75, gold: 50, ch: 3, ops: { deaths: 0 }, relics: [], beaten: [], deck: [{ id: 'op_stab' }, { id: 'op_cut' }] };
+  const lowHpBoth = advApi.evaluatePicks('card', [{ id: 'op_both' }, { id: 'op_four' }]);
+  assert.equal(lowHpBoth.best.id, 'op_four', 'prefers op_four over risky op_both at low 28/75 HP');
+  assert.ok(lowHpBoth.results[0].reasons.includes('Costs Half HP'), 'tags op_both with Costs Half HP at low HP');
+  advState.run = { hp: 70, maxHp: 75, gold: 50, ch: 3, ops: { deaths: 0 }, relics: [], beaten: [], deck: [{ id: 'op_reap' }, { id: 'op_stab' }] };
+  const sustainBoth = advApi.evaluatePicks('card', [{ id: 'op_both' }]).results[0];
+  assert.ok(sustainBoth.score > lowHpBoth.results[0].score + 12, 'scores op_both higher with healthy HP + op_reap sustain');
+
+  // V14 Production Mode `prod_clone` (exhaust + non-self pickOf) disables `cloneLoopLegal` cleanly!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 1, mode: 'prod', relics: [], beaten: [],
+    deck: [{ id: 'prod_clone', up: true }, { id: 'println' }, { id: 'borrowck' }],
+  };
+  const prodCloneEval = advApi.evaluatePicks('card', [{ id: 'prod_clone' }]);
+  assert.equal(prodCloneEval.profile.cloneLoopLegal, false, 'disables cloneLoopLegal in V14 prod mode where prod_clone has exhaust & non-self pickOf');
+  assert.ok(!prodCloneEval.results[0].reasons.includes('Clone Loop!'), 'does NOT give bogus Clone Loop! bonus to V14 prod_clone');
+  advState.wv = null;
+
+  console.log('  [PASS] all 257 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
 }
 }

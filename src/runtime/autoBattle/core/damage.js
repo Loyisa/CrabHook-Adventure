@@ -17,10 +17,10 @@ export function createDamageHelpers(H, S) {
   const isCardLocked = (b, c) =>
     Boolean(c && (c.lock === true || (typeof c.lock === 'number' && b.enemies?.[c.lock]?.alive)));
 
-  // Live runtime capability probes so `clone` infinite-loop support auto-disables cleanly if the game ever patches `pickOf`!
+  // Live runtime capability probes so `clone` infinite-loop support auto-disables cleanly if the game ever patches `pickOf` or adds `exhaust`!
   const canCloneSelfLoop = () => {
     const cd = CARDS?.clone;
-    if (!cd || !cd.pick) return false;
+    if (!cd || !cd.pick || cd.kw?.includes('exhaust') || cd.kw?.includes('move')) return false;
     if (typeof cd.pickOf === 'function') {
       try { if (!cd.pickOf({ id: 'clone', up: true, temp: false })) return false; } catch { return false; }
     }
@@ -28,7 +28,7 @@ export function createDamageHelpers(H, S) {
   };
   const canForkClone = () => {
     const fd = CARDS?.fork_fork;
-    if (!fd || !fd.pick || !canCloneSelfLoop()) return false;
+    if (!fd || !fd.pick || fd.kw?.includes('exhaust') || fd.kw?.includes('move') || !canCloneSelfLoop()) return false;
     if (typeof fd.pickOf === 'function') {
       try { if (!fd.pickOf({ id: 'clone', up: false, temp: false })) return false; } catch { return false; }
     }
@@ -364,7 +364,7 @@ export function createDamageHelpers(H, S) {
     if (target?.st?.vuln) perHit = Math.floor(perHit * 1.5);
     const hasFakeInHand = (b.hand || []).some(h => CARDS?.[h.id]?.fake);
     const lvForceTriggersSecond = (() => {
-      if (def.id !== 'lv_force' || !target) return false;
+      if (id !== 'lv_force' || !target) return false;
       const maxHp = target.maxHp || target.hp || 1;
       if (target.hp * 2 <= maxHp) return true;
       const hit1 = applyTargetMods(perHit, 1);

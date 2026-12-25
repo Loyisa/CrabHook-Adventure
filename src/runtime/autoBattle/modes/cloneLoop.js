@@ -7,7 +7,7 @@ export const cloneLoopMode = {
   id: 'cloneLoop',
 
   isActive(b) {
-    if (b.hand.some(c => c.id === 'clone' || c.id === 'fork_fork' || c.temp)) return true;
+    if (b.hand.some(c => c.id === 'clone' || c.id === 'fork_fork' || c.id === 'prod_clone' || c.id === 'prod_fork_fork' || c.temp)) return true;
     return Boolean(b.ch2 && b.gen && Array.isArray(b.recent) && b.recent.some(rc => rc.id === 'clone' || (rc.id === 'fork_fork' && rc.up)));
   },
 
@@ -408,12 +408,12 @@ export const cloneLoopMode = {
     const { CARDS } = S;
     const { getCardStats, willEnemyRevive, estimateCardDamage } = helpers;
     const cl = ctx.cloneLoop;
-    const { card, def, costNum, pickUid, isCloneLoopPlay } = c;
+    const { card, def, baseId, costNum, pickUid, isCloneLoopPlay } = c;
     const soloUltra = Boolean(ctx.ch2?.soloUltra);
     const isCoopBattle = Boolean(ctx.coop?.isCoopBattle);
 
-    if (def.id === 'clone' || def.id === 'fork_fork') {
-      const isFork = def.id === 'fork_fork';
+    if (baseId === 'clone' || baseId === 'fork_fork') {
+      const isFork = baseId === 'fork_fork';
       if (isCloneLoopPlay) {
         c.score += 2000 + (card.temp ? 40 : 0);
       } else if (cl.cloneForkSuperActive || cl.superLoopHandJammedForX) {
@@ -575,11 +575,11 @@ export const cloneLoopMode = {
       inheritScore: true,
       before: (a, ctx) =>
         !a.isCloneLoopPlay &&
-        (a.def.id === 'clone' || a.def.id === 'fork_fork') &&
+        (a.baseId === 'clone' || a.baseId === 'fork_fork') &&
         a.pickUid != null &&
         a.score > 0 &&
         !(ctx.cloneLoop?.cloneLoopAvailable && ctx.cloneLoop?.hasPlayableLoopEnablerPower),
-      after: c => c.def.id !== 'clone' && c.def.id !== 'fork_fork',
+      after: c => c.baseId !== 'clone' && c.baseId !== 'fork_fork',
       when: (ctx, a, c) => {
         if (a.pickUid !== c.card.uid) return false;
         if (a.costNum === 0) return true;

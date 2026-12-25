@@ -125,9 +125,9 @@ const CHOICE_MATCHERS = [
   ['camp_up', /CREATE INDEX|磨刀|升级一张牌/],
 ];
 
-const SHOP_REMOVE_RE = /git rm|碎纸机删掉一张牌|删掉一张牌/;
-const SHOP_UPGRADE_RE = /Code Review|压印机升级一张牌|升级一张牌/;
-const SHREDDER_HEADER_RE = /删掉|碎纸|移除|粉碎/;
+const SHOP_REMOVE_RE = /git rm|碎纸机删掉一张牌|删掉一张牌|删牌/;
+const SHOP_UPGRADE_RE = /Code Review|压印机升级一张牌|升级一张牌|升级/;
+const SHREDDER_HEADER_RE = /删掉|删牌|碎纸|移除|粉碎/;
 const COPY_HEADER_RE = /复制|多出来/;
 const ATM_LEAVE_RE = /^离开/;
 
@@ -453,29 +453,71 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
     }
   }
 
-  // 5. Chapter 2 & Chapter 3 Vending Machine (`.modal.vend`):
-  //    - V8 3D closeup vending machine renders `<button class="hot" aria-label="A1 ...">` overlays (excluding keypad `.hot.key`),
-  //      backed by live `STATE.world.s.stock` / `STATE.run.lab` (`shopStock.slots`).
+  // 5. Chapter 2, Chapter 3 & Ops Vending Machine (`.modal.vend`):
+  //    - V14 3D vending machine adds an attached press/shredder (`code: "up"` / `"cut"`, aria-label "升级 Code Review" / "删牌 git rm")
+  //      and inline picking panel (`.modal.vend.picking > .set > section.bench > .deck`), plus `.watching` during work animation.
+  //    - V8-V13 3D closeup vending machine renders `<button class="hot" aria-label="A1 ...">` overlays (excluding keypad `.hot.key`),
+  //      backed by live `MODALS` / `STATE.world.s.stock` / `STATE.wv.hooks.stock()` / `STATE.run.lab` (`shopStock.slots`).
   //    - Legacy V4-V7 2D vending machine renders `.inside .slot` + `.ptag` prices.
   if (topModal.classList?.contains('vend')) {
+    if (topModal.classList.contains('watching')) return null;
+
+    // 5a. V14 Inline Vending Upgrade / Remove Bench (`.modal.vend.picking section.bench`)
+    const vendBench = topModal.querySelector('section.bench');
+    if (vendBench) {
+      const h3Text = vendBench.querySelector('h3')?.textContent || '';
+      const goText = vendBench.querySelector('button.go')?.textContent || '';
+      const benchText = `${h3Text} ${goText}`;
+      const isShredder = m.shredder.test(benchText) || m.shopRemove.test(benchText);
+      const benchKind = isShredder ? 'remove' : 'upgrade';
+      const deckEl = vendBench.querySelector('.deck');
+      const cardBtns = [...(deckEl || vendBench).querySelectorAll('button.card[data-id]')].filter(el => !el.disabled);
+      if (cardBtns.length) {
+        return {
+          kind: benchKind,
+          shop: false,
+          vendBench: true,
+          scrollEl: deckEl || vendBench,
+          skipBtn: vendBench.querySelector('button.ghost') || null,
+          entries: cardBtns.map((el, idx) => ({
+            el,
+            kind: benchKind,
+            id: el.getAttribute('data-id'),
+            up: el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || ''),
+            bugs: extractCardBugs(el, m),
+            price: 0,
+            poor: false,
+            slotIndex: idx,
+          })),
+        };
+      }
+      return null;
+    }
+
     const hotBtns = [...topModal.querySelectorAll('button.hot:not(.key)')].filter(el => !el.disabled);
     if (hotBtns.length) {
       const entries = [];
       for (const btn of hotBtns) {
         const label = String(btn.getAttribute('aria-label') || '').trim();
         const codeM = label.match(/^([AB]\d)\b/);
-        const code = codeM?.[1] || '';
+        let code = codeM?.[1] || '';
+        if (!code) {
+          if (m.shopRemove.test(label) || /^cut\b/i.test(label)) code = 'cut';
+          else if (m.shopUpgrade.test(label) || /^up\b/i.test(label)) code = 'up';
+        }
         if (!code) continue;
-        const slot = shopStock?.slots?.[code];
+        const slot =
+          shopStock?.slots?.[code] ||
+          (code === 'cut' ? shopStock?.slots?.B4 : code === 'up' ? shopStock?.slots?.B3 : null);
         if (slot) {
           entries.push({ el: btn, ...slot });
           continue;
         }
         // Fallback when live stock wasn't supplied (e.g. unit tests or relic/ticket aria-labels)
-        const rest = label.slice(code.length).trim();
-        if (code === 'B3') {
+        const rest = codeM ? label.slice(code.length).trim() : label;
+        if (code === 'B3' || code === 'up') {
           entries.push({ el: btn, kind: 'service', id: 'shop_upgrade', price: 0, poor: false });
-        } else if (code === 'B4') {
+        } else if (code === 'B4' || code === 'cut') {
           entries.push({ el: btn, kind: 'service', id: 'shop_remove', price: 0, poor: false });
         } else if (code.startsWith('B') && rest && nameToId?.has(rest)) {
           entries.push({ el: btn, kind: 'relic', id: nameToId.get(rest), price: 0, poor: false });
@@ -927,7 +969,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     if (!detected || (!detected.entries.length && !detected.bench)) return clear();
     if (detected.kind === 'upgrade' && !cfg.agiUpgrade) return clear();
     if ((detected.kind === 'remove' || detected.kind === 'copy') && !cfg.agiRemove) return clear();
-    if (!detected.bench && !cfg.agiPick) return clear();
+    if (!detected.bench && !detected.vendBench && !cfg.agiPick) return clear();
 
     // Hard Mode AI Forge Stage 2: generated card evaluation + Take / Redo / Drop recommendation
     if (detected.forgeResult && api.evaluateForge) {
@@ -1007,14 +1049,19 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       return;
     }
 
-    const visibleEntries = detected.entries
+    const scrollRect = detected.vendBench ? readRect(detected.scrollEl) : null;
+    const viewTop = scrollRect ? Math.max(12, scrollRect.top) : 0;
+    const viewBot = scrollRect ? Math.min(window.innerHeight - 8, scrollRect.bottom) : window.innerHeight;
+    const allMeasured = detected.entries
       .map(entry => ({ ...entry, rect: entry.el.getBoundingClientRect() }))
       .filter(e => e.rect.width > 18 && e.rect.height > 18);
-    if (!visibleEntries.length && !detected.bench) return clear();
+    let visibleEntries = allMeasured;
+    if (!allMeasured.length && !detected.bench) return clear();
 
     let evalRes = null;
     let visibleResults = null;
     let bestPageHint = -1;
+    let bestScrollDir = '';
 
     // For multi-page Bench (Upgrade / Remove / Copy), score the ENTIRE eligible deck globally
     // so ranks stay accurate across pages and point to the right page when global #1 isn't on the current page!
@@ -1052,10 +1099,10 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       }
     }
 
-    if (!evalRes && visibleEntries.length) {
+    if (!evalRes && allMeasured.length) {
       evalRes = api.evaluatePicks(
         detected.kind,
-        visibleEntries.map(e => ({
+        allMeasured.map(e => ({
           id: e.id,
           kind: e.kind,
           up: e.up,
@@ -1067,14 +1114,36 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         })),
         { shop: detected.shop, forge: !!detected.forgePrompt, degraded: !!detected.degraded }
       );
-      visibleResults = evalRes?.results || null;
+      if (detected.vendBench && scrollRect && evalRes?.results) {
+        const filteredEntries = [];
+        const filteredResults = [];
+        for (let i = 0; i < allMeasured.length; i++) {
+          const rct = allMeasured[i].rect;
+          if (rct.bottom > viewTop + 14 && rct.top < viewBot - 10) {
+            filteredEntries.push(allMeasured[i]);
+            filteredResults.push(evalRes.results[i]);
+          }
+        }
+        if (evalRes.best && !evalRes.recommendSkip) {
+          const bestRect = allMeasured[evalRes.best.index]?.rect;
+          if (bestRect) {
+            if (bestRect.bottom <= viewTop + 14) bestScrollDir = 'ABOVE';
+            else if (bestRect.top >= viewBot - 10) bestScrollDir = 'BELOW';
+          }
+        }
+        visibleEntries = filteredEntries;
+        visibleResults = filteredResults;
+      } else {
+        visibleResults = evalRes?.results || null;
+      }
     }
-    if (!evalRes || (!visibleResults?.length && bestPageHint <= 0)) return clear();
+    if (!evalRes || (!visibleResults?.length && bestPageHint <= 0 && !bestScrollDir)) return clear();
 
     const sig =
       `${detected.kind}|` +
       (evalRes.recommendSkip ? `S:${evalRes.skipReason || ''}|` : '') +
       (bestPageHint > 0 && !evalRes.recommendSkip ? `P${bestPageHint}:${evalRes.best?.score || 0}|` : '') +
+      (bestScrollDir && !evalRes.recommendSkip ? `D${bestScrollDir}:${evalRes.best?.score || 0}|` : '') +
       visibleEntries
         .map((e, i) => {
           const r = visibleResults[i];
@@ -1135,6 +1204,16 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       }
     }
 
+    if (bestScrollDir && !evalRes.recommendSkip && scrollRect) {
+      const hint = document.createElement('div');
+      const actionLbl = detected.kind === 'remove' ? 'DEL' : 'UP';
+      hint.className = 'adv-pill ' + (detected.kind === 'remove' ? 'del' : 'best') + (bestScrollDir === 'ABOVE' ? ' inside' : '') + (mob ? ' mobile' : '');
+      hint.style.left = Math.round(scrollRect.left + scrollRect.width / 2) + 'px';
+      hint.style.top = Math.round(bestScrollDir === 'ABOVE' ? viewTop + 4 : viewBot - 6) + 'px';
+      hint.textContent = `AGI: BEST ${actionLbl} ${bestScrollDir} (${evalRes.best.score})`;
+      frag.appendChild(hint);
+    }
+
     for (let i = 0; i < visibleEntries.length; i++) {
       const { rect } = visibleEntries[i];
       const r = visibleResults[i];
@@ -1156,9 +1235,10 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         pill.style.maxWidth = Math.max(110, Math.round(rect.width * 0.48)) + 'px';
       } else {
         const cx = Math.max(46, Math.min(window.innerWidth - 46, rect.left + rect.width / 2));
-        const dockInside = rect.top < (mob || narrow ? 36 : 44);
+        const topFloor = scrollRect ? viewTop + (mob || narrow ? 24 : 32) : (mob || narrow ? 36 : 44);
+        const dockInside = rect.top < topFloor;
         pill.style.left = Math.round(cx) + 'px';
-        pill.style.top = Math.round(dockInside ? rect.top + 3 : rect.top - 5) + 'px';
+        pill.style.top = Math.round(dockInside ? Math.max(viewTop + 3, rect.top + 3) : rect.top - 5) + 'px';
         pill.style.maxWidth = (narrow ? Math.max(66, Math.round(rect.width + 4)) : Math.max(88, Math.round(rect.width + 12))) + 'px';
         if (dockInside) pill.classList.add('inside');
       }

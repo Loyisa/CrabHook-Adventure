@@ -1,5 +1,18 @@
 // Chapter 3 Hard Mode (`ops` / Hitman) plugin: `op_*` cards, FTT `urge`, `sniper`, `turret`, `faith`, `siren`, `lawyer`, `stim`.
 
+function isOpsBossOrElite(e) {
+  return Boolean(
+    e &&
+      (e.def?.boss ||
+        e.def?.elite ||
+        e.id === 'captain' ||
+        e.id === 'faith' ||
+        e.id === 'lawyer' ||
+        e.id === 'purge' ||
+        e.id === 'gun_purge')
+  );
+}
+
 export const opsMode = {
   id: 'ops',
 
@@ -75,13 +88,13 @@ export const opsMode = {
     const hasPlayableOpSelfDmg = b.hand.some(c => {
       if (c.urge != null || c.neg || !b.canPlay(c)) return false;
       const d = CARDS[c.id];
-      return Boolean(d?.ops && ((d.n?.hp || 0) > 0 || d.id === 'op_both'));
+      return Boolean(d?.ops && ((d.n?.hp || 0) > 0 || (d.id === 'op_both' && (H.cfg.godMode || core.isLastStand))));
     });
     const hasBigOpsAttackInHand = b.hand.some(c => {
       if (c.urge != null || c.neg || !b.canPlay(c)) return false;
       const d = CARDS[c.id];
       if (!d || d.type !== 'attack') return false;
-      if (d.id === 'op_order' || d.id === 'op_leech' || d.id === 'op_both' || d.id === 'op_heavy' || d.id === 'op_last' || d.id === 'op_vein' || d.id === 'op_breath') return true;
+      if (d.id === 'op_order' || d.id === 'op_leech' || (d.id === 'op_both' && (H.cfg.godMode || core.isLastStand)) || d.id === 'op_heavy' || d.id === 'op_last' || d.id === 'op_vein' || d.id === 'op_breath') return true;
       if (d.id === 'op_exec' && alive.some(e => e.hp <= (e.maxHp || e.hp) / 2)) return true;
       if (d.id === 'op_back' && alive.some(e => e.move?.dmg == null)) return true;
       if (d.id === 'op_pop' && alive.some(e => (e.st?.vuln || 0) > 0)) return true;
@@ -140,7 +153,7 @@ export const opsMode = {
       if (tempoHasDraw && ops.hitsThisTurn <= 0 && !ctx.isLiveBattle && b.energy === 0 && !ctx.hasZeroCostInDeck) return 'ops:tempo-dead-draw';
     }
     if ((def.id === 'op_sleeve' || def.id === 'op_scout') && freeHandSlots < 1) return 'ops:hand-full';
-    if (def.id === 'op_both' && !H.cfg.godMode && ctx.playerHp < 10) return 'ops:both-low-hp';
+    if (def.id === 'op_both' && !H.cfg.godMode && !ctx.isLastStand && ctx.playerHp < 6) return 'ops:both-low-hp';
     return null;
   },
 
@@ -152,7 +165,7 @@ export const opsMode = {
     return false;
   },
 
-  score({ b }, ctx, c) {
+  score({ H, b }, ctx, c) {
     const ops = ctx.ops;
     const { def, stats, targetObj, freeHandSlots, off, surv } = c;
     const coopAllyCanAttack = Boolean(ctx.coop?.isCoopBattle && ctx.coop?.anyMateNotEnded);
@@ -186,8 +199,40 @@ export const opsMode = {
     if (def.id === 'op_leech' && surv.opLeechHealNow > 0 && ctx.playerHp < ctx.playerMaxHp) {
       c.score += Math.min(surv.opLeechHealNow, ctx.playerMaxHp - ctx.playerHp) * 6;
     }
-    if (def.id === 'op_both' && off.totalDmg > 0) {
-      c.score += off.killsAll ? 600 : (off.killsThreat ? 260 : 80);
+    if (def.id === 'op_both') {
+      const selfCost = surv.effectiveSelfHpCost || Math.floor(ctx.playerHp / 2);
+      const savesLife =
+        surv.projectedHpAfterTurn > 0 &&
+        surv.baselineProjectedHp <= 4 &&
+        surv.projectedHpAfterTurn > surv.baselineProjectedHp;
+      const netHpPositive =
+        surv.projectedHpAfterTurn > 4 && surv.projectedHpAfterTurn >= surv.baselineProjectedHp;
+      const targetEffHp = targetObj
+        ? (targetObj.hp || 0) + (targetObj.block || 0) + (targetObj.st?.shell || 0)
+        : 0;
+      const healthyBossFinisher = Boolean(
+        (off.killsAll || (off.breaksTurret && targetObj?.id === 'gun_purge')) &&
+          isOpsBossOrElite(targetObj) &&
+          surv.hpAfterCard >= Math.max(28, Math.floor(ctx.playerMaxHp * 0.45)) &&
+          targetEffHp >= Math.max(50, Math.round(selfCost * 1.7))
+      );
+      if (!H.cfg.godMode && !ctx.isLastStand) {
+        if (!savesLife && !netHpPositive && !healthyBossFinisher) {
+          c.abort = 'ops:both-preserve-hp';
+          return;
+        }
+        // Heavily discount half-HP sacrifice so any 0/low-self-HP lethal, flinch, or kill always wins over `op_both`
+        c.score -= selfCost * 16;
+      }
+      if (off.totalDmg > 0) {
+        if (H.cfg.godMode || ctx.isLastStand) {
+          c.score += off.killsAll ? 600 : (off.killsThreat ? 260 : 80);
+        } else if (savesLife) {
+          c.score += 420;
+        } else if (netHpPositive) {
+          c.score += 180;
+        }
+      }
     }
     if (off.flinchesSniper) c.score += 340;
     else if (off.breaksSniperCombo) c.score += 260;

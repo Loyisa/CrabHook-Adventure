@@ -296,7 +296,11 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
       else add(8, 'Blood Synergy');
     } else if ((stats.hp || 0) > 0 || id === 'op_both') {
       if (hasPain && !profile.godMode) add(12, 'Pain +Pride');
-      if (!profile.godMode && profile.hpPct < 0.48 && profile.heals < 1 && (id === 'op_both' || id === 'op_share' || id === 'op_vein')) {
+      if (id === 'op_both' && !profile.godMode) {
+        if (profile.hpPct < 0.55) add(-14, 'Costs Half HP');
+        else if (profile.heals === 0 && !profile.relics.has('chair') && !profile.relics.has('weekly')) add(-8, 'Half-HP Cost');
+        if (profile.heals >= 2 || profile.idCounts.has('op_reap') || profile.idCounts.has('op_leech')) add(6, 'Sustain Pair');
+      } else if (!profile.godMode && profile.hpPct < 0.48 && profile.heals < 1 && (id === 'op_share' || id === 'op_vein')) {
         add(-10, 'Low HP Risk');
       }
     }
@@ -597,14 +601,14 @@ export function scoreCardPick(cardInput, profile, S, opts = {}) {
   }
 
   // --- 5. Bloat, Dilution & Duplicate Diminishing Returns ---
-  if (NON_STACK_POWERS.has(id) && owned >= 1) {
+  if (NON_STACK_POWERS.has(normId) && owned >= 1) {
     add(-55, 'Duplicate');
   } else if (owned >= 2 && (def.type === 'power' || normId === 'dk_generator' || normId === 'dk_reboot' || id === 'ds_price' || id === 'ds_r1')) {
     add(-22, 'Too Many');
   } else if (owned >= 3 && def.rarity === 'common') {
     add(-12, 'Duplicate');
   }
-  if (BASIC_FILLERS.has(id) && profile.deckSize >= 10) {
+  if (BASIC_FILLERS.has(normId) && profile.deckSize >= 10) {
     add(profile.deckSize >= 16 ? -20 : -14, 'Deck Bloat');
   }
   // Progressive deck-dilution penalty for newly added cards (`!opts.inDeck`):

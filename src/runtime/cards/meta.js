@@ -12,8 +12,12 @@ export const ZOMBIE_BASE = {
 
 export const enemyKind = e => ZOMBIE_BASE[e?.id] || e?.id;
 
-// Normalize Chapter 2 Dark Mode original-version (`dark0`) card IDs (`dk0_*` -> `dk_*`) for rule matching.
-export const normCardId = id => (typeof id === 'string' && id.startsWith('dk0_') ? 'dk_' + id.slice(4) : id);
+// Normalize Chapter 2 Dark Mode original-version (`dark0`) and V14 Production Mode (`prod_*`) card IDs for rule matching.
+export const normCardId = id => {
+  if (typeof id !== 'string') return id;
+  if (id.startsWith('prod_')) id = id.slice(5);
+  return id.startsWith('dk0_') ? 'dk_' + id.slice(4) : id;
+};
 
 export const baseCardId = def => def?.pic || def?.id || '';
 

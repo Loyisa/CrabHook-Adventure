@@ -182,7 +182,7 @@ export function extractGameSymbols(code) {
     KEY_META: keyMeta,
     makeCard: pick(/this\.hand\.push\(([A-Za-z0-9_$]+)\(`d_todo`\)\)/),
     addRelic: pick(/([A-Za-z0-9_$]+)=\(\w+,\w+\)=>\{\w+\.relics\.includes\(\w+\)\|\|\w+\.relics\.push\(\w+\)/),
-    addCard: pick(/([A-Za-z0-9_$]+)=\(\w+,\w+,\w+=!1(?:,\w+=\{\})?\)=>\w+\.deck\.push\(\{id:\w+,up:\w+/),
+    addCard: pick(/([A-Za-z0-9_$]+)=\(\w+,\w+,\w+=!1(?:,\w+=\{\})?\)=>\w+\.deck\.push\(\{id:(?:\w+|[A-Za-z0-9_$]+\(\w+,\w+\)),up:\w+/),
     saveMeta,
     saveRun: bagM?.[1] || null,
     adopt: bagM?.[2] || null,
@@ -190,7 +190,7 @@ export function extractGameSymbols(code) {
     openMap: bagM?.[4] || null,
     arrive: bagM?.[5] || null,
     hud: bagM?.[6] || null,
-    audioUnlock: pick(/addEventListener\(`pointerdown`,([A-Za-z0-9_$]+)\),addEventListener\(`keydown`,\1\)/),
+    audioUnlock: pick(/addEventListener\(`pointerdown`,([A-Za-z0-9_$]+)\),(?:addEventListener\(`click`,\1\),)?addEventListener\(`keydown`,\1\)/),
     fightFoe: pick(/battle:\w+=>([A-Za-z0-9_$]+)\(\w+\.foe,\w+\.opening\)/),
     fightFinalBoss:
       pick(/\.omega_before[\s\S]{0,220}?\}\),([A-Za-z0-9_$]+)\(\w+\)\}async function \1\b/) ||

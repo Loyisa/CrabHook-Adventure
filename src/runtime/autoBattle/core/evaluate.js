@@ -151,7 +151,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
     alive.every(e => !e.def?.ultra && !willEnemyRevive(b, e) && blameRawAoeDmg >= e.hp);
 
   if (!H.cfg.godMode) {
-    if ((def.id === 'leak' || def.id === 'lv_margin' || def.id === 'op_adren') && !blameKillsAllNow && (H.cfg.infEnergy || !ctx.needsMoreEnergy)) {
+    if ((baseId === 'leak' || baseId === 'lv_margin' || def.id === 'op_adren') && !blameKillsAllNow && (H.cfg.infEnergy || !ctx.needsMoreEnergy)) {
       return reject('core:self-bleed-energy-skip');
     }
     if (
@@ -244,7 +244,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
   const condCardDraw =
     def.id === 't_check'
       ? (ctx.curBlock >= 10 ? (stats.draw || 0) : 0)
-      : def.id === 'lq_arb'
+      : baseId === 'lq_arb'
         ? ((b.player?.st?.liq || 0) > 0 ? (stats.draw || 0) : 0)
         : def.id === 'lv_long'
           ? (b.flags?.levered ? (stats.draw || 0) : 0)
@@ -283,11 +283,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
   if (!c.specialHandled) {
     // 6a. Universal energy & draw engines
     const immediateEn =
-      def.id === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last'
+      baseId === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last'
         ? 0
         : (stats.en || stats.e || 0);
     if (immediateEn > costNum) c.score += 650 + immediateEn * 35;
-    if (def.id === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap') {
+    if (baseId === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap') {
       c.score += costNum === 0 ? 150 : 95;
     }
     if (effectiveDraw && costNum === 0) {

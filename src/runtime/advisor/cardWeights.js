@@ -234,7 +234,7 @@ export const CARD_POWER_DELTA = {
   op_fan: 10,
   op_double: 10,
   op_dip: 10,
-  op_both: 10,
+  op_both: 2,
   op_drink: 10,
   op_throw: 9,
   op_cut: 8,

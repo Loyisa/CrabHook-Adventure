@@ -1741,6 +1741,61 @@ export async function run() {
   assert.equal(hint.cardId, 'clone', '0E clone+ copies energy engine before playing it');
   assert.equal(hint.pickUid, 792, 'prefers non-drawing +3E x_token+ over +2E draw coffee+ at 7-card hand with fearless+');
 
+  // 24) Ops `op_both` HP preservation: never slices half HP on trivial normal fights or low-HP bosses;
+  //     still triggers on lethal emergencies (`savesLife`), net-HP-positive kills, healthy high-HP boss finishers, and God Mode!
+  ab.run = { ch: 3, ops: { deaths: 0 }, gold: 60, relics: [], deck: [] };
+  ab.player = { hp: 60, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 45, maxHp: 45, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 12, times: 1 }, def: {} }];
+  ab.energy = 3;
+  ab.hand = [{ uid: 800, id: 'op_both' }, { uid: 801, id: 'op_stab' }, { uid: 802, id: 'op_duck' }];
+  hint = autoApi.getBattleHint();
+  assert.notEqual(hint.cardId, 'op_both', 'refuses to play op_both (-30 HP) on normal 45-HP guard dealing only 12 dmg');
+  ab.hand = [{ uid: 800, id: 'op_both' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'ends turn instead of burning 30 HP via op_both on normal 45-HP guard dealing 12 dmg');
+
+  // Zero-HP-loss lethal (`op_heavy`) ALWAYS beats `op_both` even on a boss at full HP!
+  ab.player = { hp: 70, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'captain', hp: 18, maxHp: 90, block: 0, alive: true, st: {}, key: 'shotgun', move: { dmg: 14, times: 1 }, def: { elite: true } }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 800, id: 'op_both' }, { uid: 803, id: 'op_heavy' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_heavy', 'always prefers 0-self-HP lethal op_heavy over half-HP op_both');
+
+  // Lethal emergency (`savesLife`): at 16 HP facing 24-dmg sniper, `op_both+` (24 dmg, -8 HP) saves player at 8 HP instead of dying!
+  ab.player = { hp: 16, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'sniper', hp: 22, maxHp: 32, block: 0, alive: true, st: {}, took: 0, key: 'shot', move: { dmg: 24, times: 1 }, def: {} }];
+  ab.energy = 2;
+  ab.hand = [{ uid: 804, id: 'op_both', up: true }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_both', 'plays op_both+ in lethal emergency (16 HP vs 24 incoming) to save player life at 8 HP');
+
+  // Net-HP-positive kill: at 50 HP facing 35-dmg enemy (50 HP), killing with `op_both` (-25 HP) saves +10 net HP vs taking 35 dmg!
+  ab.player = { hp: 50, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'captain', hp: 50, maxHp: 90, block: 0, alive: true, st: {}, key: 'shotgun', move: { dmg: 35, times: 1 }, def: { elite: true } }];
+  ab.hand = [{ uid: 800, id: 'op_both' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_both', 'plays op_both when killing a 35-dmg attacker (-25 HP) is net HP-positive vs tanking 35 dmg');
+
+  // Healthy high-HP elite boss finisher: at 70/75 HP vs 65-HP `captain` (hpAfter=35 >= 45% maxHp), one-shots cleanly;
+  // at 48/75 HP (hpAfter=24 < 33), preserves HP instead of draining to low HP!
+  ab.player = { hp: 70, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'captain', hp: 65, maxHp: 90, block: 0, alive: true, st: {}, key: 'shotgun', move: { dmg: 12, times: 1 }, def: { elite: true } }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_both', 'uses op_both as healthy high-HP finisher on 65-HP elite captain (stays at 35+ HP before elite heal)');
+  ab.player = { hp: 48, maxHp: 75, block: 0, st: {} };
+  ab.enemies[0].hp = 45;
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.type, 'end', 'refuses op_both boss kill at 48/75 HP (would drop to 24 HP < 45% safe floor)');
+
+  // God Mode plays `op_both` freely!
+  autoH.cfg.godMode = true;
+  ab.player = { hp: 48, maxHp: 75, block: 0, st: {} };
+  ab.enemies = [{ i: 0, id: 'guard', hp: 40, maxHp: 40, block: 0, alive: true, st: {}, key: 'baton', move: { dmg: 10, times: 1 }, def: {} }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint.cardId, 'op_both', 'godMode still allows op_both to nuke freely');
+  autoH.cfg.godMode = false;
+
   // Restore shared fixture mutations
   autoCards.clone.cost = 0;
   delete autoCards.clone.up;
@@ -1749,7 +1804,8 @@ export async function run() {
   ab.draw_ = [];
   ab.discard = [];
   ab.relics = new Set();
+  ab.run = { ch: 1, gold: 60, relics: [], deck: [] };
 
 
-  console.log('  [PASS] all 286 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
+  console.log('  [PASS] all 294 Play Advisor, CloneLoop, Ch3, Ops & Realtime assertions passed!');
 }

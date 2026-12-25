@@ -33,7 +33,7 @@ export function computeSelfHpCosts(b, ctx, { card, def, baseId, stats, bugs }) {
   const preDamageSelfHp =
     conflictPenalty +
     opsSelfHp1 +
-    (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0);
+    (def.kw?.includes('unsafe') || baseId === 'lv_margin' ? (stats.hp || 0) : 0);
   const citeRuleSelfHp =
     (hasRuleAtk && def.type === 'attack' ? 2 : 0) +
     (hasRuleSkill && def.type === 'skill' ? 2 : 0) +
@@ -46,7 +46,7 @@ export function computeSelfHpCosts(b, ctx, { card, def, baseId, stats, bugs }) {
 
   const blameCardSelfHp =
     opsSelfHp +
-    (def.kw?.includes('unsafe') || def.id === 'lv_margin' ? (stats.hp || 0) : 0) +
+    (def.kw?.includes('unsafe') || baseId === 'lv_margin' ? (stats.hp || 0) : 0) +
     bugPostSelfHp;
 
   return {
@@ -205,7 +205,7 @@ export function simulateSurvival(H, S, helpers, b, alive, ctx, evalCtx, off, sel
   const vulnBugExtraDmg = selfVulnBug && rawRemIncoming > 0 ? Math.floor(rawRemIncoming * 0.5) : 0;
   const remIncoming = rawRemIncoming + vulnBugExtraDmg;
   const baseNodeBlock = isLiveBattle ? 0 : (b.player?.st?.node || 0);
-  const nodeEndBlock = isLiveBattle ? 0 : (baseNodeBlock + (def.id === 'st_node' ? (stats.v || 6) : 0));
+  const nodeEndBlock = isLiveBattle ? 0 : (baseNodeBlock + (baseId === 'st_node' ? (stats.v || 6) : 0));
   const projectedBlockAtEnd = blockAfterRecoil + maxExtraBlockAfter;
   const fwEndBlock = !isLiveBattle && b.has?.('firewall') && projectedBlockAtEnd === 0 ? 6 : 0;
   const panicSellReduced =

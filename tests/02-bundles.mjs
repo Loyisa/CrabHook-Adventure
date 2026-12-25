@@ -27,6 +27,8 @@ const v9IndexPath = bundleDir ? path.join(bundleDir, 'index-v9.js') : '';
 const v9GamePath = bundleDir ? path.join(bundleDir, 'game-v9.js') : '';
 const v10IndexPath = bundleDir ? path.join(bundleDir, 'index-v10.js') : '';
 const v10GamePath = bundleDir ? path.join(bundleDir, 'game-v10.js') : '';
+const v14IndexPath = bundleDir ? path.join(bundleDir, 'index-v14.js') : '';
+const v14GamePath = bundleDir ? path.join(bundleDir, 'game-v14.js') : '';
 const v13IndexPath = bundleDir ? path.join(bundleDir, 'index-v13.js') : '';
 const v13GamePath = bundleDir ? path.join(bundleDir, 'game-v13.js') : '';
 const v12IndexPath = bundleDir ? path.join(bundleDir, 'index-v12.js') : '';
@@ -40,6 +42,36 @@ const V12_ONLY_SYMS = new Set(['KEY_DARK_RAW']);
 const V13_ONLY_SYMS = new Set(['LOCALE_TR']);
 const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'KEY_DARK_RAW', 'DARK', 'setSceneDark']);
 const ONLINE_ONLY_SYMS = new Set(['ONLINE_STATE']);
+
+if (v14IndexPath && fs.existsSync(v14IndexPath) && fs.existsSync(v14GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-B5V2ucIR.js';
+  const entryCode = fs.readFileSync(v14IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v14 index-B5V2ucIR.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-B7X6Q6iw.js', 'resolved v14 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-CXETQ-So.css'],
+    'resolved v14 split CSS URL'
+  );
+  assert.deepEqual(
+    split.initHelper,
+    { url: 'https://cubk.cn/rust-adventure/js/phone-BCi5thcR.js', exportName: 'p' },
+    'resolved v14 async locale pre-init helper'
+  );
+
+  const rawV14 = fs.readFileSync(v14GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV14, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 57 symbols extracted cleanly from v14 game-B7X6Q6iw.js (missing: ${missing})`);
+  assert.ok(symbols.addCard && symbols.audioUnlock && symbols.MODALS && symbols.OPS, 'v14 extracted addCard, audioUnlock, MODALS, and OPS');
+  assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v14 WebSocket routed through tagged isolation wrapper');
+  assert.ok(patched.includes('window.__CHA__._removeItem('), 'v14 localStorage.removeItem routed through tagged isolation wrapper');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v14');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v14.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v14 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V14 game-B7X6Q6iw.js (3D Vending Bench & Prod Balance): 57/57 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v13IndexPath && fs.existsSync(v13IndexPath) && fs.existsSync(v13GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-B1GK2sDd.js';

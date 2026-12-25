@@ -20,6 +20,19 @@ function isLethalSafeEnemy(e) {
   return !(e.def?.ultra || e.id === 'deepfake' || e.id === 'deepfake_x' || (e.id === 'uturn' && (e.st?.flip || 0) > 0));
 }
 
+function isOpsBossOrElite(e) {
+  return Boolean(
+    e &&
+      (e.def?.boss ||
+        e.def?.elite ||
+        e.id === 'captain' ||
+        e.id === 'faith' ||
+        e.id === 'lawyer' ||
+        e.id === 'purge' ||
+        e.id === 'gun_purge')
+  );
+}
+
 function makeSimBattle(b, state, init) {
   const simB = Object.create(b);
   simB.energy = state.energy;
@@ -284,7 +297,7 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
     if (def.id === 'op_twin' && b.player?.st?.macro) continue;
     if (def.id === 'op_pain' && (H.cfg.godMode || ctx.ops?.opPainCapped)) continue;
     if (def.id === 'op_four' && (b.player?.st?.four || 9) <= (card.up && def.up?.v != null ? def.up.v : (def.n?.v || 4))) continue;
-    if (def.id === 'op_both' && !H.cfg.godMode && ctx.playerHp < 10) continue;
+    if (def.id === 'op_both' && !H.cfg.godMode && !ctx.isLastStand && ctx.playerHp < 6) continue;
     if (def.rarity === 'short' && def.id !== 's_plug') continue;
     // Skip non-deterministic multi-target random attacks when >1 enemy alive
     if ((def.target === 'random' || def.id === 'ds_chan') && alive.length > 1) continue;
@@ -909,6 +922,23 @@ function planMultiCardLethal({ H, S, helpers, b, alive, ctx, candidates, debug }
   let bestSolution = null;
   let nodesExplored = 0;
   const seenBestHp = new Map();
+  const baselineProjHp =
+    ctx.playerHp - ctx.endTurnSelfDmg - Math.max(0, ctx.incomingDmg - ctx.curBlock - ctx.endTurnPassiveBlock);
+  const hasBossOrElite = alive.some(isOpsBossOrElite);
+
+  const isAcceptableLethal = st => {
+    if (H.cfg.godMode || ctx.isLastStand) return true;
+    if (!st.steps.some(s => s.cardId === 'op_both')) return true;
+    const hpLost = Math.max(0, ctx.playerHp - st.playerHp);
+    const savesLifeOrHp =
+      (baselineProjHp <= 4 && st.playerHp > baselineProjHp) ||
+      (st.playerHp > 4 && st.playerHp >= baselineProjHp);
+    const healthyBossLethal =
+      hasBossOrElite &&
+      st.playerHp >= Math.max(28, Math.floor(ctx.playerMaxHp * 0.45)) &&
+      ctx.totalEnemyHp >= Math.max(50, Math.round(hpLost * 1.7));
+    return savesLifeOrHp || healthyBossLethal;
+  };
 
   const stateKey = (cur, lev) =>
     `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.runs}|${cur.feedLastType}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.pride}|${cur.craft}|${cur.liq}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln},${e.peg}`).join(';')}`;
@@ -962,7 +992,7 @@ function planMultiCardLethal({ H, S, helpers, b, alive, ctx, candidates, debug }
         const next = simulateStep(H, helpers, b, ctx, cur, init, entry, tLocal, { forbidReviveKill: true });
         if (!next) continue;
         if (allEnemiesDead(next, ctx.isPurgeBoss)) {
-          if (isBetterLethal(next, bestSolution)) bestSolution = next;
+          if (isAcceptableLethal(next) && isBetterLethal(next, bestSolution)) bestSolution = next;
           continue;
         }
         dfs(next, depth + 1, leverPulled);
@@ -1141,6 +1171,9 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
     const simFlashEndDmg = Math.max(0, st.flash - st.energy) * 8;
     const simEndTurnSelfDmg = nonFlashEndSelfDmg + simFlashEndDmg;
     const projHp = st.playerHp - simEndTurnSelfDmg - Math.max(0, effRemInc - st.playerBlock - ctx.endTurnPassiveBlock);
+    if (st.steps.some(s => s.cardId === 'op_both')) {
+      return projHp > 0 && ((baselineProjHp <= 4 && projHp > baselineProjHp) || (projHp > 4 && projHp >= baselineProjHp));
+    }
     return projHp > 4 || (projHp > 0 && projHp > baselineProjHp);
   };
 
@@ -1326,7 +1359,7 @@ function planEnergyBudget({ H, b, alive, ctx, candidates, debug }) {
       c.costNum >= 1 &&
       c.rawCost !== 'X' &&
       c.off?.totalDmg > 0 &&
-      (H.cfg.godMode || (c.selfCosts?.totalSelfHp || 0) === 0)
+      (H.cfg.godMode || (c.selfCosts?.selfHpCost || 0) === 0)
   );
   if (pureAttacks.length < 2) return null;
   const distinctCosts = new Set(pureAttacks.map(c => c.costNum));

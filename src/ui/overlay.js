@@ -1,6 +1,6 @@
 import { format, msg } from '../lang/index.js';
 import { bindTemplate, mountLanguagePicker } from './language.js';
-import { bindTouch } from './gestures.js';
+import { bindTouch, panelSize } from './gestures.js';
 import { pickers } from './pickers.js';
 import { controls } from './controls.js';
 const schools = {
@@ -314,6 +314,35 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   };
   const closePicker = pickers(shadow, aux);
 
+  const grip = $s('#resizeGrip');
+  function applySize({ menuWidth, menuHeight }) {
+    menuWin.style.setProperty('--w', menuWidth ? menuWidth + 'px' : '');
+    menuWin.style.setProperty('--panel-height', menuHeight ? menuHeight + 'px' : '');
+  }
+  if (cfg.menuWidth > 0 && cfg.menuHeight > 0) applySize(panelSize(cfg.menuWidth, cfg.menuHeight));
+  function resize(width, height) {
+    userPanel = true;
+    const size = panelSize(width, height, innerWidth - menuWin.offsetLeft - 6, innerHeight - menuWin.offsetTop - 6);
+    Object.assign(cfg, size);
+    applySize(size);
+  }
+  function resetSize() {
+    cfg.menuWidth = cfg.menuHeight = 0;
+    applySize(cfg);
+    saveCfg();
+  }
+  grip.addEventListener('dblclick', resetSize);
+  grip.addEventListener('click', e => {
+    if (!e.detail) resetSize(); // Keyboard activation.
+  });
+  grip.addEventListener('keydown', e => {
+    const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
+    const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
+    if (!dx && !dy) return;
+    e.preventDefault();
+    resize(menuWin.offsetWidth + dx * 10, menuWin.offsetHeight + dy * 10);
+    saveCfg();
+  });
   const resetTouch = bindTouch({
     root: shadow,
     aux,
@@ -321,6 +350,8 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     win: menuWin,
     orb: mobBtn,
     place,
+    resize,
+    saveSize: saveCfg,
     move: (node, x, y) => {
       if (node === mobBtn) userOrb = true;
       else userPanel = true;
@@ -333,7 +364,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   const foldWrap = document.createElement('div');
   foldWrap.className = 'drawerBody';
   content.before(foldWrap);
-  foldWrap.appendChild(content);
+  foldWrap.append(content, grip);
   let foldAnim, winAnim, ballAnim;
   const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ease = 'cubic-bezier(.22,.8,.2,1)';
@@ -351,7 +382,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     foldButton.setAttribute('aria-expanded', String(!next));
     foldWrap.inert = next;
     if (animate) {
-      const end = next ? 0 : content.offsetHeight;
+      const end = next ? 0 : foldWrap.offsetHeight;
       foldAnim = foldWrap.animate(
         [
           { height: h + 'px', opacity, transform: 'translateY(' + (h ? 0 : -9) + 'px)' },

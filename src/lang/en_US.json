@@ -63,6 +63,7 @@
   "ui.collapse": "Collapse",
   "ui.crab_fishing_adventure_assistant": "Crab Fishing Adventure · Assistant",
   "ui.minimize": "Minimize",
+  "ui.resize_panel": "Drag or use the arrow keys to resize the panel. Double-click to restore the default size.",
   "ui.coop.restriction": "Only assist features are available in co-op.",
   "ui.combat": "Combat",
   "ui.effects": "Effects",

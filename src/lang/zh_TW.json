@@ -63,6 +63,7 @@
   "ui.collapse": "摺疊",
   "ui.crab_fishing_adventure_assistant": "釣蟹大冒險 · 冒險助手",
   "ui.minimize": "收起",
+  "ui.resize_panel": "拖曳或按方向鍵調整面板大小，按兩下還原預設大小",
   "ui.coop.restriction": "連線模式下僅開放輔助功能",
   "ui.combat": "戰鬥",
   "ui.effects": "效果",

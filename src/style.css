@@ -120,10 +120,16 @@ button:disabled,button:disabled:hover{opacity:.42;cursor:default;transform:none}
 .win.mobile{--w:354px;--gap:6px;--btn:32px;--tb:38px;--pad:8px 11px 12px}
 .win.shut{opacity:0;visibility:hidden;transform:scale(.18);pointer-events:none;transition:transform .19s ease-in,opacity .14s,visibility 0s .2s}
 .tb{background:var(--ink);padding:0 9px;border-radius:16px;gap:12px}
-.tt{font-size:21px;text-align:center;color:#fff;letter-spacing:1px}
+.win{container-type:inline-size}
+.tt{font-size:clamp(14px,7cqi - 8px,21px);text-align:center;color:#fff;letter-spacing:clamp(0px,1cqi - 3.5px,1px)}
 .ib{background:#ffffff20;font-size:23px}
 .ib:hover{background:var(--ferris)}
-.content{background:white;border:0;max-height:calc(100dvh - var(--tb) - 25px);scrollbar-width:thin;scrollbar-color:#b9c3d6 white}
+.content{
+  --frame:calc(var(--tb) + 8px + var(--grip-gap));
+  height:calc(var(--panel-height) - var(--frame));
+  max-height:calc(100vh - var(--frame) - 12px);max-height:calc(100dvh - var(--frame) - 12px);
+  margin-bottom:var(--grip-gap);padding-bottom:5px;background:white;border:0;scrollbar-width:thin;scrollbar-color:#b9c3d6 white
+}
 .tabs{background:var(--ice);border-radius:20px;gap:0;border:0;padding:3px}
 .tab,.tab:hover{border-radius:16px;color:var(--ink);background:transparent}
 .tab:hover{background:white}
@@ -193,8 +199,16 @@ label.chk input:checked::after{border-color:white}
 .win,.win.mobile,.win.shut{transition:none;transform:none}
 .win.shut{visibility:hidden;opacity:0}
 .win.collapsed .content{display:block}
-.drawerBody{overflow:hidden}
+.drawerBody{--grip-gap:18px;position:relative;overflow:hidden}
 .win.collapsed .drawerBody{height:0;opacity:0}
+#resizeGrip{
+  position:absolute;right:0;bottom:0;z-index:4;width:32px;height:32px;padding:0;
+  clip-path:polygon(100% 0,100% 100%,0 100%);touch-action:none;cursor:nwse-resize;
+  background:white;color:#7585a3;transition:color .14s,background .14s
+}
+#resizeGrip svg{position:absolute;right:1px;bottom:1px;width:22px;height:22px;pointer-events:none}
+#resizeGrip:is(:hover,:focus-visible){color:var(--sea);background:var(--ice)}
+#resizeGrip:is(:active,.touchMoving){color:var(--ink);background:var(--sun)}
 #col .tri{border:none;width:10px;height:10px;border-left:3px solid white;border-top:3px solid white;transform:translateY(2px) rotate(45deg);transition:transform .28s}
 .win.collapsed #col .tri{transform:translateY(-2px) rotate(225deg)}
 .tb .ib{background:#ffffff24;transition:background .16s,transform .15s}
@@ -254,7 +268,8 @@ label.chk input:checked::after{border-color:white}
  .win.mobile .options button,.win.mobile .ownedRow button,.win.mobile .chips button{min-height:36px}
  .win.mobile .swrap input::-webkit-slider-thumb{width:22px}
  .picker .pickItem{min-height:40px}
- .win.mobile .content{padding-bottom:16px}
+ .drawerBody{--grip-gap:22px}
+ #resizeGrip{width:38px;height:38px}
 }
 
 #saveCenter,#saveHome,#review,#saveItems{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
@@ -300,8 +315,9 @@ label.chk input:checked::after{border-color:white}
 .langPick div{padding:4px;background:#eef2fa;border-radius:7px}
 .langPick button{border:none;background:none}
 .langPick button:hover,.langPick button.on{background:#d8e8ff;color:#1b57af}
-:host([lang=en]) .tab{padding-inline:4px;font-size:14px}
+:host([lang=en]) .tabs{flex-wrap:wrap}
+:host([lang=en]) .tab{padding-inline:2px;font-size:clamp(12px,4.2cqi - 1.5px,14px)}
 :host([lang=en]) .btn{white-space:normal;line-height:1.15;min-height:32px;height:auto;padding:5px}
 :host([lang=en]) .row{font-size:14px}
-:host([lang=en]) .tt{font-size:17px}
+:host([lang=en]) .tt{font-size:clamp(14px,4.5cqi,17px);letter-spacing:0;white-space:normal;text-wrap:balance;line-height:1.05;max-height:100%}
 :host([lang=en]) .wm{font-size:13px}

@@ -52,6 +52,8 @@ export const DEFAULT_CFG = {
   // UI state
   menuOpen: true,
   menuCollapsed: false,
+  menuWidth: 0,
+  menuHeight: 0,
   activeTab: 'combat',
 };
 

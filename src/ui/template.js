@@ -235,5 +235,10 @@ export function renderOverlayHtml(styleCss, version = '', text = htmlText) {
         </div>
       </div>
     </div>
+    <button id="resizeGrip" type="button" title="${text('ui.resize_panel')}" aria-label="${text('ui.resize_panel')}">
+      <svg viewBox="0 0 22 22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+        <path d="M2 17 17 2 M9 17 17 9 M15 18 18 15"/>
+      </svg>
+    </button>
   </div>`;
 }

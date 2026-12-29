@@ -1,7 +1,14 @@
+export function panelSize(width, height, maxWidth = Infinity, maxHeight = Infinity) {
+  return {
+    menuWidth: Math.max(340, Math.min(Math.round(width), maxWidth)),
+    menuHeight: Math.max(240, Math.min(Math.round(height), maxHeight)),
+  };
+}
+
 // Use the game frame's local CSS coordinates. The outer phone shell already
 // rotates and scales them. The game's window-level touchmove listener cannot
 // see scroll containers inside a shadow root and cancels their native scroll.
-export function bindTouch({ root, aux, hack, win, orb, move, place }) {
+export function bindTouch({ root, aux, hack, win, orb, move, place, resize, saveSize }) {
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
   const frame = hack._raf || window.requestAnimationFrame.bind(window);
   let state = null,
@@ -56,6 +63,7 @@ export function bindTouch({ root, aux, hack, win, orb, move, place }) {
     g.owner.classList.remove('touchMoving');
     g.help?.classList.remove('touchInspect');
     if (g.owner.hasPointerCapture?.(g.id)) g.owner.releasePointerCapture(g.id);
+    if (g.kind === 'resize' && g.moved) saveSize();
     if (g.moved || g.preview || g.kind === 'range' || cancel) ignoreClick(g);
     if (cancel) {
       aux.hide();
@@ -74,7 +82,8 @@ export function bindTouch({ root, aux, hack, win, orb, move, place }) {
   };
   function start(e) {
     stopGlide();
-    if (e.pointerType === 'mouse') {
+    const grip = e.target.closest('#resizeGrip');
+    if (e.pointerType === 'mouse' && !grip) {
       noClick = null;
       return;
     }
@@ -86,7 +95,7 @@ export function bindTouch({ root, aux, hack, win, orb, move, place }) {
     const drag = source.closest('#mob-btn') || (!source.closest('button') && source.closest('#tb') ? win : null);
     const list = source.closest('#pickList,#cardList,#fxList,#owned');
     const outer = source.closest('.content');
-    const owner = range || drag || list || outer || source;
+    const owner = grip || range || drag || list || outer || source;
     const help = source.closest('.act,input,select,#shieldSet') ? null : source.closest('[data-help]');
     const item = source.closest('.pickItem');
     const g = (state = {
@@ -96,7 +105,7 @@ export function bindTouch({ root, aux, hack, win, orb, move, place }) {
       help,
       outer,
       list,
-      kind: drag ? 'drag' : range ? 'range' : 'scroll',
+      kind: grip ? 'resize' : drag ? 'drag' : range ? 'range' : 'scroll',
       startX: e.clientX,
       startY: e.clientY,
       lastY: e.clientY,
@@ -108,7 +117,11 @@ export function bindTouch({ root, aux, hack, win, orb, move, place }) {
       preview: false,
     });
     aux.hide();
-    if (range) {
+    if (grip) {
+      g.width = win.offsetWidth;
+      g.height = win.offsetHeight;
+      owner.setPointerCapture(e.pointerId);
+    } else if (range) {
       g.startValue = range.value;
       e.preventDefault();
       rangeValue(range, e.clientX);
@@ -132,14 +145,14 @@ export function bindTouch({ root, aux, hack, win, orb, move, place }) {
     if (!g || g.id !== e.pointerId) return;
     const dx = e.clientX - g.startX,
       dy = e.clientY - g.startY;
-    if (!g.moved && Math.hypot(dx, dy) < 7) return;
+    if (!g.moved && Math.hypot(dx, dy) < (g.kind === 'resize' ? 3 : 7)) return;
     if (!g.moved) {
       g.moved = true;
       clearTimeout(g.hold);
       aux.hide();
       g.help?.classList.remove('touchInspect');
       if (g.owner.isConnected) g.owner.setPointerCapture?.(g.id);
-      if (g.kind === 'drag') g.owner.classList.add('touchMoving');
+      if (g.kind === 'drag' || g.kind === 'resize') g.owner.classList.add('touchMoving');
       if (g.kind === 'scroll') {
         const a = g.list;
         const inside = a && (dy < 0 ? a.scrollTop + a.clientHeight < a.scrollHeight - 1 : a.scrollTop > 1);
@@ -147,7 +160,8 @@ export function bindTouch({ root, aux, hack, win, orb, move, place }) {
       }
     }
     if (e.cancelable) e.preventDefault();
-    if (g.kind === 'range') rangeValue(g.owner, e.clientX);
+    if (g.kind === 'resize') resize(g.width + dx, g.height + dy);
+    else if (g.kind === 'range') rangeValue(g.owner, e.clientX);
     else if (g.kind === 'drag') {
       move(
         g.owner,

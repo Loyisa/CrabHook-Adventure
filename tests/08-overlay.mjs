@@ -4,6 +4,7 @@ import { patchGameCode } from '../src/loader/patcher.js';
 import { DEFAULT_CFG, loadCfg, saveCfg, PROTECT_KEYS } from '../src/config.js';
 import { installHooks } from '../src/runtime/hooks.js';
 import { renderOverlayHtml } from '../src/ui/template.js';
+import { panelSize } from '../src/ui/gestures.js';
 import { msgAt } from '../src/lang/index.js';
 
 function testSettings() {
@@ -20,11 +21,16 @@ function testSettings() {
   });
   try {
     assert.equal(loadCfg().noAds, false);
+    assert.equal(loadCfg().menuWidth, 0);
+    assert.equal(loadCfg().menuHeight, 0);
     data = '{"noShake":true,"noJunk":true}';
     const cfg = loadCfg();
     assert.equal(cfg.noAds, true);
     cfg.noAds = false;
+    Object.assign(cfg, panelSize(450, 315));
     saveCfg(cfg);
+    assert.equal(loadCfg().menuWidth, 450);
+    assert.equal(loadCfg().menuHeight, 315);
     assert.equal(loadCfg().noAds, false);
     assert.equal(loadCfg().noJunk, true);
     assert.equal('noShake' in JSON.parse(data), false);
@@ -161,6 +167,10 @@ async function testVendingAds() {
 export async function run() {
   console.log('\n=== 8. Overlay, locale data and ad rules ===');
   const html = renderOverlayHtml('');
+  assert.match(html, /id="resizeGrip"[^>]+aria-label=/);
+  assert.deepEqual(panelSize(-10, 95), { menuWidth: 340, menuHeight: 240 });
+  assert.deepEqual(panelSize(390.6, 901, 420, 550), { menuWidth: 391, menuHeight: 550 });
+  assert.deepEqual(panelSize(912, 320, 510, 700), { menuWidth: 510, menuHeight: 320 });
   assert.ok(PROTECT_KEYS.has('crab-save-4'));
   assert.equal(html.match(/data-c="noAds"/g)?.length, 1);
   assert.match(html, /data-p="combat" data-solo="1"[^]*?data-c="noAds"><span>屏蔽广告<\/span>/);

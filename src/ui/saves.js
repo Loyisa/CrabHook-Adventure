@@ -9,7 +9,6 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     Number.isFinite(r.maxHp);
 
   function mode(r) {
-    // 与游戏的自动存档优先级一致，避免把困难或支线进度备份到主线。
     if (r.net) {
       const label = r.side
         ? r.side === 'rush'
@@ -307,7 +306,6 @@ export function mountSaves({ root, el, hack, enabled, api }) {
       if (selected.some(r => read(r.k) !== r.raw)) throw Error(msg('save.saved_data_failed_verification'));
     } catch (err) {
       try {
-        // 先回退使占用增加的项目，确保其余项目也有空间恢复。
         const delta = r => (r.raw?.length ?? 0) - (r.old?.length ?? 0);
         for (const r of selected.sort((a, b) => delta(b) - delta(a))) {
           if (read(r.k) === r.raw) write(r.k, r.old);

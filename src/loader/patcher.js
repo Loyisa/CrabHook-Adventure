@@ -221,11 +221,36 @@ export function extractGameSymbols(code) {
   };
 }
 
+function patchVendingAds(code) {
+  const marker = code.match(/__name:["`']Vending["`']/);
+  if (!marker) return code;
+  const start = marker.index + marker[0].length;
+  const component = code.slice(start, start + 12000).split('__name:', 1)[0];
+  const entry = component.match(
+    /if\(([\w$]+)\.value\|\|([\w$]+)\.off\)return;\1\.value=!0,[\w$]+\(["`']click["`']\);(?=let [\w$]+=\([\w$]+\.ads\|\|\[\]\))/
+  );
+  if (!entry) return code;
+
+  const pos = entry.index + entry[0].length;
+  const handler = component.slice(pos, pos + 3000);
+  const reset = handler.match(/\.shot\.focus\(null\),([\w$]+\(\)),([\w$]+)\.value=!1\}\}/);
+  if (!reset || reset[2] !== entry[1]) return code;
+  const discount = handler.slice(0, reset.index).match(
+    /([\w$]+)\.off=([\w$]+)\[Math\.floor\(Math\.random\(\)\*\2\.length\)\],([\w$]+)\.shot\.off\(\1\.off\),[\w$]+\(["`']chest["`']\),\3\.hud\(\),await \3\.shot\.fill\([\w$]+\.value\)/
+  );
+  if (!discount || discount[1] !== entry[2]) return code;
+
+  // Skip before selecting a clip so we neither create a video nor change viewing history.
+  const skip = `if(window.__CHA__?._shouldBlockAds?.()){try{${discount[0]};${reset[1]}}finally{${entry[1]}.value=!1}return}`;
+  const at = start + pos;
+  return code.slice(0, at) + skip + code.slice(at);
+}
+
 export function patchGameCode(rawCode, baseUrl) {
   // Extract symbols BEFORE rewriting localStorage.setItem
   const symbols = extractGameSymbols(rawCode);
 
-  let code = rewriteModuleImports(rawCode, baseUrl);
+  let code = patchVendingAds(rewriteModuleImports(rawCode, baseUrl));
 
   // Route rAF, localStorage.setItem, AudioContext, and Audio through generation-tagged wrappers
   code = code.replace(/([A-Za-z0-9_$]+)\.requestAnimationFrame\s*\(/g, 'window.__CHA__._rafOn($1,');

@@ -17,7 +17,7 @@ Multilingual browser trainer for **Fishing Crab Adventure** ([https://cubk.cn/ru
   - Preserves fair-play tools in co-op: **AGI** (`Play Advisor (Hints)`, `Auto Battle` with full `RemoteBattle` server-sync, Tank `t_*` & Priest `p_*` party AI + teammate `pal` selection, and `Deck Advisor`) plus `No Visual FX` and `Watermark`
 - **Combat**
   - `God Mode`, `OneShot`, `No Popups`, `No Ads`, `No Junk Cards` (also blocks Chapter 2 permanent `debt` & MadIndie `dk_slop` babble), `Infinite Energy (0-Cost)`, `Damage Mult` (`1x` – `20x`, also amplifies Ultraman valuation crashes)
-  - **No Ads** prevents forced shake ads and their Compute or HP cost. Voluntary vending machine ads remain available. Popups and Junk cards have separate controls.
+  - **No Ads** prevents forced shake ads and their Compute or HP cost. Tap the vending machine’s ad button to get the usual random discount without watching a video. The one-discount limit still applies. Popups and Junk cards have separate controls.
   - Edit Block and status stacks on the player or a selected enemy during a solo battle.
   - `Instant Win` (handles normal enemies, C++ `cheater` BSOD kill, Omega phase 2, Ultraman bankruptcy, and Dark Mode multi-wave evacuation/rescue cleanly), `+999 Block`, `Draw +3`, `+3 Energy`, `Clear Popups & Debuffs` (also clears `cite` fake rules, `deadlock` locks, and MadIndie masks/`dk_slop`)
 - **Deck**

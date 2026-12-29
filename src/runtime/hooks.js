@@ -250,6 +250,9 @@ export const ensureQuickHooked = bv => {
 };
 
 export function installHooks(H, S) {
+  const shouldBlockAds = () => isCheatEnabled(H, S, 'noAds');
+  H._shouldBlockAds = shouldBlockAds;
+
   const {
     BattleEngine,
     BattleView,
@@ -427,12 +430,11 @@ export function installHooks(H, S) {
     }
 
     // A shake charges Compute (or HP) before it queues the full-screen ad.
-    // Stop the trigger itself. Leave the gyro status, other debuffs and
-    // opt-in vending machine videos alone.
+    // Stop the trigger itself without removing gyro or unrelated debuffs.
     if (typeof bp.shake === 'function') {
       const origShake = bp.shake;
       bp.shake = function (...args) {
-        if (this.ch4 && !this.far && isCheatEnabled(H, S, 'noAds')) return false;
+        if (this.ch4 && !this.far && shouldBlockAds()) return false;
         return origShake.apply(this, args);
       };
     }
@@ -560,7 +562,7 @@ export function installHooks(H, S) {
     const origShow = BattleView.prototype.show;
     BattleView.prototype.show = function (ev, ...rest) {
       // The toggle may have changed while a previously emitted ad was queued.
-      if (ev?.type === 'ad' && this.b?.ch4 && !this.b.far && isCheatEnabled(H, S, 'noAds')) {
+      if (ev?.type === 'ad' && this.b?.ch4 && !this.b.far && shouldBlockAds()) {
         return Promise.resolve();
       }
       if (ev && !ev._chaTracked) {

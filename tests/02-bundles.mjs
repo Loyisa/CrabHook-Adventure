@@ -58,6 +58,7 @@ if (v16GamePath && fs.existsSync(v16GamePath)) {
   for (const key of V16_ONLY_SYMS) assert.ok(symbols[key], key);
   assert.deepEqual(Object.keys(symbols).filter(key => !symbols[key]), []);
   assert.ok(code.includes('window.__CHA__?._attach({'));
+  assert.equal(code.split('window.__CHA__?._shouldBlockAds').length - 1, 1);
   new vm.SourceTextModule(code, { identifier: 'patched-game-v16.js' });
   console.log('  [PASS] Chapter 4 game module, all symbols and syntax');
 }

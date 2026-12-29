@@ -33,7 +33,7 @@ export function renderOverlayHtml(styleCss, version = '') {
           <label class="chk"><input type="checkbox" data-c="noJunk"><span>禁止废牌</span></label>
         </div>
         <div class="grid2">
-          <label class="chk"><input type="checkbox" data-c="noAds"><span>禁止弹广告</span></label>
+          <label class="chk"><input type="checkbox" data-c="noAds"><span>屏蔽广告</span></label>
           <label class="chk" title="出牌不消耗算力"><input type="checkbox" data-c="infEnergy"><span>无限算力</span></label>
         </div>
         <div class="sline">

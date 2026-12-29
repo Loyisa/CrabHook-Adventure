@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { patchGameCode } from '../src/loader/patcher.js';
 import { DEFAULT_CFG, loadCfg, saveCfg, PROTECT_KEYS } from '../src/config.js';
 import { installHooks } from '../src/runtime/hooks.js';
 import { renderOverlayHtml } from '../src/ui/template.js';
@@ -99,18 +101,76 @@ async function testAdRules() {
   }
 }
 
+async function testVendingAds() {
+  const fixture = `const shop={__name:"Vending",async watch(){
+    if(busy.value||stock.off)return;busy.value=!0,sound("click");let seen=(meta.ads||[]);
+    try{
+      play();
+      meta.ads=[...seen,1],stock.off=rates[Math.floor(Math.random()*rates.length)],view.shot.off(stock.off),sound("chest"),view.hud(),await view.shot.fill(items.value)
+    }finally{await view.shot.focus(null),sync(),busy.value=!1}}
+  };watch=shop.watch;`;
+  const patch = raw => patchGameCode(raw, 'https://example.org/').code;
+  for (const other of [fixture.replace('Vending', 'Cinema'), fixture.replace('shot.fill', 'shot.update')]) {
+    assert.ok(!patch(other).includes('_shouldBlockAds'), 'leave unrelated or changed handlers alone');
+  }
+
+  const H = { cfg: { ...DEFAULT_CFG }, _attach() {} };
+  const state = { run: {}, bv: { b: {} } };
+  const online = {};
+  installHooks(H, { STATE: state, ONLINE_STATE: online });
+  const calls = [];
+  const ctx = {
+    window: { __CHA__: H },
+    stock: {}, busy: { value: false }, meta: { ads: [] }, items: { value: 'prices' },
+    rates: [9, 8.5, 5], Math: { floor: Math.floor, random: () => 0.5 },
+    sound: name => calls.push(name), play: () => calls.push('play'), sync: () => calls.push('sync'),
+    view: {
+      hud: () => calls.push('hud'),
+      shot: { off: n => calls.push(n), fill: items => calls.push(items), focus: () => calls.push('focus') },
+    },
+  };
+  vm.runInNewContext(patch(fixture), ctx);
+  H.cfg.noAds = true;
+  ctx.busy.value = true;
+  await ctx.watch();
+  assert.deepEqual(calls, []);
+  ctx.busy.value = false;
+  await Promise.all([ctx.watch(), ctx.watch()]);
+  await ctx.watch();
+  assert.deepEqual(calls, ['click', 8.5, 'chest', 'hud', 'prices', 'sync']);
+  assert.deepEqual(ctx.meta.ads, []);
+  assert.equal(ctx.busy.value, false);
+
+  for (const [obj, key] of [[state.run, 'net'], [online, 'room'], [state.bv.b, 'far'], [H.cfg, 'noAds']]) {
+    calls.length = 0;
+    ctx.stock.off = 0;
+    obj[key] = key !== 'noAds';
+    await ctx.watch();
+    assert.ok(calls.includes('play'), key);
+    delete obj[key];
+  }
+  assert.equal(ctx.meta.ads.length, 4);
+  H.cfg.noAds = true;
+  ctx.stock.off = 0;
+  ctx.view.shot.fill = async () => { throw new Error('refresh failed'); };
+  await assert.rejects(ctx.watch(), /refresh failed/);
+  assert.equal(ctx.busy.value, false);
+  assert.equal(ctx.stock.off, 8.5);
+}
+
 export async function run() {
   console.log('\n=== 8. Overlay, locale data and ad rules ===');
   const html = renderOverlayHtml('');
   assert.ok(PROTECT_KEYS.has('crab-save-4'));
   assert.equal(html.match(/data-c="noAds"/g)?.length, 1);
-  assert.match(html, /data-p="combat" data-solo="1"[^]*?data-c="noAds"><span>禁止弹广告<\/span>/);
-  assert.equal(words['禁止弹广告'], 'No Ads');
+  assert.match(html, /data-p="combat" data-solo="1"[^]*?data-c="noAds"><span>屏蔽广告<\/span>/);
+  assert.equal(words['屏蔽广告'], 'No Ads');
   for (const [key, value] of Object.entries(words)) {
     const tokens = text => (text.match(/\{\w+\}/g) || []).sort();
     assert.deepEqual(tokens(value), tokens(key), key);
   }
   testSettings();
   await testAdRules();
-  console.log('  [PASS] toggle, config migration, ad costs, queued ads and co-op guards');
+  await testVendingAds();
+  console.log('  [PASS] toggle, config migration, ad costs, queued ads, vending discounts and co-op guards');
 }

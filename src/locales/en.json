@@ -7783,7 +7783,7 @@
   "造成 7 点伤害。抽 1 张牌。": "Deal 7 damage. Draw 1.",
   "造成 9 点伤害。直接击败召唤物。": "Deal 9 damage. Instantly defeat summons.",
   "鼠标移动过快会误触广告，失去 1 点算力。剩余 1 回合。": "Moving the pointer too fast triggers an ad and costs 1 Compute. Turns left: 1.",
-  "禁止弹广告": "No Ads",
+  "屏蔽广告": "No Ads",
   "禁止弹窗": "No Popups",
   "禁止废牌": "No Junk Cards",
   "出牌不消耗算力": "Playing cards costs no Compute",

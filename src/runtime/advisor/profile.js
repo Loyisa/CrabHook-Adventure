@@ -11,17 +11,24 @@ const MULTI_HIT_FOES = new Set([
   'dao', 'tsla', 'spcx', 'clawd', 'title', 'melon', 'crop', 'hotlist', 'spin',
   'auntie', 'aigc', 'stale', 'deepfake', 'feed', 'pr', 'mute', 'tinfoil', 'uturn', 'chief',
   'guard', 'k9', 'risk', 'stim', 'captain', 'faith', 'lawyer', 'gun_beam',
+  'fragment', 'preload', 'wakeup', 'permit', 'splash', 'bundle', 'gradle',
+  'cursorling', 'toolcall', 'burner', 'yolo', 'conductor', 'notch', 'taxman',
+  'betacrab', 'wall', 'reviewer', 'webview', 'shaker', 'bargain', 'foldtext',
+  'floater', 'redpacket', 'viper', 'pricer', 'realname', 'robotcs', 'overtime',
+  'hrcrab', 'kpicrab', 'leader', 'finance', 'ceo',
 ]);
 
 const SWARM_OR_ADDS_FOES = new Set([
   'kubernetes', 'archlinux', 'docker', 'painter', 'indie', 'agent', 'ultraman', 'deadlock', 'zb_deadlock',
   'tsla', 'spcx', 'troll', 'auntie', 'deepfake', 'chief', 'captain', 'purge',
+  'bundle', 'toolcall', 'burner', 'conductor', 'hrcrab', 'ceo', 'fragment',
 ]);
 
 const JUNK_MAKER_FOES = new Set([
   'viberust', 'madindie', 'javascript', 'nodejs', 'cplusplus',
   'marketing', 'bear', 'tsla', 'clawd', 'title', 'hotlist', 'spin', 'expert', 'auntie', 'stale', 'deepfake', 'feed', 'tinfoil', 'chief',
   'lawyer', 'faith',
+  'preload', 'gradle', 'reviewer', 'floater', 'pricer', 'realname', 'ceo',
 ]);
 
 const BOSS_IDS = new Set([
@@ -29,7 +36,15 @@ const BOSS_IDS = new Set([
   'indie', 'viberust', 'agent', 'ultraman', 'painter', 'madindie',
   'tsla', 'spcx', 'clawd', 'hotlist', 'deepfake', 'chief',
   'captain', 'faith', 'lawyer', 'purge',
+  'gradle', 'conductor', 'reviewer', 'frontend', 'leader', 'ceo',
 ]);
+
+const CH4_UI_FOES = new Set(['permit', 'splash', 'gradle', 'wall', 'reviewer', 'shaker', 'foldtext', 'realname', 'ceo']);
+const CH4_GYRO_FOES = new Set(['splash', 'shaker', 'ceo']);
+const CH4_MINION_FOES = new Set(['bundle', 'toolcall', 'burner', 'conductor', 'hrcrab', 'ceo', 'cursorling', 'floater', 'scaffold', 'beacon', 'legal', 'finance']);
+const CH4_SOFT_JUNK_FOES = new Set(['preload', 'gradle', 'reviewer', 'floater', 'pricer', 'realname', 'ceo']);
+const START_SHELL_FOES = new Set(['wall', 'webview', 'viper', 'wrapper', 'indie', 'spcx', 'riot']);
+const CH4_BLOCK_OR_SHELL_FOES = new Set(['gradle', 'wall', 'webview', 'viper', 'leader', 'bundle', 'notch', 'taxman', 'conductor', 'reviewer', 'ceo']);
 
 export function analyzeRunProfile(H, S) {
   const { CARDS, STATE, ONLINE_STATE } = S;
@@ -119,6 +134,7 @@ export function analyzeRunProfile(H, S) {
       normId !== 'dk_nap' &&
       normId !== 'ds_upper' &&
       normId !== 'op_last' &&
+      normId !== 'bl_skip' &&
       ((n.en || 0) > 0 || (n.e || 0) > 0 || normId === 'op_tempo')
     ) {
       zeroEnergyCards++;
@@ -130,7 +146,8 @@ export function analyzeRunProfile(H, S) {
       d.id === 'x_dump' ||
       d.id === 'dk_manual' ||
       d.id === 'dk_bios' ||
-      d.id === 'ds_think'
+      d.id === 'ds_think' ||
+      d.id === 'ad_logcat'
     ) {
       strongDrawEngines++;
     }
@@ -150,13 +167,17 @@ export function analyzeRunProfile(H, S) {
       normId === 'st_node' ||
       normId === 'st_multisig' ||
       d.id === 'fc_archive' ||
-      d.id === 'op_ghost'
+      d.id === 'op_ghost' ||
+      normId === 'nt_desktop' ||
+      d.id === 'bl_dns' ||
+      d.id === 'rv_mitm' ||
+      d.id === 'rv_hook'
     ) {
       blocks++;
       if (n.wear == null) nonWearBlocks++;
     }
     if ((n.draw || 0) > 0 || (n.td || 0) > 0 || d.id === 'p_deploy' || d.id === 'ds_open' || d.id === 'ds_distill' || d.id === 'st_genesis' || d.id === 'st_stake' || d.id === 'st_airdrop' || d.id === 'op_reap' || d.id === 'op_sleeve') draws++;
-    if ((n.en || 0) > 0 || (n.e || 0) > 0 || (n.me || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly' || d.id === 'p_merge' || d.id === 'ds_price' || d.id === 'st_genesis' || d.id === 'lv_perp' || d.id === 'op_tempo') energies++;
+    if (((n.en || 0) > 0 && d.id !== 'bl_skip') || (n.e || 0) > 0 || (n.me || 0) > 0 || d.id === 'dk_ups' || d.id === 'nightly' || d.id === 'p_merge' || d.id === 'ds_price' || d.id === 'st_genesis' || d.id === 'lv_perp' || d.id === 'op_tempo' || d.id === 'ad_unlock') energies++;
     if ((d.target === 'all' && (n.dmg != null || baseId === 'gc')) || d.id === 'ds_throw' || d.id === 'fc_debunk') aoes++;
     if ((n.vuln || 0) > 0 || d.id === 'x_mock') vulns++;
     if (Array.isArray(c.bugs) && c.bugs.includes('blood')) bloodBugs++;
@@ -168,7 +189,7 @@ export function analyzeRunProfile(H, S) {
 
     if (baseCost === 0) zeroCost++;
     if (baseCost === 'X' || (typeof baseCost === 'number' && baseCost >= 2)) highCost++;
-    if (((n.times || 1) >= 2 && n.dmg != null) || d.id === 'op_chain') multiHits++;
+    if (((n.times || 1) >= 2 && n.dmg != null) || d.id === 'op_chain' || d.id === 'nt_term') multiHits++;
     if (d.type === 'attack' && (n.dmg || 0) >= 14 && (n.times || 1) === 1) bigSingleHits++;
     if (d.type === 'attack' && typeof baseCost === 'number' && baseCost <= 1) opsCheapAtks++;
 
@@ -179,9 +200,9 @@ export function analyzeRunProfile(H, S) {
     if (kw.includes('borrow')) borrow++;
     if (kw.includes('move') || kw.includes('exhaust')) exhaust++;
     if (d.school === 'hand' || (n.craft || 0) > 0) hand++;
-    if (d.school === 'fork' || d.id === 'ds_open' || d.id === 'ds_distill') fork++;
+    if (d.school === 'fork' || d.id === 'ds_open' || d.id === 'ds_distill' || d.id === 'ad_sideload' || d.id === 'rv_replay') fork++;
     if (d.school === 'inject') inject++;
-    if ((n.confuse || 0) > 0 || normId === 'inj_chain') confuseSources++;
+    if ((n.confuse || 0) > 0 || (n.conf || 0) > 0 || normId === 'inj_chain') confuseSources++;
     if (d.school === 'tab') tab++;
     if (d.school === 'short' || d.rarity === 'short') short++;
     if (d.school === 'check') {
@@ -221,6 +242,7 @@ export function analyzeRunProfile(H, S) {
   const rushRound = isRush ? (run.round || 1) : 0;
   const isCh2 = run?.ch === 2 && !run?.dark;
   const isCh3 = run?.ch === 3 && !run?.dark && !isOps;
+  const isCh4 = run?.ch === 4 && !run?.dark && !isOps && !isRush && !isSideAlameda;
   const isHard = !!run?.hard;
   const isLoop = !!run?.loop;
   const loopDepth = run?.loop?.depth || 0;
@@ -260,6 +282,12 @@ export function analyzeRunProfile(H, S) {
   let hasCh3FakeMakers = isCh3 && !isSideAlameda;
   let hasCh3DebunkBoss = false;
   let hasCh3Spcx = false;
+  let hasCh4Ui = false;
+  let hasCh4Gyro = false;
+  let hasCh4Minions = false;
+  let hasCh4SoftJunk = false;
+  let hasCh4StartShell = false;
+  let hasCh4BlockOrShell = false;
 
   for (const f of aliveFoes) {
     const ids = Array.isArray(f.ids) && f.ids.length ? f.ids : [f.id];
@@ -273,11 +301,11 @@ export function analyzeRunProfile(H, S) {
       mapEnemyKinds.add(rawId);
       mapEnemyKinds.add(base);
       if (rawId.startsWith('zb_')) hasZombies = true;
-      if (base === 'e404') hasDodge = true;
-      if (base === 'corro') hasThorns = true;
-      if (base === 'wrapper' || base === 'indie' || base === 'spcx' || base === 'riot') hasShell = true;
-      if (base === 'clonecrab') hasClone = true;
-      if (base === 'gradient' || base === 'guard' || base === 'lobbyist') {
+      if (base === 'e404' || base === 'betacrab') hasDodge = true;
+      if (base === 'corro' || base === 'leader') hasThorns = true;
+      if (base === 'wrapper' || base === 'indie' || base === 'spcx' || base === 'riot' || base === 'gradle' || base === 'wall' || base === 'webview' || base === 'viper') hasShell = true;
+      if (base === 'clonecrab' || base === 'fragment') hasClone = true;
+      if (base === 'gradient' || base === 'guard' || base === 'lobbyist' || base === 'betacrab' || base === 'leader') {
         if (base === 'gradient') hasGradient = true;
         hasWeakMakers = true;
       }
@@ -295,6 +323,12 @@ export function analyzeRunProfile(H, S) {
       if (rawId === 'indie') hasIndie = true;
       if (rawId === 'clawd' || rawId === 'chief' || rawId === 'hotlist' || rawId === 'expert') hasCh3DebunkBoss = true;
       if (rawId === 'spcx') hasCh3Spcx = true;
+      if (CH4_UI_FOES.has(rawId)) hasCh4Ui = true;
+      if (CH4_GYRO_FOES.has(rawId)) hasCh4Gyro = true;
+      if (CH4_MINION_FOES.has(rawId)) hasCh4Minions = true;
+      if (CH4_SOFT_JUNK_FOES.has(rawId)) hasCh4SoftJunk = true;
+      if (START_SHELL_FOES.has(base)) hasCh4StartShell = true;
+      if (CH4_BLOCK_OR_SHELL_FOES.has(rawId)) hasCh4BlockOrShell = true;
     }
   }
 
@@ -335,6 +369,17 @@ export function analyzeRunProfile(H, S) {
       hasMultiHitFoes = true;
       hasSwarmOrBossAdds = true;
       hasJunkMakers = true;
+    } else if (isCh4) {
+      hasShell = true;
+      hasMultiHitFoes = true;
+      hasSwarmOrBossAdds = true;
+      hasJunkMakers = true;
+      hasCh4Ui = true;
+      hasCh4Gyro = true;
+      hasCh4Minions = true;
+      hasCh4SoftJunk = true;
+      hasCh4StartShell = true;
+      hasCh4BlockOrShell = true;
     } else if (isOps) {
       hasShell = true;
       hasMultiHitFoes = true;
@@ -418,6 +463,7 @@ export function analyzeRunProfile(H, S) {
     earlyGame,
     isCh2,
     isCh3,
+    isCh4,
     isOps,
     isRush,
     isSideAlameda,
@@ -499,6 +545,12 @@ export function analyzeRunProfile(H, S) {
     hasCh3FakeMakers,
     hasCh3DebunkBoss,
     hasCh3Spcx,
+    hasCh4Ui,
+    hasCh4Gyro,
+    hasCh4Minions,
+    hasCh4SoftJunk,
+    hasCh4StartShell,
+    hasCh4BlockOrShell,
     // Map threats
     aliveFoePacks,
     aliveBossCount,

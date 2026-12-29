@@ -32,11 +32,16 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const playerMaxHp = b.player?.maxHp || 75;
   const playerGold = STATE?.run?.gold ?? b.run?.gold ?? 0;
   const curBlock = b.player?.block || 0;
+  // CEO `acquire` steals `floor(totalBlock / 2)` before attacking -> need `2 * incoming - 1` total block so `ceil(B/2) >= incoming`!
+  const ceoAcquiring = alive.some(e => e.id === 'ceo' && e.key === 'acquire' && !e.st?.inject && isImminentFoe(e));
   const passiveNodeBlock = isLiveBattle ? 0 : (b.player?.st?.node || 0);
   const firewallBlock = !isLiveBattle && b.has?.('firewall') && curBlock === 0 && incomingDmg > 0 ? 6 : 0;
   const endTurnPassiveBlock = passiveNodeBlock + firewallBlock;
-  const firewallCovers = !isLiveBattle && !!(firewallBlock > 0 && incomingDmg <= endTurnPassiveBlock);
-  const rawNeedBlock = H.cfg.godMode ? 0 : Math.max(0, incomingDmg - curBlock - endTurnPassiveBlock);
+  const totalStartBlock = curBlock + endTurnPassiveBlock;
+  const effStartBlock = ceoAcquiring ? totalStartBlock - Math.floor(totalStartBlock / 2) : totalStartBlock;
+  const firewallCovers = !isLiveBattle && !!(firewallBlock > 0 && incomingDmg <= effStartBlock);
+  const neededTotalBlock = ceoAcquiring && incomingDmg > 0 ? Math.max(0, incomingDmg * 2 - 1) : incomingDmg;
+  const rawNeedBlock = H.cfg.godMode ? 0 : Math.max(0, neededTotalBlock - totalStartBlock);
   const hasThornsFoeEarly = alive.some(e => (e.st?.thorns || 0) > 0);
 
   let mateCoverSurplus = 0;
@@ -70,6 +75,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
   const debtInHand = b.hand.filter(c => c.id === 'debt').length;
   const urgeInHand = b.hand.filter(c => c.urge != null).length;
   const ndaInHand = b.hand.filter(c => c.id === 'op_nda').length;
+  const dirtyAdInHand = b.hand.filter(c => c.id === 'dirty_ad').length;
+  const maxHandSize = b.player?.st?.cage ? 6 : 10;
   const sunburnDmg = (b.player?.st?.sunburn || 0) > 0 ? 4 : 0;
   const unpaidFlashDmg = Math.max(0, (b.player?.st?.flash || 0) - b.energy) * 8;
   const fakeCardsInHand = b.hand.filter(c => CARDS[c.id]?.fake);
@@ -97,6 +104,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     : (leakInHand * 2 +
       debtInHand * 3 +
       urgeInHand * 5 +
+      dirtyAdInHand * 2 +
       panicSellEndDmg +
       (b.player?.st?.nightly ? 2 : 0) +
       sunburnDmg +
@@ -122,7 +130,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     const d = CARDS[c.id];
     if (!d) continue;
     const nid = helpers.normCardId(d.id);
-    if (nid === 'leak' || nid === 'lv_margin' || d.id === 'op_adren' || d.id === 'op_tempo' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'op_nda' || d.fake || d.kw?.includes('unplayable') || c.neg) continue;
+    if (nid === 'leak' || nid === 'lv_margin' || d.id === 'op_adren' || d.id === 'op_tempo' || d.id === 'lq_flash' || d.id === 'node_modules' || d.id === 'ai_sorry' || d.id === 'ai_api' || d.id === 'dk_slop' || d.id === 'dk_bite' || d.id === 'op_nda' || d.soft || d.fake || d.kw?.includes('unplayable') || c.neg) continue;
     if (helpers.isCardLocked(b, c)) continue;
     if ((d.id === 'x_heal' || d.id === 'dk_candle' || d.id === 'op_drink') && playerHp >= playerMaxHp) continue;
     if (d.id === 'op_wire' && !hasSirenFoeEarly) continue;
@@ -214,7 +222,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     (b.far ? ((b.drawCount || 0) + (b.discardCount || 0)) : ((b.draw_?.length || 0) + (b.discard?.length || 0))) > 0;
   const getImmediateEnergyGain = (card, def, st) => {
     const nid = def ? helpers.normCardId(def.id) : '';
-    if (!def || nid === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last') return 0;
+    if (!def || nid === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last' || nid === 'nt_offline') return 0;
+    if (def.id === 'bl_skip') return handJunkCount > 0 ? (st?.en || 1) : 0;
     if (def.id === 'op_tempo') return b.flags?.hits || 0;
     return (st?.en || st?.e || 0);
   };
@@ -322,6 +331,7 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     playerMaxHp,
     playerGold,
     curBlock,
+    ceoAcquiring,
     endTurnPassiveBlock,
     firewallCovers,
     needBlock,
@@ -332,6 +342,8 @@ export function analyzeTurnContext(H, S, helpers, b, alive, autoPlaysThisTurn) {
     conflictCount,
     urgeInHand,
     ndaInHand,
+    dirtyAdInHand,
+    maxHandSize,
     panicSellEndDmg,
     endTurnSelfDmg,
     hpReserve,

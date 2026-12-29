@@ -114,7 +114,7 @@ export const cloneLoopMode = {
       const d = CARDS[c.id];
       if (!d || d.type === 'power' || d.type === 'junk' || d.cost === 'X' || c.neg) return false;
       const dn = helpers.normCardId(d.id);
-      if (dn === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last') return false;
+      if (dn === 'later' || dn === 'nt_offline' || d.id === 'bl_skip' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last') return false;
       if (!H.cfg.godMode && (dn === 'leak' || dn === 'lv_margin' || d.id === 'op_adren' || d.id === 'lq_flash')) return false;
       const st = getCardStats(b, c, d);
       const en = d.id === 'op_tempo' ? (b.flags?.hits || 0) : (st.en || st.e || 0);
@@ -432,7 +432,7 @@ export const cloneLoopMode = {
         const pStats = picked && pDef ? getCardStats(b, picked, pDef) : {};
         const pBaseC = picked && pDef ? (picked.up && pDef.up?.cost != null ? pDef.up.cost : pDef.cost) : 0;
         const pEn =
-          pDef && pBase !== 'later' && pDef.id !== 'dk_shutdown' && pDef.id !== 'dk_nap' && pDef.id !== 'ds_upper' && pDef.id !== 'op_last'
+          pDef && pBase !== 'later' && pBase !== 'nt_offline' && pDef.id !== 'bl_skip' && pDef.id !== 'dk_shutdown' && pDef.id !== 'dk_nap' && pDef.id !== 'ds_upper' && pDef.id !== 'op_last'
             ? (pDef.id === 'op_tempo' ? (b.flags?.hits || 0) : (pStats.en || pStats.e || pStats.me || 0))
             : 0;
         const pDraw = (pStats.draw || 0) + (pStats.td || 0);
@@ -587,7 +587,7 @@ export const cloneLoopMode = {
         if (a.pickUid !== c.card.uid) return false;
         if (a.costNum === 0) return true;
         const en =
-          c.baseId === 'later' || c.def.id === 'dk_shutdown' || c.def.id === 'dk_nap' || c.def.id === 'ds_upper' || c.def.id === 'op_last'
+          c.baseId === 'later' || normCardId(c.def.id) === 'nt_offline' || c.def.id === 'bl_skip' || c.def.id === 'dk_shutdown' || c.def.id === 'dk_nap' || c.def.id === 'ds_upper' || c.def.id === 'op_last'
             ? 0
             : c.def.id === 'op_tempo'
               ? (ctx.b.flags?.hits || 0)

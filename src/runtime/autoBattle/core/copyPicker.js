@@ -56,12 +56,16 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     const dk = ctx?.dark || {};
     const mateNeedsBlock = Boolean(co.mateNeedsBlock);
     const fallenMate = Boolean(co.fallenMate);
-    const freeHandSlots = Math.max(0, 10 - (b.hand.length - 1));
+    const freeHandSlots = Math.max(0, (b.player?.st?.cage ? 6 : 10) - (b.hand.length - 1));
     const junkCount = ctx ? ctx.junkCount : countAllJunk(b);
     const handJunkCount = ctx ? ctx.handJunkCount : countHandShipJunk(b);
 
     // Filter dead conditional / non-stackable cards already active
     if (d.cost === 'X') return -1;
+    if (d.id === 'ad_root' && b.player?.st?.rooted) return -1;
+    if (d.id === 'bl_skip' && handJunkCount <= 0) return -1;
+    if (d.id === 'bl_dns' && !b.ch4) return -1;
+    if (d.id === 'rv_replay' && (!b.ch4 || !b.lastAtk)) return -1;
     if (d.rarity === 'short' && d.id !== 's_plug' && !ultra) return -1;
     if (d.id === 's_report' && !(ultra?.st?.hype > 0)) return -1;
     if (d.id === 'bench' && !alive.some(e => (e.st?.riir || 0) > 0)) return -1;
@@ -178,7 +182,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
       val += blk * (urgentBlk ? 3.2 : (needBlock > 0 || (co.tankSoakNeed || 0) > 0 || mateNeedsBlock ? 2.8 : 0.7));
     }
     const en =
-      normId === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last'
+      normId === 'later' || d.id === 'dk_shutdown' || d.id === 'dk_nap' || d.id === 'ds_upper' || d.id === 'op_last' || normId === 'nt_offline' || d.id === 'bl_skip'
         ? 0
         : d.id === 'op_tempo'
           ? (b.flags?.hits || 0)
@@ -193,10 +197,17 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
     if (st.craft) val += st.craft * (b.run?.dark ? 28 : 18);
     if (st.down) val += st.down * (needBlock > 0 || (ctx?.incomingDmg || 0) > 0 ? 22 : 12);
     if (st.riir) val += st.riir * (d.target === 'all' ? Math.max(1, alive.length) : (st.times || 1)) * 7;
-    if (st.confuse) val += st.confuse * (needBlock > 0 || (ctx?.incomingDmg || 0) > 0 ? 45 : 18);
+    if (st.confuse || st.conf) val += (st.confuse || st.conf) * (needBlock > 0 || (ctx?.incomingDmg || 0) > 0 ? 45 : 18);
     if (st.vuln || d.id === 'x_mock') val += (ctx?.allEnemiesVuln ? 6 : 32);
     if (st.weak && (needBlock > 0 || mateNeedsBlock)) val += st.weak * 18;
     if ((st.heal || 0) + (st.th || 0) > 0 && playerHp < playerMaxHp) val += ((st.heal || 0) + (st.th || 0)) * 5;
+    if (d.id === 'ad_unlock') val += 145;
+    if (d.id === 'ad_freeze' && (ctx?.incomingDmg || 0) > 0) val += 140;
+    if (d.id === 'rv_mitm' || normId === 'nt_desktop') val += 110;
+    if (normId === 'bl_reader') val += 95;
+    if (d.id === 'ad_sideload' && freeHandSlots >= 2) val += (st.cards || 2) * 40;
+    if (d.id === 'rv_unpack' && alive.some(e => (e.st?.shell || 0) > 0)) val += 95;
+    if (d.id === 'rv_hook' && alive.some(e => (e.block || 0) + (e.st?.shell || 0) > 0)) val += 95;
     if (d.id === 'd_catch') val += !b.player?.st?.catcher && (b.enemies?.[0]?.key === 'free' || needBlock >= 8) ? 145 : 15;
     if (d.id === 'inj_system') val += alive.some(e => e.id === 'agent' && !e.st?.inject) ? 180 : 110;
     if (d.id === 'p_canary' && (!co.isCoopBattle || co.aliveMates?.length > 0)) val += 125;
@@ -235,6 +246,41 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
   const pickSecondaryCard = (b, card, def, { allowCloneLoop = false, superLoopPick = null, ctx = null } = {}) => {
     const others = b.hand.filter(c => c.uid !== card.uid && (!def.pickOf || def.pickOf(c)));
     if (!others.length) return null;
+    if (def.id === 'bl_skip') {
+      // Exhaust highest-harm junk in hand -> +1/2E: `dirty_verify` (locks attacks!) > `dirty_ad` (2 HP burn) > `debt` > `leakmem` > `dirty_perm` > other junk
+      const junkRank = c => {
+        if (c.id === 'dirty_verify') return 0;
+        if (c.id === 'dirty_ad') return 1;
+        if (c.id === 'debt') return 2;
+        if (c.id === 'leakmem') return 3;
+        if (c.id === 'fn_pnp' || CARDS?.[c.id]?.fake) return 4;
+        if (c.id === 'dirty_perm') return 5;
+        if (c.id === 'dirty_update') return 7;
+        return 6;
+      };
+      const sorted = others.slice().sort((a, c) => junkRank(a) - junkRank(c));
+      return sorted[0].uid;
+    }
+    if (normCardId(def.id) === 'rv_patch') {
+      // Makes chosen non-junk card 0-cost (`free = true`) for its next play this turn -> pick highest-cost impactful card!
+      const patchCost = Number(b.cost(card)) || 0;
+      const minTargetCost = patchCost >= 1 ? 2 : 1;
+      const candidates = others
+        .map(c => {
+          if (c.neg || c.free || isCardLocked(b, c)) return null;
+          const d = CARDS?.[c.id];
+          if (!d || d.type === 'junk' || d.cost === 'X') return null;
+          const curC = Number(b.cost(c)) || 0;
+          if (curC < minTargetCost) return null;
+          const v = evalCopyTargetValue(b, c, ctx);
+          if (v <= 0) return null;
+          return { c, score: curC * 100 + v * 0.6 };
+        })
+        .filter(Boolean);
+      if (!candidates.length) return null;
+      candidates.sort((a, c) => c.score - a.score);
+      return candidates[0].c.uid;
+    }
     if (def.id === 'x_paste') {
       // Echo replays the picked attack `cost` times for free (`echo = max(1, +cost)`):
       // skip 0-cost (0 extra hits, 0E saved), already-echoed attacks, and 1-cost attacks when `x_paste` costs >=1
@@ -302,7 +348,7 @@ export function createCopyPickerHelpers(H, S, damageHelpers) {
         if (xPumpOnly) {
           const cst = cd ? getCardStats(b, c, cd) : {};
           const cEn =
-            !cd || cBase === 'later' || cd.id === 'dk_shutdown' || cd.id === 'dk_nap' || cd.id === 'ds_upper' || cd.id === 'op_last'
+            !cd || cBase === 'later' || cBase === 'nt_offline' || cd.id === 'bl_skip' || cd.id === 'dk_shutdown' || cd.id === 'dk_nap' || cd.id === 'ds_upper' || cd.id === 'op_last'
               ? 0
               : cd.id === 'op_tempo'
                 ? (b.flags?.hits || 0)

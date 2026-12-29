@@ -482,7 +482,6 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
   function chapterPanel() {
     const info = ex().chapterInfo(),
       key = JSON.stringify(info);
-    el('b-gates').hidden = !!info.ch4;
     if (key === chapterStamp) return;
     chapterStamp = key;
     const { ch4, hints = [], known, battle, clear, steps } = info;

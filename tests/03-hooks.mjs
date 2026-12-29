@@ -27,16 +27,20 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     plush: { rarity: 'common', gain: r => { r.maxHp += 10; r.hp += 10; } },
     ds_harness: { rarity: 'secret' },
     whitepaper: { rarity: 'rare' },
+    r4_keycap: { rarity: 'gift', price: 0 },
   };
   const RELIC_TEXT = { bodhi: ['Bodhi'], plush: ['Plush'] };
   const RELIC_TEXT2 = { ds_harness: ['DeepSeek Harness'] };
   const RELIC_TEXT3 = { whitepaper: ['Whitepaper'] };
+  const RELIC_TEXT4 = { r4_keycap: ['Esc Keycap'] };
   const CODEX_LIST = ['ferris', 'react', 'cplusplus', 'unsafe'];
   const CODEX_LIST2 = ['wrapper', 'indie', 'agent', 'ultraman'];
   const CODEX_LIST3 = ['tsla', 'alameda', 'chief'];
+  const CODEX_LIST4 = ['gradle', 'conductor', 'reviewer', 'leader', 'ceo'];
   const ACH_MAP = { react: ['a', 'b'], end: ['c', 'd'] };
   const ACH_MAP2 = { ch2: ['e', 'f'], unplug: ['g', 'h'] };
   const ACH_MAP3 = { ch3: ['i', 'j'], nolever: ['k', 'l'] };
+  const ACH_MAP4 = { ch4: ['q', 'r'], mech: ['s', 't'] };
   const ACH_MAP_OPS = { ops: ['m', 'n'], silent: ['o', 'p'] };
   const GATES = [{ id: 'g1' }, { id: 'g2' }];
   const SPEEDS = [1, 1.8];
@@ -47,6 +51,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
       this.energy = 3; this.maxEnergy = 3; this.turn = 1; this.over = null; this.paused = null;
       this.flags = {}; this.popupCount = 2; this.relics = new Set(); this.debtsAdded = 0; this.sankPct = 0;
       this.babbled = 0; this.craved = 0; this.unmasked = 0; this.waves = []; this.rule = {}; this.rescuedCalls = 0;
+      this.shakenCalls = 0; this.freedUi = 0;
       this.player = { hp: 50, maxHp: 75, block: 0, st: { weak: 1, vuln: 2, rule_atk: 1, notab: 1, margin: 1, sunburn: 1, flash: 1, liq: -3 } };
       this.flags = { front: { who: 'mev' } };
       this.enemies = [{ id: 'react', hp: 100, maxHp: 100, alive: true, def: {} }];
@@ -63,6 +68,8 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     wound(n) { this.player.hp -= n; }
     loseHp(n) { this.player.hp -= n; }
     popups(n) { this.popupCount += n; }
+    shake() { this.shakenCalls++; }
+    freeUi() { this.freedUi++; for (const k of ['cage', 'gyro', 'fold', 'perm']) delete this.player.st[k]; }
     add(id, _where, _n, extra) { this.hand.push({ uid: 9, id, up: false, ...(extra || {}) }); }
     debt(n = 1) { this.debtsAdded += n; }
     babble(n = 2) { this.babbled += n; }
@@ -104,6 +111,11 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     stop() {}
     touch() { this.touches++; }
     shock() { this.shocks++; return true; }
+    tick() {
+      if (this.mech && this.run) {
+        this.run.hp = Math.max(0, this.run.hp - Math.ceil((this.run.maxHp || 60) / 6));
+      }
+    }
     lightAt() { return 0; }
     nightEnv() { return 0.05; }
     async mount() {}
@@ -162,12 +174,15 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     RELIC_TEXT,
     RELIC_TEXT2,
     RELIC_TEXT3,
+    RELIC_TEXT4,
     CODEX_LIST,
     CODEX_LIST2,
     CODEX_LIST3,
+    CODEX_LIST4,
     ACH_MAP,
     ACH_MAP2,
     ACH_MAP3,
+    ACH_MAP4,
     ACH_MAP_OPS,
     GATES,
     SPEEDS,
@@ -177,6 +192,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     KEY_SAVE: 'crab-save',
     KEY_SAVE2: 'crab-save-2',
     KEY_SAVE3: 'crab-save-3',
+    KEY_SAVE4: 'crab-save-4',
     KEY_LOOP: 'crab-loop',
     KEY_HARD: 'crab-hard',
     KEY_DARK: 'crab-dark',
@@ -207,6 +223,12 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
       hooks: () => ({
         battle: ({ foe }) => resumedSteps.push(['ch3.battle', foe.id, foe.ids, foe.ai, !!foe.elite]),
         gate: ({ gate }) => resumedSteps.push(['ch3.gate', gate.id]),
+      }),
+    },
+    CH4: {
+      resume: async s => resumedSteps.push(['ch4.resume', s.run.hp, s.run.flags?.out, Boolean(s.world?.map?.lists?.FOUNTS)]),
+      hooks: () => ({
+        battle: ({ foe }) => resumedSteps.push(['ch4.battle', foe.id, foe.ids, foe.ai, !!foe.elite]),
       }),
     },
     SIDE: {
@@ -250,6 +272,15 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(battle.player.hp, 50, 'godMode blocks wound & loseHp');
   battle.popups(3);
   assert.equal(battle.popupCount, 2, 'noPopups blocks new popups');
+  battle.shake();
+  assert.equal(battle.shakenCalls, 0, 'noPopups blocks V16 Ch4 gyro shake popup & energy/HP loss');
+  // God Mode protects run.hp during Ch4 Mecha real-time boss (`wv.mech` + `wv.tick`)!
+  wv.mech = { tick() {} };
+  runObj.hp = 10;
+  wv.tick();
+  assert.equal(runObj.hp, 10, 'godMode protects run.hp from fatal Ch4 Mecha tick damage');
+  runObj.hp = 50;
+  wv.mech = null;
   battle.add('leakmem');
   assert.equal(battle.hand.length, 1, 'noJunk blocks adding junk');
   battle.add('fn_key');
@@ -290,7 +321,8 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(boundApi.purgeJunk(), 2, 'purgeJunk removes deck + draw pile junk');
   assert.equal(boundApi.getRelics().find(r => r.id === 'ds_harness')?.name, 'DeepSeek Harness', 'getRelics resolves RELIC_TEXT2 names');
   assert.equal(boundApi.getRelics().find(r => r.id === 'whitepaper')?.name, 'Whitepaper', 'getRelics resolves RELIC_TEXT3 names');
-  assert.equal(boundApi.unlockAllRelics(), 4, 'unlockAllRelics');
+  assert.equal(boundApi.getRelics().find(r => r.id === 'r4_keycap')?.name, 'Esc Keycap', 'getRelics resolves V16 RELIC_TEXT4 names');
+  assert.equal(boundApi.unlockAllRelics(), 5, 'unlockAllRelics');
   assert.equal(runObj.maxHp, 85, 'plush relic gain applied');
   runObj.dark = { light: 12 };
   boundApi.fullHeal();
@@ -306,13 +338,18 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   boundApi.unlockGates();
   assert.equal(world.s.gates.chief, 1, 'unlockGates unlocks Ch3 chief gate');
   assert.equal(world.s.gates.tsla, 1, 'unlockGates unlocks Ch3 tsla gate');
+  runObj.ch = 4;
+  boundApi.unlockGates();
+  assert.equal(world.s.gates.gradle, 1, 'unlockGates unlocks Ch4 gradle gate');
+  assert.equal(world.s.gates.qr, 1, 'unlockGates unlocks Ch4 qr gate');
+  assert.equal(world.s.oaDone, true, 'unlockGates unlocks Ch4 floor-4 elevator via oaDone');
   runObj.ch = 1;
   boundApi.unlockCodex();
-  assert.equal(META.seen.length, 11, 'unlockCodex unlocks Chapter 1, Chapter 2 and Chapter 3 codex');
+  assert.equal(META.seen.length, 16, 'unlockCodex unlocks Ch1, Ch2, Ch3 and V16 Ch4 codex');
   boundApi.unlockAchievements();
-  assert.equal(META.achieved.length, 8, 'unlockAchievements unlocks Ch1, Ch2, Ch3 & Ch3 Hard Mode (ops) achievements');
+  assert.equal(META.achieved.length, 10, 'unlockAchievements unlocks Ch1, Ch2, Ch3, Ch4 & Ops achievements');
   boundApi.unlockEndless();
-  assert.ok(META.wins >= 1 && META.loop && META.ch2?.wins >= 1 && META.ch3?.wins >= 1 && META.ops?.wins >= 1 && META.dark?.harness, 'unlockEndless unlocks Ch2, Ch3, Ops, Endless, Hard, Dark & NG+');
+  assert.ok(META.wins >= 1 && META.loop && META.ch2?.wins >= 1 && META.ch3?.wins >= 1 && META.ch4?.wins >= 1 && META.ops?.wins >= 1 && META.dark?.harness, 'unlockEndless unlocks Ch2, Ch3, Ch4, Ops, Endless, Hard, Dark & NG+');
   // Test Chapter 3 Alameda live battle instantWin
   let liveWon = 0;
   battle.live = { win() { liveWon++; battle.over = 'win'; } };
@@ -391,6 +428,14 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.deepEqual(resumedSteps.at(-1), ['ch3.battle', 'tsla', ['tsla', 'spcx'], 'boss', false], 'CH3.hooks.battle invoked for tsla+spcx');
   assert.equal(boundApi.fightBoss('alameda'), true, 'fightBoss launches Alameda FTX Lab via CH3.hooks.gate');
   assert.deepEqual(resumedSteps.at(-1), ['ch3.gate', 'hall'], 'CH3.hooks.gate(hall) invoked for alameda');
+  // Chapter 4 bosses (`gradle`, `frontend`, `mech`)
+  assert.equal(boundApi.fightBoss('gradle'), true, 'fightBoss launches Ch4 gradle via CH4.hooks');
+  assert.deepEqual(resumedSteps.at(-1), ['ch4.battle', 'gradle', ['gradle'], 'boss', false], 'CH4.hooks.battle invoked for gradle');
+  assert.equal(boundApi.fightBoss('frontend'), true, 'fightBoss launches Ch4 Senior Frontend minigame via CH4.hooks');
+  assert.deepEqual(resumedSteps.at(-1), ['ch4.battle', 'frontend', ['frontend'], 'blocker', true], 'CH4.hooks.battle invoked for frontend elite');
+  assert.equal(boundApi.fightBoss('mech'), true, 'fightBoss launches Ch4 Mecha Ultra Max via CH4.resume');
+  assert.deepEqual(resumedSteps.at(-1), ['ch4.resume', runObj.hp, 1, true], 'CH4.resume invoked for mech with out=1 and FOUNTS map fallback');
+  delete runObj.flags;
   // Ops bosses: outside Ops run, elites safely route via CH3.hooks with ai=blocker; inside Ops run, via OPS.hooks with ai=boss
   assert.equal(boundApi.fightBoss('captain'), true, 'fightBoss launches Ops captain outside Ops via safe CH3.hooks fallback');
   assert.deepEqual(resumedSteps.at(-1), ['ch3.battle', 'captain', ['captain'], 'blocker', true], 'non-Ops captain uses blocker ai so missing boss cutscene is not triggered');
@@ -442,6 +487,14 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     resumedSteps,
     [['audioUnlock'], ['ch3.resume', 74, 11]],
     'resumeRun supports Chapter 3 crab-save-3 seamlessly via CH3.resume'
+  );
+  resumedSteps = [];
+  env.storage.setItem('crab-save-4', JSON.stringify({ run: { ch: 4, hp: 68, flags: {} }, world: { x: 14, map: { lists: { FOUNTS: [] } } } }));
+  await boundApi.resumeRun('ch4');
+  assert.deepEqual(
+    resumedSteps,
+    [['audioUnlock'], ['ch4.resume', 68, undefined, true]],
+    'resumeRun supports V16 Chapter 4 crab-save-4 seamlessly via CH4.resume'
   );
   resumedSteps = [];
   env.storage.setItem('crab-dark', JSON.stringify({ run: { dark: { light: 65 }, hp: 58, flags: {} }, world: { x: 4 } }));
@@ -498,23 +551,39 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   delete runObj.stock;
   STATE.wv = wv;
 
+  // V16 Chapter 4 Smart Vending `stock.off` ad-discount price formula (`Math.max(1, Math.round(base * rate * off / 10))`)!
+  runObj.gold = 40;
+  world.s.stock = { rate: 1, off: 6, upgraded: 0, removed: 0, cards: [{ id: 'println', price: 60, sold: false }], relics: [] };
+  const offStock = boundApi.getShopStock();
+  assert.equal(offStock?.off, 6, 'getShopStock exposes V16 stock.off ad discount');
+  assert.equal(offStock?.slots?.A1?.price, 36, 'getShopStock applies 60% ad discount (60 * 6 / 10 = 36)');
+  assert.equal(offStock?.slots?.A1?.poor, false, '36G discounted card is affordable with 40G gold');
+  assert.equal(offStock?.slots?.up?.price, 33, 'getShopStock applies ad discount to Code Review upgrade (55 * 6 / 10 = 33)');
+  assert.equal(offStock?.slots?.cut?.price, 30, 'getShopStock applies ad discount to git rm remove (50 * 6 / 10 = 30)');
+  world.s.stock = null;
+
   // `resetRunSave()` & `resetMetaSave()` route through `H._removeItem` so `PROTECT_KEYS` isolation never blocks them!
   const removedProtected = [];
   mockH._removeItem = k => removedProtected.push(k);
   boundApi.resetRunSave();
-  assert.ok(removedProtected.includes('crab-save') && removedProtected.includes('crab-rush'), 'resetRunSave removes protected save keys via H._removeItem');
+  assert.ok(removedProtected.includes('crab-save') && removedProtected.includes('crab-save-4') && removedProtected.includes('crab-rush'), 'resetRunSave removes protected save keys including crab-save-4 via H._removeItem');
   removedProtected.length = 0;
+  META.ads = [1, 2];
   boundApi.resetMetaSave();
   assert.ok(removedProtected.includes('crab-meta'), 'resetMetaSave removes protected crab-meta via H._removeItem');
+  assert.equal(META.ch4, undefined, 'resetMetaSave clears META.ch4');
+  assert.equal(META.ads, undefined, 'resetMetaSave clears V16 META.ads');
   delete mockH._removeItem;
 
-  // `clearPopupsAndDebuffs()` also clears Alameda `b.live.debt`, Hard `b.flags.halt`, and negative `pride`!
+  // `clearPopupsAndDebuffs()` also clears Ch4 UI debuffs (`freeUi`, `cage`/`gyro`/`fold`/`perm`/`g_same`) & Alameda `b.live.debt`!
   const prevBv = STATE.bv;
+  let freeUiCalled = 0;
   const mockLiveBattle = {
     popupCount: 1,
-    player: { st: { pride: -3, weak: 1 } },
+    player: { st: { pride: -3, weak: 1, cage: 2, gyro: 2, fold: 1, perm: 1, g_same: 1 } },
     flags: { halt: true, front: 'panic' },
     live: { debt: { n: 2, t: 3 } },
+    freeUi() { freeUiCalled++; },
     enemies: [],
     hand: [],
     draw_: [],
@@ -527,8 +596,29 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
   assert.equal(mockLiveBattle.live.debt, null, 'clearPopupsAndDebuffs clears Alameda live.debt');
   assert.equal(mockLiveBattle.flags.halt, false, 'clearPopupsAndDebuffs clears flags.halt');
   assert.equal(mockLiveBattle.player.st.pride, 0, 'clearPopupsAndDebuffs resets negative pride to 0');
+  assert.equal(freeUiCalled, 1, 'clearPopupsAndDebuffs invokes V16 b.freeUi()');
+  assert.equal(mockLiveBattle.player.st.cage, undefined, 'clearPopupsAndDebuffs clears Ch4 cage');
+  assert.equal(mockLiveBattle.player.st.g_same, undefined, 'clearPopupsAndDebuffs clears Ch4 reviewer g_same');
   STATE.bv = prevBv;
 
-  console.log('  [PASS] all 111 functional bridge, Dark Mode lighting, Ch3/Ops/V15 & auto-resume assertions passed!');
+  // V17: 1-element SPEEDS ([1]) preserves length 1 on applySpeed(), and merged ACH_ALL drives achTotal & unlockAchievements()
+  {
+    const v17Speeds = [1];
+    const v17Meta = { seen: [], achieved: [], wins: 0 };
+    const v17AchAll = { react: ['a', 'b'], ch2: ['c', 'd'], ch3: ['e', 'f'], ops: ['g', 'h'], ch4: ['i', 'j'] };
+    let v17Api = null;
+    attachCrabHookBridge(
+      { _noAutoLoop: true, cfg: { speedMult: 2.25 }, _bind(api) { v17Api = api; } },
+      { SPEEDS: v17Speeds, META: v17Meta, ACH_ALL: v17AchAll, STATE: {}, saveMeta: () => {} },
+      env
+    );
+    assert.equal(v17Speeds.length, 1, 'V17 applySpeed keeps 1-element SPEEDS array length 1');
+    assert.equal(v17Speeds[0], 2.25, 'V17 applySpeed updates SPEEDS[0] cleanly');
+    assert.equal(v17Api.getState().achTotal, 5, 'V17 getState().achTotal reads merged ACH_ALL cleanly');
+    assert.equal(v17Api.unlockAchievements(), 5, 'V17 unlockAchievements unlocks all keys from ACH_ALL');
+    assert.deepEqual(v17Meta.achieved, ['react', 'ch2', 'ch3', 'ops', 'ch4'], 'V17 unlockAchievements populates all ACH_ALL entries');
+  }
+
+  console.log('  [PASS] all 140 functional bridge, Dark Mode lighting, Ch3/Ops/Ch4/V16/V17 & auto-resume assertions passed!');
 }
 }

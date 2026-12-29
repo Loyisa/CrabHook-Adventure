@@ -133,6 +133,15 @@ export function renderOverlayHtml(styleCss, version = '') {
               <option value="lawyer">行动 · 法务蟹</option>
               <option value="purge">行动 · Alameda 清除系统</option>
             </optgroup>
+            <optgroup label="Chapter 4">
+              <option value="gradle">[Ch4] Gradle</option>
+              <option value="conductor">[Ch4] Conductor</option>
+              <option value="reviewer">[Ch4] Reviewer</option>
+              <option value="frontend">[Ch4] Senior Frontend</option>
+              <option value="leader">[Ch4] Tech Leader</option>
+              <option value="ceo">[Ch4] CEO</option>
+              <option value="mech">[Ch4] Mecha Ultra Max</option>
+            </optgroup>
             <optgroup label="第二章 · 黑暗">
               <option value="madindie">黑暗 · 独立开发蟹（黑暗）</option>
             </optgroup>

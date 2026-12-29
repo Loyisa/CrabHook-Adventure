@@ -27,6 +27,8 @@ export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
     unlocksDeadlockCard,
     cracksIndieShell,
     cracksWrapperShell,
+    breaksLeaderBlock,
+    triggersCeoOaKill,
     flinchesSniper,
     breaksSniperCombo,
     breaksTurret,
@@ -39,15 +41,25 @@ export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
     benchFinishesTarget,
   } = off;
   const { cardBlockNow } = surv;
-  const { giftAllyBlock, savesForgetBlock } = flags;
+  const { giftAllyBlock, savesForgetBlock, bpFeed } = flags;
 
   let reason = 'PLAY';
 
-  if (killsAll) reason = 'KILL ALL';
+  if (bpFeed) reason = 'FEED BP';
+  else if (killsAll) reason = 'KILL ALL';
   else if (clearsCurrentWave) reason = 'CLEAR WAVE';
   else if (def.id === 'd_todo') reason = 'FINISHER';
   else if (def.id === 'd_catch' || def.id === 'op_ghost') reason = 'DODGE HIT';
   else if (def.id === 'op_nda') reason = 'CLEAR NDA';
+  else if (def.id === 'dirty_verify' || (def.id === 'bl_skip' && ctx.ch4?.hasLockedAttackByVerify)) reason = 'CLEAR VERIFY';
+  else if (def.id === 'dirty_ad') reason = 'CLEAR AD';
+  else if (def.id === 'bl_skip') reason = 'SKIP JUNK';
+  else if (normId === 'bl_reader' && ctx.ch4?.hasAnyUiDebuff) reason = 'CLEAR UI';
+  else if (normId === 'nt_desktop' && (ctx.ch4?.hasCage || ctx.ch4?.hasGyro)) reason = 'CLEAR UI';
+  else if (triggersCeoOaKill) reason = 'TRIGGER OA';
+  else if (breaksLeaderBlock) reason = 'BREAK BLOCK';
+  else if (def.id === 'ad_uninstall' && targetObj?.def?.minion) reason = 'KILL MINION';
+  else if (def.id === 'rv_key' && targetObj && targetObj.hp <= (targetObj.maxHp || targetObj.hp) * 0.3 && !(targetObj.st?.shell > 0)) reason = 'EXECUTE';
   else if (def.id === 's_plug' && ultraFoe?.key === 'raise') reason = 'UNPLUG';
   else if (def.id === 'inj_system') reason = 'REWRITE AI';
   else if (def.id === 'p_restore' && fallenMate) reason = 'REVIVE ALLY';
@@ -73,7 +85,13 @@ export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
     else if (def.id === 'tr_news') reason = 'FORECAST';
     else reason = 'CLEAR BOTS';
   }
-  else if (def.id === 'fc_unplug') reason = 'CANCEL FOE';
+  else if (def.id === 'fc_unplug' || def.id === 'ad_freeze') reason = 'CANCEL FOE';
+  else if (def.id === 'rv_unpack' && (targetObj?.st?.shell || 0) > 0) reason = 'PEEL SHELL';
+  else if (def.id === 'rv_hook' && ((targetObj?.block || 0) + (targetObj?.st?.shell || 0)) > 0) reason = 'PEEL BLOCK';
+  else if (normId === 'rv_patch') reason = 'PATCH 0E';
+  else if (def.id === 'rv_replay' && b.lastAtk) reason = 'REPLAY ATK';
+  else if (def.id === 'ad_root') reason = 'PIERCE SHELL';
+  else if (def.id === 'rv_mitm') reason = 'MITM BLOCK';
   else if ((def.id === 'fc_paper' || def.id === 'fc_chain' || def.id === 'fc_source' || def.id === 'fc_retract') && (fakeInHand > 0 || (def.id === 'fc_retract' && fakeInAllPiles > 0))) reason = 'DEBUNK';
   else if (def.id === 'fc_seen' && fakeInHand > 0) reason = 'NO PANIC';
   else if (def.id === 'lv_stop' && (b.player?.st?.margin || 0) > 0) reason = 'STOP LOSS';
@@ -120,7 +138,7 @@ export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
   else if (def.id === 't_cover' || def.id === 't_anchor') reason = 'TANK COVER';
   else if (def.id === 't_double') reason = '2X BLOCK';
   else if (def.id === 't_keep') reason = 'KEEP BLOCK';
-  else if (baseId === 'inj_roleplay' || (stats.confuse || 0) > 0) reason = 'CONFUSE';
+  else if (baseId === 'inj_roleplay' || (stats.confuse || 0) > 0 || (stats.conf || 0) > 0) reason = 'CONFUSE';
   else if (baseId === 'tab_copilot' || def.id === 'tab_agent' || baseId === 'tab_accept' || def.id === 'tab_prompt') reason = 'BUFF TAB';
   else if (isCloneLoopPlay) reason = 'CLONE LOOP';
   else if (baseId === 'clone' || baseId === 'fork_fork' || baseId === 'fork_upstream' || def.id === 'x_paste') reason = 'COPY CARD';

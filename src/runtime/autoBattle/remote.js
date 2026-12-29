@@ -171,6 +171,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       rose: baseEnemy.rose ?? false,
       revived: baseEnemy.revived ?? false,
       again: baseEnemy.again ?? false,
+      back: baseEnemy.back ?? false,
       landed: baseEnemy.landed ?? false,
       naked: baseEnemy.naked ?? false,
       slim: baseEnemy.slim ?? (se.id === 'svelte' && se.alive !== false),
@@ -181,6 +182,9 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
       quote: baseEnemy.quote ?? 0,
       scan: baseEnemy.scan ?? 0,
       count: baseEnemy.count ?? 0,
+      hitBp: baseEnemy.hitBp ?? {},
+      last: baseEnemy.last ?? {},
+      no: baseEnemy.no ?? {},
       cd: se.cd ?? baseEnemy.cd,
       cd0: se.cd0 ?? baseEnemy.cd0,
     };
@@ -212,7 +216,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     has('usb') &&
     hand.some(c => {
       const d = CARDS?.[c.id];
-      if (!d || c.bugs?.includes('n2')) return false;
+      if (!d || d.late || c.bugs?.includes('n2')) return false;
       const baseC = c.up && d.up?.cost != null ? d.up.cost : d.cost;
       return typeof baseC === 'number' && baseC >= 2 && typeof c.cost === 'number' && c.cost >= 2;
     });
@@ -224,6 +228,7 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
   const hitsThisTurn = bv?._chaHitsTurn || 0;
   const orderAgainThisTurn = Boolean(bv?._chaOrderAgainTurn != null && bv._chaOrderAgainTurn === snapTurn);
   const ch3Mode = Boolean(snap.lev || (run.ch === 3 && !run.ops));
+  const ch4Mode = Boolean(rawB.ch4 || run.ch === 4);
   const ch3Lever = snap.lev?.on || 0;
   const ch3Front = bv?._chaFront || null;
   const ch3Levered = Boolean(ch3Lever > 0 || (bv?._chaLeveredTurn != null && bv._chaLeveredTurn === snapTurn));
@@ -334,6 +339,11 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
         out = { ...base, block: Math.max(base.block || 6, Number(m[1])) };
         hodlRendered = true;
       }
+    } else if (def.id === 'bl_wall') {
+      const hj = hand.filter(c => CARDS?.[c.id]?.type === 'junk').length;
+      out = { ...base, block: (base.block || 9) + (base.per || 4) * hj };
+    } else if (def.id === 'nt_term') {
+      out = { ...base, times: 1 + effPlaysThisTurn };
     }
 
     if (bugs.includes('customs')) {
@@ -366,6 +376,8 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     if (!allowEndedProbe || anyServerPlayable || haltedThisTurn || rawB.over || snap.over) return false;
     const def = CARDS?.[c.id];
     if (!def || def.kw?.includes('unplayable') || c.lock) return false;
+    if (ch4Mode && def.type === 'skill' && player.st.perm) return false;
+    if (ch4Mode && def.type === 'attack' && hand.some(h => h.id === 'dirty_verify')) return false;
     if (def.pick && !hand.some(o => o !== c && (!def.pickOf || def.pickOf(o)))) return false;
     const st = nums(c);
     if (def.n?.light && (run.dark?.light ?? 0) < (st.light || 0)) return false;
@@ -429,12 +441,15 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     stats: { facts: ch3Facts },
     ch2: Boolean(snap.tab),
     ch3: ch3Mode,
+    ch4: ch4Mode,
     tabs: snap.tab?.n || 0,
     levers: snap.lev?.n || 0,
     lever: ch3Lever,
     gen: Boolean(snap.tab?.gen || rawB.gen),
     last: lastCard,
+    lastAtk: bv?._chaLastAtk || null,
     recent: Array.isArray(rawB.recent) ? rawB.recent : (Array.isArray(snap.recent) ? snap.recent : []),
+    who: () => bv?.me ?? 0,
     alive: () => aliveList,
     canPlay: canPlayCard,
     cost: c => (c?.cost !== undefined ? c.cost : 0),
@@ -458,6 +473,8 @@ export function adaptBattle(S, bv, rawB, playsThisTurn = 0, { allowEndedProbe = 
     generate: idx => rawB.generate(idx),
     untrash: uid => rawB.untrash(uid),
     closePopup: () => rawB.closePopup(),
+    answer: typeof rawB.answer === 'function' ? yes => rawB.answer(yes) : undefined,
+    buyOut: typeof rawB.buyOut === 'function' ? key => Boolean(rawB.buyOut(key)) : undefined,
     send: (type, data) => rawB.send?.(type, data),
   };
 

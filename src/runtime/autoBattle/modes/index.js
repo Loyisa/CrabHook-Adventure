@@ -6,6 +6,7 @@ import { ch2Mode } from './ch2.js';
 import { darkMode } from './dark.js';
 import { ch3Mode } from './ch3.js';
 import { opsMode } from './ops.js';
+import { ch4Mode } from './ch4.js';
 import { coopMode } from './coop.js';
 import { realtimeMode } from './realtime.js';
 import { cloneLoopMode } from './cloneLoop.js';
@@ -17,6 +18,7 @@ export const MODES = [
   darkMode,
   ch3Mode,
   opsMode,
+  ch4Mode,
   coopMode,
   realtimeMode,
   cloneLoopMode,

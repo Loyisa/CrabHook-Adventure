@@ -141,6 +141,20 @@ export function extractGameSymbols(code) {
     ? pick(new RegExp(`\\b${esc(codexList3)}=Object\\.keys\\([A-Za-z0-9_$]+\\),([A-Za-z0-9_$]+)=Object\\.keys\\(`))
     : null;
 
+  const relics =
+    pick(/([A-Za-z0-9_$]+)=\{bodhi:\{/) ||
+    pick(/relics\.includes\(\w+\)\|\|\w+\.relics\.push\(\w+\),([A-Za-z0-9_$]+)\[\w+\]\.gain\?\./);
+  const relicTextsM = relics
+    ? code.match(
+        new RegExp(
+          `for\\(let\\[\\w+,\\w+\\]of Object\\.entries\\(${esc(relics)}\\)\\)\\[\\w+\\.name,\\w+\\.text\\]=([A-Za-z0-9_$]+)\\[\\w+\\]\\|\\|([A-Za-z0-9_$]+)\\[\\w+\\]\\|\\|([A-Za-z0-9_$]+)\\[\\w+\\]\\|\\|([A-Za-z0-9_$]+)\\[\\w+\\]`
+        )
+      )
+    : null;
+  const achMergeM = code.match(
+    /([A-Za-z0-9_$]+)=\{\.\.\.([A-Za-z0-9_$]+),\.\.\.([A-Za-z0-9_$]+),\.\.\.([A-Za-z0-9_$]+),\.\.\.([A-Za-z0-9_$]+),\.\.\.([A-Za-z0-9_$]+)\}/
+  );
+
   return {
     BattleEngine: pick(/([A-Za-z0-9_$]+)=class\{constructor\(\{run:\w+,ids:\w+/),
     BattleView: pick(/\.bv=new ([A-Za-z0-9_$]+)\(/),
@@ -158,26 +172,29 @@ export function extractGameSymbols(code) {
     statusDefs: pick(/\.sts\.replaceChildren\(\.\.\.Object\.entries\([\w$]+\)\.filter\(\(\[[\w$]+\]\)=>([\w$]+)\[[\w$]+\]\)/),
     iconSvg: pick(/([\w$]+)=[\w$]+=>`<svg class="ico" viewBox="0 0 24 24"/),
     CARDS: pick(/\.filter\(\(\{c:\w+\}\)=>!\w+\.up&&([A-Za-z0-9_$]+)\[\w+\.id\]\.up\)/),
-    RELICS: pick(/([A-Za-z0-9_$]+)=\{bodhi:\{/),
-    RELIC_TEXT: pick(/([A-Za-z0-9_$]+)=\{bodhi:\[/),
-    RELIC_TEXT2: pick(/([A-Za-z0-9_$]+)=\{legacy:\[/),
-    RELIC_TEXT3: pick(/([A-Za-z0-9_$]+)=\{oracle:\[/),
-    RELIC_TEXT4: pick(/([A-Za-z0-9_$]+)=\{r4_keycap:\[/),
+    RELICS: relics,
+    RELIC_TEXT: pick(/([A-Za-z0-9_$]+)=\{bodhi:\[/) || relicTextsM?.[1] || null,
+    RELIC_TEXT2: pick(/([A-Za-z0-9_$]+)=\{legacy:\[/) || relicTextsM?.[2] || null,
+    RELIC_TEXT3: pick(/([A-Za-z0-9_$]+)=\{oracle:\[/) || relicTextsM?.[3] || null,
+    RELIC_TEXT4: pick(/([A-Za-z0-9_$]+)=\{r4_keycap:\[/) || relicTextsM?.[4] || null,
     CODEX_LIST: codexList,
     CODEX_LIST2: codexList2,
     CODEX_LIST3: codexList3,
     CODEX_LIST4: codexList4,
     codexCheck: codexM?.[1] || null,
     META: meta,
-    ACH_MAP: pick(/([A-Za-z0-9_$]+)=\{react:\[/),
-    ACH_MAP2: pick(/([A-Za-z0-9_$]+)=\{ch2:\[/),
-    ACH_MAP3: pick(/([A-Za-z0-9_$]+)=\{ch3:\[/),
-    ACH_MAP4: pick(/([A-Za-z0-9_$]+)=\{ch4:\[/),
-    ACH_MAP_OPS: pick(/([A-Za-z0-9_$]+)=\{ops:\[/),
+    ACH_ALL: achMergeM?.[1] || null,
+    ACH_MAP: pick(/([A-Za-z0-9_$]+)=\{react:\[/) || achMergeM?.[2] || null,
+    ACH_MAP2: pick(/([A-Za-z0-9_$]+)=\{ch2:\[/) || achMergeM?.[3] || null,
+    ACH_MAP3: pick(/([A-Za-z0-9_$]+)=\{ch3:\[/) || achMergeM?.[4] || null,
+    ACH_MAP4: pick(/([A-Za-z0-9_$]+)=\{ch4:\[/) || achMergeM?.[6] || null,
+    ACH_MAP_OPS: pick(/([A-Za-z0-9_$]+)=\{ops:\[/) || achMergeM?.[5] || null,
     GATES:
       pick(/\bGATES:\(\)=>([A-Za-z0-9_$]+)\b/) ||
       pick(/([A-Za-z0-9_$]+)\.forEach\(\w+=>\{\w+\.name=[A-Za-z0-9_$]+\.gates\[\w+\.id\]/),
-    SPEEDS: pick(/([A-Za-z0-9_$]+)=\[1,1\.8\]/),
+    SPEEDS:
+      pick(/([A-Za-z0-9_$]+)=\[1,1\.8\]/) ||
+      pick(/([A-Za-z0-9_$]+)=\[1\],[A-Za-z0-9_$]+=\(\)=>\1\[0\]\*/),
     STATE: pick(/([A-Za-z0-9_$]+)=\{run:null,world:null,rng:null,wv:null,bv:null\}/),
     MODALS: pick(/([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\[\]\),[A-Za-z0-9_$]+=0;function [A-Za-z0-9_$]+\(\w+,\w+=\{\},\{esc:\w+=!1\}=\{\}\)/),
     ONLINE_STATE: pick(/([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\{in:!1,(?:[A-Za-z0-9_$]+:[^,]+,)*?room:null,me:0,link:`off`/),
@@ -211,13 +228,16 @@ export function extractGameSymbols(code) {
       pick(/async function ([A-Za-z0-9_$]+)\(\w+\)\{let \w+=\w+;for\(;;\)\{let \w+=[A-Za-z0-9_$]+\.run\.flags\.omega===2/),
     CH2: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:let \w+=\(\)=>[^;]+;)?async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,2\)/),
     CH3: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,300}?async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,3\)/),
-    CH4: pick(/([A-Za-z0-9_$]+)\s+as\s+ch4\b/),
+    CH4: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,400}?async function \w+\(\w+\)\{let \w+=[A-Za-z0-9_$]+\(\w+,void 0,4\)/) ||
+      pick(/([A-Za-z0-9_$]+)\s+as\s+ch4\b/),
     OPS: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,600}?ops:\{deaths:0\}/),
     SIDE:
       pick(/\b([A-Za-z0-9_$]+)\s+as\s+side\b/) ||
       pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,300}?`prod`,void 0,3/),
     DARK: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{let \w+=\w+=>[A-Za-z0-9_$]+\([A-Za-z0-9_$]+\.saved,\{where:[A-Za-z0-9_$]+\.region\[/),
-    LOCALE_TR: pick(/\{title:([A-Za-z0-9_$]+)\([A-Za-z0-9_$]+\(`[^`]+`,\d+\)\),boot:\1\(/),
+    LOCALE_TR:
+      pick(/\{title:([A-Za-z0-9_$]+)\([A-Za-z0-9_$]+\(`[^`]+`,\d+\)\),boot:\1\(/) ||
+      pick(/=[A-Za-z0-9_$]+\("[^"]+",\d{3,},([A-Za-z0-9_$]+),\[\]\)/),
   };
 }
 

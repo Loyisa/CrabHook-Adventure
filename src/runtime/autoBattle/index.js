@@ -11,6 +11,7 @@ import { PLANNERS } from './modes/index.js';
 import { ch1HardMode } from './modes/ch1Hard.js';
 import { evalTabCardValue, checkCh2TabLethal, decideCh2TabAction } from './modes/ch2.js';
 import { decideCh3LeverAction } from './modes/ch3.js';
+import { decideCh4PreAction } from './modes/ch4.js';
 import { adaptBattle, chooseBestCoopMate, chooseBestShieldGiftMate, V7_MATE_TO_CARDS } from './remote.js';
 
 const MATE_TARGET_CARDS = new Set(['p_ward', 'p_undo', 'p_power', 'p_review', 'p_canary']);
@@ -44,7 +45,7 @@ export function createAutoBattle(H, S, env = {}) {
       .map(k => `${k}=${st[k]}`)
       .join(',');
     const foeSig = (b.alive?.() || [])
-      .map(e => `${e.i}:${e.hp}:${e.block || 0}:${e.st?.vuln || 0}:${e.st?.shell || 0}:${e.st?.siren || 0}`)
+      .map(e => `${e.i}:${e.hp}:${e.block || 0}:${e.st?.vuln || 0}:${e.st?.shell || 0}:${e.st?.siren || 0}:${e.st?.bp || 0}`)
       .join(',');
     const meIdx = b.meSeat ?? 0;
     const seatSig = Array.isArray(b.seats)
@@ -177,7 +178,7 @@ export function createAutoBattle(H, S, env = {}) {
       return null;
     }
 
-    if (doc && doc.querySelector('.modal, #talk')) return null;
+    if (doc && doc.querySelector('.modal, #talk, #settings:not([hidden]), #ad4:not([hidden]), #dead:not([hidden]), #board:not([hidden]), #home:not([hidden])')) return null;
 
     const currentTurn = rawB.far ? (rawB.base?.turn ?? rawB.turn ?? 0) : rawB.turn;
     const sameTurn = rawB === autoLastBattle && currentTurn === autoLastTurn;
@@ -210,6 +211,8 @@ export function createAutoBattle(H, S, env = {}) {
       if (!chosen || chosen.type === 'end') return null;
       let reason = 'NEW PLAY';
       if (chosen.type === 'popup') reason = 'CLOSE POPUP';
+      else if (chosen.type === 'answer') reason = chosen.reason || 'ANSWER PERM';
+      else if (chosen.type === 'buyOut') reason = chosen.reason || 'EXIT CAGE';
       else if (chosen.type === 'tab' || chosen.type === 'generate') reason = 'USE TAB';
       else if (chosen.type === 'play' && b.energy > 0) {
         const cardObj = (b.hand || []).find(c => c.uid === chosen.uid);
@@ -388,6 +391,10 @@ export function createAutoBattle(H, S, env = {}) {
       }
     }
 
+    // 5a. Chapter 4 interactive UI actions (`perm` permission answer / `cage` buyout)
+    const ch4PreAct = decideCh4PreAction({ H: effH, S, helpers, b, alive, ctx, candidates });
+    if (ch4PreAct) return finalizeAction(ch4PreAct, buildTrace(ch4PreAct));
+
     // 5b. Thin local combination planners (exact multi-card lethal & unified threshold interrupts)
     let plannerResult = null;
     for (const planner of PLANNERS) {
@@ -408,8 +415,12 @@ export function createAutoBattle(H, S, env = {}) {
       best = plannerResult.action;
     } else {
       const orderRules = [];
-      for (const mode of ctx.activeModes) {
-        if (mode.orderRules?.length) orderRules.push(...mode.orderRules);
+      // When `leader` breakpoint (`bp`) will cancel the very next card, NEVER let enabler orderRules
+      // push precious powers/buffs (`ad_root`/`rv_patch`/`vuln`/etc.) ahead of the junk/filler sacrifice!
+      if (!ctx.ch4?.isNextCardBpCancelled) {
+        for (const mode of ctx.activeModes) {
+          if (mode.orderRules?.length) orderRules.push(...mode.orderRules);
+        }
       }
       const dagRes = selectBestCandidate(b, ctx, candidates, orderRules, { debug });
       best = dagRes.winner;
@@ -646,6 +657,25 @@ export function createAutoBattle(H, S, env = {}) {
       }
       if (rawB.pullLever?.()) {
         bv.pump();
+        return true;
+      }
+      return false;
+    }
+
+    if (action.type === 'answer') {
+      if (typeof rawB.answer === 'function') {
+        rawB.answer(Boolean(action.yes));
+        if (!rawB.far) bv.pump?.();
+        markRemoteSent();
+        return true;
+      }
+      return false;
+    }
+
+    if (action.type === 'buyOut') {
+      if (typeof rawB.buyOut === 'function' && rawB.buyOut(action.key)) {
+        if (!rawB.far) bv.pump?.();
+        markRemoteSent();
         return true;
       }
       return false;

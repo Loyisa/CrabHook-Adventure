@@ -2086,6 +2086,28 @@ export async function run() {
   ab.hand = [{ uid: 858, id: 'println' }, { uid: 859, id: 'tr_gc' }, { uid: 860, id: 'tr_up' }];
   hint = autoApi.getBattleHint();
   assert.equal(hint?.cardId, 'tr_up', 'V15 Side Alameda (rule.pure) prioritizes tr_up K-Line trade over 0-pool-dmg mob clear & non-urgent tr_gc');
+
+  // (7) V16 Alameda Pure Mode buffs (`rule.away: 200`, `rule.back: 1`):
+  //     - `tr_pump` pushing AWAY from her liquidation (`her.side === 1`, `pushDir === 1`) heals Alameda +200 -> skipped for a small 40G bet!
+  //     - `tr_down` counter-trend bet (`trend.dir === 1`) when `rule.back === 1` -> skipped so losing doesn't heal Alameda!
+  ab.rule = { live: true, pure: true, away: 200, back: 1 };
+  ab.live = {
+    p: 100,
+    her: { side: 1, liq: 94 },
+    fx: {},
+    bets: [{ side: 1, entry: 99, cash: 40, left: 4, secs: 8 }],
+    mode: { key: 'trend', dir: 1 },
+    candles: [],
+  };
+  ab.enemies = [];
+  ab.energy = 2;
+  ab.hand = [{ uid: 861, id: 'tr_pump' }, { uid: 862, id: 'tr_down' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint, null, 'V16 Alameda Pure blocks tr_pump (heals her +200 > 80 bet swing) and counter-trend tr_down (back=1 heals her on loss)');
+  // Pushing TOWARD her liquidation (`tr_dump` vs `her.side === 1`) still fires immediately!
+  ab.hand = [{ uid: 861, id: 'tr_pump' }, { uid: 863, id: 'tr_dump' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint?.cardId, 'tr_dump', 'V16 Alameda Pure still fires tr_dump toward her liquidation line');
   ab.live = null;
   ab.rule = {};
 

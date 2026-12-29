@@ -212,7 +212,9 @@ export function installIsolation({
   }
   if (origMediaPlay) {
     win.HTMLMediaElement.prototype.play = function (...args) {
-      if (this.__chaGen !== GEN) {
+      // Only guard audio playback; <video> elements (e.g. Ch4 vending ad-discount videos & Alameda TV)
+      // are created by Vue/DOM rather than `new Audio()` and must never be muted/paused here.
+      if (this.tagName !== 'VIDEO' && this.__chaGen !== GEN) {
         this.muted = true;
         try { this.pause(); } catch {}
         return Promise.resolve();
@@ -257,6 +259,11 @@ export function installIsolation({
   // Dispose old WebGL canvas & DOM nodes left by the unpatched initial module
   const cleanupOldDom = (keepBootCover = false) => {
     silenceOldAudio();
+    try {
+      doc.querySelectorAll('video').forEach(v => {
+        try { v.muted = true; v.pause(); } catch {}
+      });
+    } catch {}
     if (!doc.body) return;
     for (const child of [...doc.body.children]) {
       if (child.id === 'crabhook-adv-root') continue;
@@ -264,17 +271,30 @@ export function installIsolation({
       if (
         child.tagName === 'CANVAS' ||
         child.id === 'ui' ||
+        child.id === 'home' ||
         child.id === 'flash' ||
         child.id === 'tip' ||
         child.id === 'boot' ||
         child.id === 'quick' ||
         child.id === 'snow' ||
         child.id === 'blast' ||
+        child.id === 'cage4' ||
+        child.id === 'ad4' ||
+        child.id === 'irq' ||
+        child.id === 'perm4' ||
+        child.id === 'fold4' ||
+        child.id === 'gyro4' ||
+        child.id === 'talk' ||
+        child.id === 'wipe' ||
+        child.id === 'tbc' ||
+        child.id === 'epilogue' ||
         child.classList?.contains('world') ||
         child.classList?.contains('battle') ||
         child.classList?.contains('story') ||
         child.classList?.contains('modal') ||
-        child.classList?.contains('popup')
+        child.classList?.contains('popup') ||
+        child.classList?.contains('layer') ||
+        child.classList?.contains('slophost')
       ) {
         if (child.tagName === 'CANVAS') {
           try {
@@ -285,7 +305,10 @@ export function installIsolation({
         child.remove();
       }
     }
-    doc.body.classList.remove('dragging', 'talking', 'stripped', 'rush');
+    doc.body.classList.remove(
+      'dragging', 'talking', 'stripped', 'rush', 'fight', 'crowded',
+      'desk', 'desk3', 'omega', 'flesh', 'cine', 'closeup', 'film'
+    );
   };
 
   return {

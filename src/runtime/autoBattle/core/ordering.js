@@ -4,7 +4,7 @@
 
 import { normCardId } from '../../cards/meta.js';
 
-const CONDITIONAL_ENERGY_CARDS = new Set(['later', 'dk_shutdown', 'dk_nap', 'ds_upper', 'op_last']);
+const CONDITIONAL_ENERGY_CARDS = new Set(['later', 'dk_shutdown', 'dk_nap', 'ds_upper', 'op_last', 'nt_offline']);
 
 export function canAffordBothCards(b, first, second) {
   if (!first || !second || first === second) return false;

@@ -1934,6 +1934,181 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   ch = coopApi.getBattleHint();
   assert.equal(ch?.cardId, 'borrowck', 'builds block to >=10 with borrowck BEFORE playing prod_t_check so prod_t_check draws instead of wasting block');
 
+  // V17 Chapter 4 Co-op (`four`): `adaptBattle` ch4/nums/locks, `trackBattleEvent` (`bp`/`cancel`/`reject`/`play`+`played`/`revive`/`turn`), & `answer`/`buyOut`!
+  Object.assign(coopCards, {
+    ad_shell: { id: 'ad_shell', ch: 4, type: 'attack', target: 'enemy', cost: 1, rarity: 'common', school: 'adb', kw: [], n: { dmg: 7, draw: 1 } },
+    ad_logcat: { id: 'ad_logcat', ch: 4, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'adb', kw: [], n: { draw: 3 } },
+    ad_unlock: { id: 'ad_unlock', ch: 4, type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'adb', kw: [], n: { v: 1 } },
+    ad_flash: { id: 'ad_flash', ch: 4, type: 'attack', target: 'enemy', cost: 2, rarity: 'epic', school: 'adb', kw: [], n: { dmg: 18 } },
+    bl_wall: { id: 'bl_wall', ch: 4, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'filt', kw: [], n: { block: 9, per: 4 } },
+    nt_term: { id: 'nt_term', ch: 4, type: 'attack', target: 'enemy', cost: 1, rarity: 'epic', school: 'nat', kw: [], n: { dmg: 4 } },
+    rv_replay: { id: 'rv_replay', ch: 4, type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'rev', kw: ['exhaust'], n: {} },
+    dirty_perm: { id: 'dirty_perm', ch: 4, soft: true, type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'soft', kw: ['exhaust'], n: {} },
+    dirty_verify: { id: 'dirty_verify', ch: 4, soft: true, type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'soft', kw: ['exhaust'], n: {} },
+    dirty_update: { id: 'dirty_update', ch: 4, soft: true, type: 'junk', target: 'self', cost: 0, rarity: 'junk', school: 'soft', kw: ['unplayable', 'ethereal'], n: {} },
+  });
+  const sentUi = [];
+  remoteB.answer = yes => { sentUi.push(['perm', yes]); };
+  remoteB.buyOut = key => {
+    if (!remoteB.base.energy || !remoteB.base.player?.st?.[key]) return false;
+    sentUi.push(['buy', key]);
+    return true;
+  };
+  remoteBv.run.ch = 4;
+  remoteBv.me = 0;
+  remoteBv.ended = false;
+  remoteBv._chaLastAtk = null;
+  remoteB.enemies = [
+    { i: 0, id: 'leader', def: { boss: true }, alive: true, hp: 315 },
+    { i: 1, id: 'reviewer', def: { boss: true }, alive: true, hp: 224 },
+    { i: 2, id: 'preload', def: {}, alive: true, hp: 30 },
+  ];
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'turn', snap: { turn: 33, enemies: [] } });
+  // 1) `bl_wall` + `nt_term` nums + `allowEndedProbe` (`perm` / `dirty_verify` locks)
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 33,
+    energy: 2,
+    player: { hp: 60, maxHp: 75, block: 0, st: { perm: 1 } },
+    enemies: [{ i: 0, id: 'leader', hp: 315, maxHp: 315, block: 20, st: { bp: 2, keep: 1 }, alive: true, intent: { kind: 'atk', dmg: 18, times: 1 } }],
+    hand: [
+      { uid: 950, id: 'bl_wall', cost: 1, playable: false },
+      { uid: 951, id: 'nt_term', cost: 1, playable: false },
+      { uid: 952, id: 'dirty_verify', cost: 1, playable: false },
+    ],
+  };
+  const adaptedCh4 = adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 2, { allowEndedProbe: true });
+  assert.equal(adaptedCh4.ch4, true, 'V17 adaptBattle enables ch4 when run.ch === 4');
+  assert.equal(adaptedCh4.who(), 0, 'V17 adaptBattle exposes who() returning local seat index');
+  assert.equal(adaptedCh4.nums(adaptedCh4.hand[0]).block, 13, 'V17 adaptBattle nums computes bl_wall block (9 + 4*1 junk = 13)');
+  assert.equal(adaptedCh4.nums(adaptedCh4.hand[1]).times, 3, 'V17 adaptBattle nums computes nt_term times (1 + 2 plays = 3)');
+  assert.equal(adaptedCh4.canPlay(adaptedCh4.hand[0]), false, 'V17 allowEndedProbe respects Ch4 perm lock on skills');
+  assert.equal(adaptedCh4.canPlay(adaptedCh4.hand[1]), false, 'V17 allowEndedProbe respects Ch4 dirty_verify lock on attacks');
+  assert.equal(adaptedCh4.canPlay(adaptedCh4.hand[2]), true, 'V17 allowEndedProbe still allows playing dirty_verify junk');
+
+  // 2) Leader `bp` + `cancel` tracking in Co-op: teammate seat 1 `bp` leaves seat 0 active; seat 0 `bp` + `cancel` trips seat 0, increments `_chaPlaysTurn`, and does NOT overwrite `lastAtk`!
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'bp', i: 0, s: 1, snap: { turn: 33 } });
+  remoteBv._chaPlaysTurn = 1;
+  remoteBv._chaPlaysTurnAt = 33;
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 3,
+    player: { hp: 60, maxHp: 75, block: 0, st: {} },
+    hand: [
+      { uid: 953, id: 'ad_unlock', cost: 2, playable: true },
+      { uid: 954, id: 'dirty_perm', cost: 1, playable: true },
+      { uid: 955, id: 'ad_flash', cost: 2, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch?.cardId, 'dirty_perm', 'V17 Ch4 Co-op feeds dirty_perm into leader bp slot even after teammate seat 1 triggered bp');
+  assert.equal(ch?.reason, 'FEED BP', 'V17 Ch4 Co-op labels leader breakpoint sacrifice FEED BP');
+
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'play', uid: 955, id: 'ad_flash', kind: 'attack', s: 0, view: { up: true, temp: false }, snap: { turn: 33 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'bp', i: 0, s: 0, snap: { turn: 33 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'cancel', uid: 955, s: 0, snap: { turn: 33 } });
+  assert.equal(remoteB.enemies[0].hitBp[0], true, 'V17 Co-op tracks seat 0 leader hitBp on bp event');
+  assert.equal(remoteBv._chaPlaysTurn, 2, 'V17 Co-op cancel event increments _chaPlaysTurn');
+  assert.equal(remoteBv._chaLastAtk, null, 'cancelled attack does NOT pollute _chaLastAtk');
+
+  // 3) `play` + `played` sets `_chaLastAtk` and `reviewer.last[0]`; `reject` increments `reviewer.no[0]`; `revive` sets `preload.back = true`!
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'play', uid: 956, id: 'ad_shell', kind: 'attack', s: 0, view: { up: false, temp: false }, snap: { turn: 33 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'played', uid: 956, s: 0, snap: { turn: 33 } });
+  assert.deepEqual(remoteBv._chaLastAtk, { id: 'ad_shell', up: false }, 'V17 Co-op commits _chaLastAtk on resolved non-temp attack');
+  assert.equal(remoteB.enemies[1].last[0], 'attack', 'V17 Co-op commits reviewer.last[0] = attack on resolved play');
+  remoteB.base = {
+    ...remoteB.base,
+    energy: 3,
+    player: { hp: 60, maxHp: 75, block: 0, st: { g_same: 1 } },
+    enemies: [{ i: 1, id: 'reviewer', hp: 224, maxHp: 224, block: 0, st: { pride: 2 }, alive: true, intent: { kind: 'atk', dmg: 15, times: 1 } }],
+    hand: [
+      { uid: 957, id: 'ad_shell', cost: 1, playable: true },
+      { uid: 958, id: 'borrowck', cost: 1, playable: true },
+    ],
+  };
+  ch = coopApi.getBattleHint();
+  assert.equal(ch?.cardId, 'borrowck', 'V17 Ch4 Co-op obeys reviewer g_same using tracked reviewer.last[0]');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'reject', i: 1, s: 0, rule: 'same', snap: { turn: 33 } });
+  assert.equal(remoteB.enemies[1].no[0], 1, 'V17 Co-op tracks reviewer.no[0] on reject event');
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'revive', i: 2, snap: { turn: 33 } });
+  assert.equal(remoteB.enemies[2].back, true, 'V17 Co-op tracks preload.back = true on revive event');
+
+  // 4) V17 Ch4 Co-op `RemoteBattle.answer(false)` and `RemoteBattle.buyOut('cage')` via `stepAutoBattle()`!
+  coopH.cfg.autoBattle = true;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 34,
+    energy: 2,
+    player: { hp: 25, maxHp: 75, block: 0, st: { perm: 1 } },
+    enemies: [{ i: 0, id: 'permit', hp: 48, maxHp: 48, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 20, times: 1 } }],
+    hand: [{ uid: 959, id: 'borrowck', cost: 1, playable: false }],
+  };
+  remoteB.enemies = [{ i: 0, id: 'permit', def: {}, alive: true, hp: 48 }];
+  sentUi.length = 0;
+  assert.equal(coopApi.stepAutoBattle(), true, 'V17 Ch4 Co-op stepAutoBattle answers perm popup');
+  assert.deepEqual(sentUi.at(-1), ['perm', false], 'V17 Ch4 Co-op calls remoteB.answer(false)');
+
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 35,
+    energy: 2,
+    player: { hp: 60, maxHp: 75, block: 0, st: { cage: 2 } },
+    enemies: [{ i: 0, id: 'wall', hp: 70, maxHp: 70, block: 0, st: { shell: 34 }, alive: true, intent: { kind: 'buff' } }],
+    hand: [
+      { uid: 960, id: 'ad_logcat', cost: 1, playable: true },
+      { uid: 961, id: 'dirty_update', cost: 0, playable: false },
+      { uid: 962, id: 'dirty_update', cost: 0, playable: false },
+      { uid: 963, id: 'dirty_update', cost: 0, playable: false },
+      { uid: 964, id: 'dirty_update', cost: 0, playable: false },
+      { uid: 965, id: 'dirty_update', cost: 0, playable: false },
+    ],
+  };
+  assert.equal(coopApi.stepAutoBattle(), true, 'V17 Ch4 Co-op stepAutoBattle executes buyOut(cage)');
+  assert.deepEqual(sentUi.at(-1), ['buy', 'cage'], 'V17 Ch4 Co-op calls remoteB.buyOut(cage)');
+
+  // Turn reset clears V17 per-seat hitBp/last/no
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'turn', snap: { turn: 36, enemies: [] } });
+  assert.deepEqual(remoteB.enemies[0].hitBp, {}, 'V17 Co-op turn resets hitBp to {}');
+
+  // 5) V17 Co-op `usb` false-positive fix (`late:true` `nt_release` & `temp`/`rv_patch` 0-cost cards do NOT consume `usb`) + `#settings`/`#ad4` pause!
+  coopCards.nt_release = { id: 'nt_release', ch: 4, type: 'attack', target: 'enemy', cost: 4, late: true, rarity: 'legendary', school: 'nat', kw: [], n: { dmg: 40 } };
+  coopCards.rv_patch = { id: 'rv_patch', ch: 4, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'rev', pick: true, kw: [], n: {} };
+  remoteBv.run.relics = ['usb'];
+  remoteBv._chaUsbUsed = false;
+  remoteB.base = {
+    ...remoteB.base,
+    turn: 36,
+    energy: 3,
+    player: { hp: 60, maxHp: 75, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'overtime', hp: 70, maxHp: 70, block: 0, st: {}, alive: true, intent: { kind: 'atk', dmg: 10, times: 1 } }],
+    hand: [{ uid: 970, id: 'nt_release', cost: 4, playable: false }],
+  };
+  const adaptedLateUsb = adaptBattle({ CARDS: coopCards, STATE: coopState }, remoteBv, remoteB, 0);
+  assert.equal(adaptedLateUsb.flags.usb, false, 'holding late:true nt_release (cost 4) does NOT falsely mark Co-op usb as spent');
+
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'play', uid: 971, id: 'rv_patch', pick: 972, kind: 'skill', s: 0, view: { cost: 1, up: false, temp: false }, snap: { turn: 36 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'played', uid: 971, s: 0, snap: { turn: 36 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'play', uid: 972, id: 'ad_flash', kind: 'attack', s: 0, view: { cost: 0, up: false, temp: false }, snap: { turn: 36 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'played', uid: 972, s: 0, snap: { turn: 36 } });
+  assert.equal(remoteBv._chaUsbUsed, false, 'playing rv_patch-freed 0-cost ad_flash does NOT falsely mark Co-op usb as spent');
+
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'play', uid: 973, id: 'ad_flash', kind: 'attack', s: 0, view: { cost: 0, up: false, temp: true }, snap: { turn: 36 } });
+  CoopBattleViewProto.prototype.show.call(remoteBv, { type: 'played', uid: 973, s: 0, snap: { turn: 36 } });
+  assert.equal(remoteBv._chaUsbUsed, false, 'playing temp free ad_flash (ad_sideload/rv_replay) does NOT falsely mark Co-op usb as spent');
+
+  // V17 fullscreen `#settings` / `#ad4` overlay pauses Auto Battle & Play Advisor
+  remoteB.base = { ...remoteB.base, hand: [{ uid: 974, id: 'ad_shell', cost: 1, playable: true }] };
+  const prevCoopQs = coopDoc.querySelector;
+  coopDoc.querySelector = sel => (sel.includes('#settings') ? { id: 'settings' } : null);
+  assert.equal(coopApi.getBattleHint(), null, 'V17 #settings / #ad4 fullscreen overlay pauses Auto Battle & Play Advisor');
+  coopDoc.querySelector = prevCoopQs;
+
+  remoteBv.run.relics = [];
+  coopH.cfg.autoBattle = false;
+  remoteBv.run.ch = 1;
+  delete remoteB.answer;
+  delete remoteB.buyOut;
+
   // Leaving co-op restores solo mode cleanly
   onlineState.room = null;
   coopState.run = { hp: 62, maxHp: 62, gold: 40, deck: [], relics: [] };
@@ -1942,6 +2117,6 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 262 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 285 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 }

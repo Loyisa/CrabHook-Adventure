@@ -86,13 +86,13 @@ const ROUTE_PERKS = [
 
 // Gameplay `.modal .choices` option matchers (strict whitelist so overwrite/mode/NG+ prompts never trigger!)
 const CHOICE_MATCHERS = [
-  ['boon_book', /从入门到放弃|形式化验证入门|升级\s*2\s*张初始牌/],
-  ['boon_fund', /众筹款|一枚没卖的币|获得\s*90\s*金币/],
-  ['boon_pack', /神秘的史诗卡包|一包没拆的卡|三张史诗或传说牌/],
-  ['boon_bless', /村民的祝福|通宵泡面|最大生命增加\s*12\s*点/],
-  ['boon_random', /随机依赖包|不看源码就装上/],
+  ['boon_book', /从入门到放弃|形式化验证入门|UNIX\s*编程环境|升级\s*2\s*张初始牌/],
+  ['boon_fund', /众筹款|一枚没卖的币|未锁定的钱包|获得\s*90\s*金币/],
+  ['boon_pack', /神秘的史诗卡包|一包没拆的卡|一张刻录光盘|三张史诗或传说牌/],
+  ['boon_bless', /村民的祝福|通宵泡面|自带干粮|最大生命增加\s*12\s*点/],
+  ['boon_random', /随机依赖包|不看源码就装上|离线安装/],
   ['camp_purge', /清理技术债|删掉所有隐性\s*Bug/],
-  ['camp_remove', /删一张牌|扔掉累赘|从牌库里删掉一张牌/],
+  ['camp_remove', /删一张牌|扔掉累赘|从牌库里删掉一张牌|移除一张牌/],
   ['camp_heal', /VACUUM|睡一觉|包扎|回复\s*50%\s*的最大生命|回复一半生命/],
   ['camp_max', /ALTER TABLE|扩容.*最大生命增加/],
   ['camp_skip', /ROLLBACK|先不用，等会儿再来/],
@@ -289,8 +289,18 @@ function matchShopServiceId(el, m = DEFAULT_MATCHERS) {
   return null;
 }
 
+function hasBlockingOverlay(doc) {
+  if (!doc || typeof doc.querySelector !== 'function') return false;
+  for (const sel of ['#settings', '#ad4', '#dead', '#board', '#home']) {
+    const el = doc.querySelector(sel);
+    if (el && !el.hidden && el.style?.display !== 'none') return true;
+  }
+  return false;
+}
+
 export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = null) {
   if (!doc) return null;
+  if (hasBlockingOverlay(doc)) return null;
   const m = getLocalizedMatchers(localeTr);
   // Scope strictly to the topmost visible `.modal` in the Vue modal stack (`qf`),
   // so stacked modals (e.g. Shop -> Shredder/Press/Peek/Settings/Deck) NEVER bleed background pills through!
@@ -479,7 +489,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
           shop: false,
           vendBench: true,
           scrollEl: deckEl || vendBench,
-          skipBtn: vendBench.querySelector('button.ghost') || null,
+          skipBtn: vendBench.querySelector('button.btn:not(.go), button.ghost') || null,
           entries: cardBtns.map((el, idx) => ({
             el,
             kind: benchKind,
@@ -500,8 +510,13 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
     );
     if (hotBtns.length) {
       const entries = [];
+      let adBtn = null;
       for (const btn of hotBtns) {
         const label = String(btn.getAttribute('aria-label') || '').trim();
+        if (!shopStock?.off && /看广告|看廣告|\bwatch\s*ad\b/i.test(label)) {
+          adBtn = btn;
+          continue;
+        }
         const codeM = label.match(/^([AB]\d)\b/);
         let code = codeM?.[1] || '';
         if (!code) {
@@ -513,9 +528,11 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
           shopStock?.slots?.[code] ||
           (code === 'cut' ? shopStock?.slots?.B4 : code === 'up' ? shopStock?.slots?.B3 : null);
         if (slot) {
+          if (slot.unavailable) continue;
           entries.push({ el: btn, ...slot });
           continue;
         }
+        if (shopStock?.slots) continue;
         // Fallback when live stock wasn't supplied (e.g. unit tests or relic/ticket aria-labels)
         const rest = codeM ? label.slice(code.length).trim() : label;
         if (code === 'B3' || code === 'up') {
@@ -526,10 +543,11 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
           entries.push({ el: btn, kind: 'relic', id: nameToId.get(rest), price: 0, poor: false });
         }
       }
-      if (entries.length) {
+      if (entries.length || adBtn) {
         return {
           kind: 'mixed',
           shop: true,
+          adBtn,
           skipBtn: topModal.querySelector('button.btn.leave, button.exit') || null,
           entries,
         };
@@ -749,6 +767,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
   };
 
   const renderBattleHint = api => {
+    if (hasBlockingOverlay(document)) return clear();
     const hint = api.getBattleHint();
     if (!hint) return clear();
     const mob = isMobileRef();
@@ -787,7 +806,8 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
           'KILL +RESET', 'KILL +2E', 'KILL +DRAW', 'FLINCH SNIPER', 'BREAK TURRET', 'DELAY ALARM', 'POP VULN',
           'INTERRUPT', 'CRACK SHELL', 'STRIP BLOCK', 'ANTI-REVIVE',
           'APPLY VULN', 'WEAKEN FOE', 'CONFUSE', 'RESET LOOP', 'NO SPLIT', 'UNLOCK', 'REWRITE AI',
-          'CANCEL FOE', 'HALVE HP',
+          'CANCEL FOE', 'HALVE HP', 'EXECUTE', 'KILL MINION', 'PEEL SHELL', 'PEEL BLOCK', 'BREAK BLOCK',
+          'TRIGGER OA', 'POP KPI',
         ]);
         pills.push({
           cls: 'target',
@@ -916,6 +936,31 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       if (binRect) {
         pushRectPill(binRect, { cls: 'best', title: 'OPEN BIN', sub: 'GET NULLPTR', maxW: 136 });
       }
+    } else if (hint.type === 'answer') {
+      // V16 `#perm4` renders `[button(deny), button.yes(allow)]`
+      const targetBtn = hint.yes
+        ? document.querySelector('#perm4 button.yes')
+        : document.querySelector('#perm4 button:not(.yes)');
+      const pRect = readRect(targetBtn || document.querySelector('#perm4'));
+      if (pRect) {
+        pushRectPill(pRect, {
+          cls: 'best',
+          title: hint.yes ? 'ALLOW' : 'DENY',
+          sub: hint.reason || 'UNLOCK SKILLS',
+          maxW: 136,
+        });
+      }
+    } else if (hint.type === 'buyOut') {
+      const sel = hint.key === 'fold' ? '#fold4 button, #fold4' : '#web4 button, #web4';
+      const bRect = readRect(document.querySelector(sel));
+      if (bRect) {
+        pushRectPill(bRect, {
+          cls: 'best',
+          title: hint.key === 'fold' ? 'UNFOLD' : 'EXIT CAGE',
+          sub: hint.reason || '1E UNLOCK',
+          maxW: 136,
+        });
+      }
     }
 
     if (!pills.length) return clear();
@@ -969,7 +1014,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       benchState.modalEl = null;
       benchState.doneSlots.clear();
     }
-    if (!detected || (!detected.entries.length && !detected.bench)) return clear();
+    if (!detected || (!detected.entries.length && !detected.bench && !detected.adBtn)) return clear();
     if (detected.kind === 'upgrade' && !cfg.agiUpgrade) return clear();
     if ((detected.kind === 'remove' || detected.kind === 'copy') && !cfg.agiRemove) return clear();
     if (!detected.bench && !detected.vendBench && !cfg.agiPick) return clear();
@@ -1059,7 +1104,8 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       .map(entry => ({ ...entry, rect: entry.el.getBoundingClientRect() }))
       .filter(e => e.rect.width > 18 && e.rect.height > 18);
     let visibleEntries = allMeasured;
-    if (!allMeasured.length && !detected.bench) return clear();
+    const adRect = detected.adBtn ? readRect(detected.adBtn) : null;
+    if (!allMeasured.length && !detected.bench && !adRect) return clear();
 
     let evalRes = null;
     let visibleResults = null;
@@ -1140,14 +1186,15 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         visibleResults = evalRes?.results || null;
       }
     }
-    if (!evalRes || (!visibleResults?.length && bestPageHint <= 0 && !bestScrollDir)) return clear();
+    if ((!evalRes || (!visibleResults?.length && bestPageHint <= 0 && !bestScrollDir)) && !adRect) return clear();
 
     const sig =
       `${detected.kind}|` +
-      (evalRes.recommendSkip ? `S:${evalRes.skipReason || ''}|` : '') +
-      (bestPageHint > 0 && !evalRes.recommendSkip ? `P${bestPageHint}:${evalRes.best?.score || 0}|` : '') +
-      (bestScrollDir && !evalRes.recommendSkip ? `D${bestScrollDir}:${evalRes.best?.score || 0}|` : '') +
-      visibleEntries
+      (adRect ? `AD:${Math.round(adRect.left)},${Math.round(adRect.top)}|` : '') +
+      (evalRes?.recommendSkip ? `S:${evalRes.skipReason || ''}|` : '') +
+      (bestPageHint > 0 && !evalRes?.recommendSkip ? `P${bestPageHint}:${evalRes.best?.score || 0}|` : '') +
+      (bestScrollDir && !evalRes?.recommendSkip ? `D${bestScrollDir}:${evalRes.best?.score || 0}|` : '') +
+      (visibleResults ? visibleEntries : [])
         .map((e, i) => {
           const r = visibleResults[i];
           return `${e.id}:${r.score}:${r.rank}:${r.affordable ? 1 : 0}:${r.worthIt !== false ? 1 : 0}:${r.tag || ''}:${(e.bugs || []).join(',')}:${Math.round(e.rect.left)},${Math.round(e.rect.top)},${Math.round(e.rect.width)}`;
@@ -1159,7 +1206,25 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     const mob = isMobileRef();
     const frag = document.createDocumentFragment();
 
-    if (evalRes.recommendSkip) {
+    if (adRect) {
+      const dockInside = adRect.top < (mob ? 38 : 48);
+      const cx = Math.max(54, Math.min(window.innerWidth - 54, adRect.left + adRect.width / 2));
+      const adPill = document.createElement('div');
+      adPill.className = 'adv-pill best' + (dockInside ? ' inside' : '') + (mob ? ' mobile' : '');
+      adPill.style.left = Math.round(cx) + 'px';
+      adPill.style.top = Math.round(dockInside ? adRect.top + 4 : adRect.top - 5) + 'px';
+      adPill.style.maxWidth = Math.max(120, Math.round(adRect.width + 32)) + 'px';
+      const bEl = document.createElement('b');
+      bEl.textContent = 'FREE AD';
+      adPill.appendChild(bEl);
+      const subEl = document.createElement('span');
+      subEl.className = 'adv-sub';
+      subEl.textContent = '-10~50% OFF';
+      adPill.appendChild(subEl);
+      frag.appendChild(adPill);
+    }
+
+    if (evalRes?.recommendSkip) {
       const skipRect = readRect(detected.skipBtn);
       const skipTitle = detected.shop ? 'LEAVE' : 'SKIP';
       const skipSub = evalRes.skipReason || (detected.shop ? 'Save Gold' : 'Weak vs Deck');
@@ -1217,7 +1282,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       frag.appendChild(hint);
     }
 
-    for (let i = 0; i < visibleEntries.length; i++) {
+    for (let i = 0; i < (visibleResults ? visibleEntries.length : 0); i++) {
       const { rect } = visibleEntries[i];
       const r = visibleResults[i];
       const pill = document.createElement('div');

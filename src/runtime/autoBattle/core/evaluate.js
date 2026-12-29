@@ -64,7 +64,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
   const stats = getCardStats(b, card, def);
   const rawCost = b.cost(card);
   const costNum = rawCost === 'X' ? b.energy : (Number(rawCost) || 0);
-  const freeHandSlots = Math.max(0, 10 - (b.hand.length - 1));
+  const freeHandSlots = Math.max(0, (ctx.maxHandSize || 10) - (b.hand.length - 1));
   const hasFollowUpAttack = ctx.hasFollowUpAttackAfter(card, costNum);
   const bugs = card.bugs || [];
   const hasJsonBug = bugs.includes('json');
@@ -129,6 +129,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
   };
 
   // 1. Run active mode gates
+  const isBpCancelled = Boolean(ctx.ch4?.isNextCardBpCancelled);
   for (const mode of ctx.activeModes) {
     if (mode.gate) {
       const gateReason = mode.gate(env, ctx, c);
@@ -136,13 +137,13 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
     }
   }
 
-  // 2. Pre-damage self-HP costs & anti-suicide / self-bleed guards
+  // 2. Pre-damage self-HP costs & anti-suicide / self-bleed guards (bypassed when `leader.bp` cancels execution!)
   const selfCosts = computeSelfHpCosts(b, ctx, { card, def, baseId, stats, bugs });
   const { preDamageSelfHp, selfHpCost, blameCardSelfHp } = selfCosts;
   c.selfCosts = selfCosts;
 
-  if (!H.cfg.godMode && preDamageSelfHp > 0 && ctx.playerHp <= preDamageSelfHp) return reject('core:pre-dmg-suicide');
-  if (!H.cfg.godMode && baseId === 'unwrap' && ctx.playerHp <= selfHpCost) return reject('core:unwrap-suicide');
+  if (!H.cfg.godMode && !isBpCancelled && preDamageSelfHp > 0 && ctx.playerHp <= preDamageSelfHp) return reject('core:pre-dmg-suicide');
+  if (!H.cfg.godMode && !isBpCancelled && baseId === 'unwrap' && ctx.playerHp <= selfHpCost) return reject('core:unwrap-suicide');
 
   const blameRawAoeDmg = (b.player?.st?.blame || 0) * blameCardSelfHp;
   const blameKillsAllNow =
@@ -150,7 +151,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
     alive.length > 0 &&
     alive.every(e => !e.def?.ultra && !willEnemyRevive(b, e) && blameRawAoeDmg >= e.hp);
 
-  if (!H.cfg.godMode) {
+  if (!H.cfg.godMode && !isBpCancelled) {
     if ((baseId === 'leak' || baseId === 'lv_margin' || def.id === 'op_adren') && !blameKillsAllNow && (H.cfg.infEnergy || !ctx.needsMoreEnergy)) {
       return reject('core:self-bleed-energy-skip');
     }
@@ -216,22 +217,24 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
     costNum,
     targetIdx,
     targetObj,
+    pickUid: c.pickUid,
     isCloneLoopPlay,
     blameRawAoeDmg,
     blameKillsAllNow,
   };
   const off = simulateOffense(S, helpers, b, alive, ctx, evalCtx);
-  if (off.holdBenchEarly) return reject('ch1:bench-hold');
+  if (off.holdBenchEarly && !isBpCancelled) return reject('ch1:bench-hold');
   c.off = off;
 
   const surv = simulateSurvival(H, S, helpers, b, alive, ctx, evalCtx, off, selfCosts);
-  if (surv.blocked) return reject('core:anti-suicide');
+  if (surv.blocked && !isBpCancelled) return reject('core:anti-suicide');
   c.surv = surv;
 
   // Derived candidate metrics shared across modes & ordering rules
   const baseBlock =
     surv.passiveCardBlock +
     surv.archiveBlockNow +
+    (surv.rvHookStolenBlock || 0) +
     surv.tCheckBlock +
     (def.id === 'lv_hedge' && b.flags?.levered ? (stats.block || 0) : 0) +
     (stats.tb || 0) +
@@ -253,6 +256,8 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
             : (stats.draw || 0);
   const rawDraw =
     (baseId === 'matching' && b.anyAttack?.() ? 0 : condCardDraw) +
+    (def.id === 'bl_hosts' && ctx.ch4?.firstSoftJunk ? 1 : 0) +
+    (b.has?.('r4_cable') && (b.playedThisTurn || 0) === 3 ? 1 : 0) +
     (stats.td || 0) +
     (def.kw?.includes('borrow') ? (b.player?.st?.arcmutex || 0) : 0);
   const effectiveDraw = Math.min(rawDraw, freeHandSlots);
@@ -271,8 +276,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
               ? (stats.dmg || 10) * 3
               : (stats.dmg || 0);
 
-  // 5. Phase A: Special fixed-priority cards (d_todo, d_catch, conflict, ai_sorry, s_plug(raise), inj_system, fake, trade, op_nda)
-  for (const mode of ctx.activeModes) {
+  // 5. Phase A: Special fixed-priority cards (when `leader.bp` cancels the next play, run `ch4` bpFeed FIRST!)
+  const specialModes = isBpCancelled
+    ? [...ctx.activeModes].sort((a, m) => (a.id === 'ch4' ? -1 : m.id === 'ch4' ? 1 : 0))
+    : ctx.activeModes;
+  for (const mode of specialModes) {
     if (mode.scoreSpecial && mode.scoreSpecial(env, ctx, c)) {
       c.specialHandled = true;
       break;
@@ -283,11 +291,11 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
   if (!c.specialHandled) {
     // 6a. Universal energy & draw engines
     const immediateEn =
-      baseId === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last'
+      baseId === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || def.id === 'ds_upper' || def.id === 'op_last' || normId === 'nt_offline' || def.id === 'bl_skip'
         ? 0
         : (stats.en || stats.e || 0);
     if (immediateEn > costNum) c.score += 650 + immediateEn * 35;
-    if (baseId === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap') {
+    if (baseId === 'later' || def.id === 'dk_shutdown' || def.id === 'dk_nap' || normId === 'nt_offline') {
       c.score += costNum === 0 ? 150 : 95;
     }
     if (effectiveDraw && costNum === 0) {
@@ -466,6 +474,7 @@ export function evaluateCard(H, S, helpers, b, alive, ctx, card, { gatedLog = nu
   c.reason = resolveCardReason(b, ctx, evalCtx, off, surv, {
     giftAllyBlock: c.giftAllyBlock,
     savesForgetBlock: c.savesForgetBlock,
+    bpFeed: c.bpFeed,
   });
   return c;
 }

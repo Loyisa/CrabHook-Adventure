@@ -92,8 +92,23 @@ function scoreAlamedaTradeCard(H, b, alive, ctx, c) {
   if (def.id === 'tr_pump' || def.id === 'tr_dump') {
     const pushDir = def.id === 'tr_pump' ? 1 : -1;
     const liquidatesHer = Boolean(her && pushDir === -her.side);
+    const awayHeal = b.rule?.away || 0;
+    const healsHer = Boolean(awayHeal > 0 && her && pushDir === her.side);
     const helpsBet = bets.some(bt => bt.side === pushDir);
-    return liquidatesHer ? 880 : helpsBet ? 700 : -10;
+    if (liquidatesHer) return 880;
+    if (helpsBet) {
+      if (healsHer) {
+        // V16 Pure Mode (`rule.away: 200`): pushing away from Alameda's liquidation line heals her!
+        // Only take this trade if aligned bet cash swing clearly outweighs her heal.
+        const backMul = 1 + (b.rule?.back || 0);
+        const alignedSwing = bets
+          .filter(bt => bt.side === pushDir)
+          .reduce((s, bt) => s + (bt.cash || 0) * backMul, 0);
+        return alignedSwing > awayHeal * 1.15 ? 420 : -10;
+      }
+      return 700;
+    }
+    return -10;
   }
   if (def.id === 'tr_up' || def.id === 'tr_down') {
     const betDir = def.id === 'tr_up' ? 1 : -1;
@@ -130,8 +145,9 @@ function scoreAlamedaTradeCard(H, b, alive, ctx, c) {
             (her && hasSqueeze && betDir === -her.side) ||
             (!trendDir && !snapDir && betDir === meanRevDir)
         );
+    const healsHerOnLoss = Boolean((b.rule?.back || 0) > 0 && !(fx.stop > 0));
     const riskyLethal = !goodDir && !H.cfg.godMode && !(fx.stop > 0) && !(fx.lazy > 0) && ctx.playerHp <= (stats.hurt || 10) + 4;
-    return goodDir ? (forecastDir ? 680 : 540) : (riskyLethal ? -10 : 120);
+    return goodDir ? (forecastDir ? 680 : 540) : (riskyLethal || healsHerOnLoss ? -10 : 120);
   }
   if (def.id === 'tr_flash') {
     const hasEnergyTarget = b.hand.some(

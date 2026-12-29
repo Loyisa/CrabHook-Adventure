@@ -836,5 +836,99 @@ export async function run() {
     `realtime planThresholdInterrupt ignores non-imminent 6.0s mysql and blocks imminent 1.5s lethal (got ${hint.cardId}/${hint.trace?.planner?.kind})`
   );
 
+  // 29. V17 Chapter 4 `comboPlanner` fixes: mid-combo `leader.bp` guard, `fragment` split guard, `nt_release` (`late:true`) + `usb`, `ad_root` lethal, and `gradle.done` interrupt!
+  Object.assign(autoCards, {
+    ad_root: { id: 'ad_root', ch: 4, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'adb', kw: [], n: {} },
+    nt_release: { id: 'nt_release', ch: 4, type: 'attack', target: 'enemy', cost: 4, late: true, rarity: 'legendary', school: 'nat', kw: [], n: { dmg: 40 } },
+  });
+
+  // 29a. Mid-combo `leader.bp` cancel: playedThisTurn=2 & bp=4 -> 2nd card lands on #4 and gets cancelled, so NO phantom 2-card lethal!
+  resetBattle({
+    energy: 3,
+    ch4: true,
+    playedThisTurn: 2,
+    enemies: [{ i: 0, id: 'leader', hp: 20, maxHp: 315, block: 0, alive: true, hitBp: {}, st: { bp: 4 }, key: 'kb', move: { dmg: 20, times: 1 }, def: { boss: true } }],
+    hand: [
+      { uid: 310, id: 'atk1e' }, // 13 dmg (slot #3)
+      { uid: 311, id: 'atk1e' }, // slot #4 -> CANCELLED by leader.bp!
+      { uid: 312, id: 'borrowck' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.trace?.planner?.kind !== 'lethal',
+    `comboPlanner refuses phantom lethal whose 2nd step collides with leader.bp slot #4 (got ${hint.trace?.planner?.kind})`
+  );
+
+  // 29b. `fragment` split guard: non-lethal step 1 leaving `fragment` at >=6 HP splits it -> NO phantom 2-card lethal!
+  resetBattle({
+    energy: 2,
+    ch4: true,
+    enemies: [{ i: 0, id: 'fragment', hp: 20, maxHp: 40, block: 0, alive: true, copy: false, st: {}, key: 'cut', move: { dmg: 10, times: 1 }, def: {} }],
+    hand: [
+      { uid: 313, id: 'atk1e' }, // 13 dmg -> leaves 7 HP >= 6 -> splits fragment!
+      { uid: 314, id: 'atk1e' },
+      { uid: 315, id: 'borrowck' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.trace?.planner?.kind !== 'lethal',
+    `comboPlanner blocks 2-card lethal that splits unsplit fragment at >=6 HP (got ${hint.trace?.planner?.kind})`
+  );
+
+  // 29c. `nt_release` (`late:true`) ignores `usb` 0-cost -> NO phantom 1E lethal!
+  resetBattle({
+    energy: 1,
+    ch4: true,
+    relics: new Set(['usb']),
+    enemies: [{ i: 0, id: 'overtime', hp: 45, maxHp: 70, block: 0, alive: true, st: {}, key: 'nine', move: { dmg: 12, times: 1 }, def: {} }],
+    hand: [
+      { uid: 316, id: 'nt_release' }, // late:true -> costs 4E on Turn 1 despite usb!
+      { uid: 317, id: 'atk1e' },
+      { uid: 318, id: 'borrowck' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.trace?.planner?.kind !== 'lethal',
+    `comboPlanner does NOT apply usb 0-cost to late:true nt_release (got ${hint.trace?.planner?.kind})`
+  );
+
+  // 29d. `ad_root` enabler in `comboPlanner`: `ad_root` + `atk1e` solves 2-card lethal on `webview` (1 HP, 46 shell)!
+  resetBattle({
+    energy: 2,
+    ch4: true,
+    enemies: [{ i: 0, id: 'webview', hp: 1, maxHp: 1, block: 0, alive: true, st: { shell: 46 }, key: 'load', move: { dmg: 15, times: 1 }, def: {} }],
+    hand: [
+      { uid: 319, id: 'ad_root' },
+      { uid: 320, id: 'atk1e' },
+      { uid: 321, id: 'borrowck' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.cardId === 'ad_root' && hint.trace?.planner?.kind === 'lethal',
+    `comboPlanner uses ad_root + atk1e 2-card lethal to pierce 46-shell 1-HP webview (got ${hint.cardId}/${hint.trace?.planner?.kind})`
+  );
+
+  // 29e. `gradle` `done` interrupt (`build: 100`, 30 dmg): 2-card 14+ HP combo interrupts `done` via `planThresholdInterrupt`!
+  resetBattle({
+    energy: 2,
+    ch4: true,
+    player: { hp: 35, maxHp: 75, block: 0, st: {} },
+    enemies: [{ i: 0, id: 'gradle', hp: 150, maxHp: 150, block: 0, alive: true, heat: 0, st: { build: 100 }, key: 'done', move: { dmg: 30, times: 1 }, def: { boss: true } }],
+    hand: [
+      { uid: 322, id: 'println' }, // 8 dmg
+      { uid: 323, id: 'println' }, // 8 dmg -> 16 >= 14 rerolls gradle done!
+      { uid: 324, id: 'borrowck' },
+    ],
+  });
+  hint = autoApi.getBattleHint({ debug: true });
+  check(
+    hint.cardId === 'println' && hint.trace?.planner?.kind === 'interrupt:gradle_done',
+    `comboPlanner plans 2-card interrupt against gradle.done(build=100) (got ${hint.cardId}/${hint.trace?.planner?.kind})`
+  );
+
   console.log(`  [PASS] all ${passed} comboPlanner & tactical optimization assertions passed!`);
 }

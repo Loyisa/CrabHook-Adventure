@@ -56,6 +56,17 @@ export const RELIC_BASE = {
   pizza: 70,
   fish: 62,
   star: 5,
+  // Chapter 4 relics
+  r4_mirror: 78,
+  r4_simcard: 74,
+  r4_cable: 74,
+  r4_battery: 72,
+  r4_keycap: 70,
+  r4_badge: 68,
+  r4_adblock: 64,
+  r4_oldphone: 64,
+  r4_jailkey: 54,
+  r4_mouse: 40,
 };
 
 export function scoreRelicPick(relicId, profile, S, opts = {}) {
@@ -323,6 +334,56 @@ export function scoreRelicPick(relicId, profile, S, opts = {}) {
       break;
     case 'star':
       add(0, 'Flavor Only');
+      break;
+    // Chapter 4 relics
+    case 'r4_mirror':
+      if (profile.deckSize >= 15 || profile.powers >= 2) add(10, 'Fast Opener');
+      else add(6, 'Turn-1 Draw');
+      break;
+    case 'r4_simcard':
+      if (profile.highCost >= 3 || profile.powers >= 2) add(10, 'Turn-1 Setup');
+      else add(6, 'Turn-1 Energy');
+      break;
+    case 'r4_cable':
+      if (profile.zeroCost >= 3 || profile.draws >= 2 || profile.isRealtimeMode) add(14, '4-Card Draw');
+      else add(6, 'Combo Draw');
+      break;
+    case 'r4_battery':
+      if (profile.isRealtimeMode) add(-45, 'No End-Turn');
+      else if (profile.energies >= 2 || profile.zeroCost >= 3) add(12, 'Spare E Carry');
+      else add(6, 'Banked Energy');
+      break;
+    case 'r4_keycap':
+      if (!profile.isCh4) add(-30, 'Ch4 Only');
+      else if (profile.hasCh4Ui) add(12, 'Blocks Ch4 UI');
+      else add(4, 'UI Shield');
+      break;
+    case 'r4_badge':
+      if (profile.godMode) add(-25, 'God Mode');
+      else if (profile.isSideAlameda) add(-18, 'Turn-1 Only');
+      else if (profile.isDarkSlay) add(-12, 'Full Heal Mode');
+      else if (profile.playerClass === 'tank' || profile.blocks / Math.max(1, profile.deckSize) < 0.25) add(8, 'T1 +8 Block');
+      else add(4, 'T1 Block');
+      break;
+    case 'r4_adblock':
+      if (!profile.isCh4 || profile.noJunk) add(-45, profile.noJunk ? 'No Junk On' : 'Ch4 Only');
+      else if (profile.hasCh4SoftJunk || profile.hasJunkMakers) add(12, 'Blocks 2 Junks');
+      else add(4, 'Anti-Junk');
+      break;
+    case 'r4_oldphone':
+      if (!profile.isCh4 || profile.godMode) add(-45, profile.godMode ? 'God Mode' : 'Ch4 Only');
+      else if (profile.isDarkSlay) add(-12, 'Full Heal Mode');
+      else if (profile.hasMultiHitFoes) add(14, 'Hurt -> +4 Blk');
+      else add(6, 'Hurt Block');
+      break;
+    case 'r4_jailkey':
+      if (profile.idCounts.has('ad_root')) add(-14, 'Have ad_root');
+      else if (profile.hasCh4StartShell) add(12, '-30% Start Shell');
+      else add(-22, 'No Start Shell');
+      break;
+    case 'r4_mouse':
+      if (!profile.isCh4 || !profile.hasCh4Gyro) add(-28, 'Gyro Only');
+      else add(10, 'Eases Gyro');
       break;
     default:
       break;

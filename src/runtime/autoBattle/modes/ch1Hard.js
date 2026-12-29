@@ -361,6 +361,8 @@ export const ch1HardMode = {
       const tCheckDraw = baseId === 't_check' ? (ctx.curBlock >= 10 ? (stats.draw || 0) : 0) : (stats.draw || 0);
       const cardDraws =
         (baseId === 'matching' && b.anyAttack?.() ? 0 : tCheckDraw) +
+        (def.id === 'bl_hosts' && ctx.ch4?.firstSoftJunk ? 1 : 0) +
+        (b.has?.('r4_cable') && (b.playedThisTurn || 0) === 3 ? 1 : 0) +
         (stats.td || 0) +
         (def.kw?.includes('borrow') ? (b.player?.st?.arcmutex || 0) : 0) +
         (def.id === 'ds_open' ? (stats.n || 3) : 0) +
@@ -578,7 +580,8 @@ export const ch1HardMode = {
         if (ctx.autoPlaysThisTurn >= (ctx.xCostHoldLimit ?? 21)) return false;
         if (a.rawCost === 'X' || a.hasHaltBug) return false;
         const id = a.baseId || normCardId(a.def.id);
-        if (id === 'later' || id === 'dk_shutdown' || id === 'dk_nap' || id === 'ds_upper' || id === 'op_last') return false;
+        const nid = normCardId(a.def.id);
+        if (id === 'later' || nid === 'nt_offline' || id === 'dk_shutdown' || id === 'dk_nap' || id === 'ds_upper' || id === 'op_last') return false;
         const en = id === 'op_tempo' ? (ctx.b.flags?.hits || 0) : (a.stats.en || a.stats.e || 0);
         return en > a.costNum;
       },

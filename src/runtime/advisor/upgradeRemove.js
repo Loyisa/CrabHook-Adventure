@@ -50,11 +50,21 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   const normUpId = normCardId(id);
   const enGain = ((n1.en || 0) + (n1.e || 0) + (n1.me || 0)) - ((n0.en || 0) + (n0.e || 0) + (n0.me || 0));
   if (enGain > 0) {
-    add(enGain * 20, `+${enGain} Energy`);
-    const isNextTurnEn =
-      normUpId === 'later' || normUpId === 'dk_shutdown' || normUpId === 'dk_nap' || id === 'ds_upper' || id === 'op_last';
-    if (!isNextTurnEn && (profile.hasXCostFinisher || profile.hasCloneLoopEngine)) {
-      add(8, profile.hasXCostFinisher ? 'X-Cost Fuel' : 'Loop Energy');
+    const deadBlSkip =
+      id === 'bl_skip' && (profile.noJunk || (!profile.hasCh4SoftJunk && !profile.hasJunkMakers && profile.junks === 0));
+    if (!deadBlSkip) {
+      add(enGain * 20, `+${enGain} Energy`);
+      const isNextTurnEn =
+        normUpId === 'later' ||
+        normUpId === 'dk_shutdown' ||
+        normUpId === 'dk_nap' ||
+        id === 'ds_upper' ||
+        id === 'op_last' ||
+        normUpId === 'nt_offline' ||
+        id === 'bl_skip';
+      if (!isNextTurnEn && (profile.hasXCostFinisher || profile.hasCloneLoopEngine)) {
+        add(8, profile.hasXCostFinisher ? 'X-Cost Fuel' : 'Loop Energy');
+      }
     }
   }
 
@@ -80,31 +90,57 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
     }
   }
   const vGain = (n1.v || 0) - (n0.v || 0);
+  const blockVPowers = new Set(['bl_dns', 'nt_desktop', 'x_scale', 'st_node', 'st_multisig', 'fc_archive', 't_plate', 'p_lts']);
+  const dmgVPowers = new Set(['st_mine', 'fc_debunk', 'own_system', 't_spike', 't_zero']);
   if (id === 'op_four' && n1.v != null && n0.v != null && n1.v < n0.v) {
     add(24, `${n0.v}th->${n1.v}rd 3x`);
+  } else if (id === 'rv_mitm' && vGain > 0) {
+    const mitmMul = profile.isDarkSlay || profile.godMode ? 0.15 : 0.55;
+    add(Math.round(vGain * mitmMul), `+${vGain}% MITM`);
+  } else if (id === 'op_reap' && vGain > 0) {
+    if (!profile.isDarkSlay && !profile.godMode) {
+      add(Math.min(18, Math.round(vGain * (profile.hpPct < 0.65 ? 5 : 3.5))), `+${vGain} Heal`);
+    }
+  } else if (blockVPowers.has(normUpId) && vGain > 0) {
+    const blkVMul = profile.isDarkSlay || profile.godMode ? 1.5 : 4.5;
+    add(Math.min(18, Math.round(vGain * blkVMul)), `+${vGain} Block/T`);
+  } else if (dmgVPowers.has(normUpId) && vGain > 0) {
+    add(Math.min(22, Math.round(vGain * 7)), `+${vGain} Dmg/T`);
   } else if (vGain > 0) {
     add(vGain * (id === 'op_pain' && n0.max ? 9 : 14), `+${vGain} Power`);
   }
   const lateGain = (n1.late || 0) - (n0.late || 0);
   if (lateGain > 0) add(lateGain * 10, `+${lateGain} Alarm Delay`);
 
+  const stealGain = (n1.steal || 0) - (n0.steal || 0);
+  if (stealGain > 0) add(Math.round(stealGain * 3.5), `+${stealGain} Steal`);
+
+  const shellGain = (n1.shell || 0) - (n0.shell || 0);
+  if (shellGain > 0) add(Math.round(shellGain * (profile.hasShell ? 2 : 0.8)), `+${shellGain} Shell`);
+
   const timesGain = (n1.times || 1) - (n0.times || 1);
   const suiteMul = id === 'p_suite' && (profile.weaks >= 1 || profile.vulns >= 1) ? 2 : 1;
+  const termMul = id === 'nt_term' ? 3 : 1;
+  const rvKeyMul = id === 'rv_key' && profile.aliveBossCount >= 1 ? 1.8 : 1;
   const xExpectedMul =
     def.cost === 'X' && n0.dmg != null
       ? (profile.hasEnergyCycleEngine || (profile.hasCloneLoopEngine && profile.zeroEnergyCards >= 1) ? 6 : profile.energies >= 2 ? 4 : 3)
       : 1;
   const avgRange0 = n0.lo != null && n0.hi != null ? (n0.lo + n0.hi) / 2 : 0;
   const avgRange1 = n1.lo != null && n1.hi != null ? (n1.lo + n1.hi) / 2 : avgRange0;
-  const dmg0 = (n0.dmg || avgRange0) * (n0.times || 1) * suiteMul * xExpectedMul;
-  const dmg1 = (n1.dmg || avgRange1) * (n1.times || 1) * suiteMul * xExpectedMul;
+  const dmg0 = (n0.dmg || avgRange0) * (n0.times || 1) * suiteMul * termMul * rvKeyMul * xExpectedMul;
+  const dmg1 = (n1.dmg || avgRange1) * (n1.times || 1) * suiteMul * termMul * rvKeyMul * xExpectedMul;
   const isAoe = def.target === 'all';
   const effDmgGain = (dmg1 - dmg0) * (isAoe ? 1.55 : 1);
   if (timesGain > 0) add(timesGain * 20, `+${timesGain} Hit`);
   if (effDmgGain > 0) {
     const perHitDelta = Math.round((n1.dmg || 0) - (n0.dmg || 0));
     const dmgLabel =
-      def.cost === 'X' && perHitDelta > 0 ? `+${perHitDelta}/X Dmg` : `+${Math.round(dmg1 - dmg0)} Dmg`;
+      def.cost === 'X' && perHitDelta > 0
+        ? `+${perHitDelta}/X Dmg`
+        : id === 'nt_term' && perHitDelta > 0
+          ? `+${perHitDelta}/Hit Dmg`
+          : `+${Math.round(dmg1 - dmg0)} Dmg`;
     add(Math.min(def.cost === 'X' ? 32 : 26, effDmgGain * 1.35), dmgLabel);
   }
 
@@ -130,7 +166,7 @@ export function scoreCardUpgrade(cardInput, profile, S, opts = {}) {
   const weakGain = (n1.weak || 0) - (n0.weak || 0);
   if (weakGain > 0) add(weakGain * 7, `+${weakGain} Weak`);
 
-  const confuseGain = (n1.confuse || 0) - (n0.confuse || 0);
+  const confuseGain = ((n1.confuse || 0) + (n1.conf || 0)) - ((n0.confuse || 0) + (n0.conf || 0));
   if (confuseGain > 0) add(confuseGain * 18, `+${confuseGain} Confuse`);
 
   const errGain = (n1.err || 0) - (n0.err || 0);
@@ -257,6 +293,9 @@ export function scoreCardRemove(cardInput, profile, S, opts = {}) {
         (profile.isSideAlameda &&
           (id === 'fc_proof' || id === 'fc_live' || id === 'fc_time' || id === 'fc_archive' || id === 'fc_debunk' || id === 'fc_seen')))) ||
     ((id === 'drop' || id === 'raii') && profile.exhaust === 0) ||
+    (id === 'bl_skip' && (profile.noJunk || (!profile.hasCh4SoftJunk && !profile.hasJunkMakers && profile.junks === 0))) ||
+    (id === 'bl_dns' && (!profile.isCh4 || profile.noJunk)) ||
+    (id === 'rv_replay' && !profile.isCh4) ||
     (normRmId === 'dk_highbeam' && profile.vulns === 0) ||
     (normRmId === 'dk_generator' && (!profile.isDark || profile.infLight))
   ) {

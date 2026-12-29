@@ -12,6 +12,7 @@ const SUITES = [
   { id: '05c-auto-ch3-ops-realtime', load: () => import('./tests/05c-auto-ch3-ops-realtime.mjs') },
   { id: '05d-ordering-trace', load: () => import('./tests/05d-ordering-trace.mjs') },
   { id: '05e-combo-planner', load: () => import('./tests/05e-combo-planner.mjs') },
+  { id: '05f-auto-ch4', load: () => import('./tests/05f-auto-ch4.mjs') },
   { id: '06-advisor', load: () => import('./tests/06-advisor.mjs') },
   { id: '07-coop', load: () => import('./tests/07-coop.mjs') },
   { id: '08-overlay', load: () => import('./tests/08-overlay.mjs') },

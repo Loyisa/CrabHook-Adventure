@@ -5,6 +5,8 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
     enemyKind,
     stripsBlock,
     cracksShellInstant,
+    getCardTotalHits,
+    simBargainKill,
     getEnemyThreat,
     willEnemyRevive,
     canMissTarget,
@@ -42,6 +44,8 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
   let unlocksDeadlockCard = false;
   let cracksIndieShell = false;
   let cracksWrapperShell = false;
+  let breaksLeaderBlock = false;
+  let triggersCeoOaKill = false;
   let flinchesSniper = false;
   let breaksSniperCombo = false;
   let breaksTurret = false;
@@ -132,6 +136,51 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
     if (effTimes > 0) mateRageExtraDmg += 3 * effTimes;
   };
   const imminentThreatOf = e => (isImminentFoe(e) ? getEnemyThreat(b, e) : 0);
+  const normDefId = helpers.normCardId(def.id);
+  const totalCardHits = getCardTotalHits(b, card, def, stats, junkCount, rawCost, handJunkCount);
+  // Direct `damage(..., { raw: true })` cards bypass `hit()`, so they trigger 0 `thorns` and 0 `leader.attacked` recoil!
+  const isDirectRawCardFor = foe =>
+    Boolean(
+      normDefId === 'ad_flash' ||
+        def.id === 'st_halving' ||
+        (def.id === 'ad_uninstall' && foe?.def?.minion) ||
+        (def.id === 'rv_key' && foe && !foe.def?.boss && foe.hp <= (foe.maxHp || foe.hp) * 0.3 && !(foe.st?.shell > 0))
+    );
+  const isRawAttackFor = foe =>
+    Boolean(
+      isDirectRawCardFor(foe) ||
+        (b.player?.st?.rooted && (def.type === 'attack' || stats.dmg != null))
+    );
+  const canKillEnemyWithDmg = (foe, dmg, preBlk, preShell) => {
+    if (!foe || foe.def?.ultra) return false;
+    return simBargainKill(foe, dmg, preBlk, preShell, totalCardHits);
+  };
+  const leaderRecoilFor = (foe, dmg, preBlk) => {
+    // `leader.attacked` runs inside `hit()` AFTER `damage()` deducts block:
+    // - Direct raw cards bypass `hit()` -> 0 recoil.
+    // - Under `rooted`, `damage()` skips block so `leader.block` stays > 0 -> ALWAYS takes 3 flat recoil!
+    // - When `!rooted`, breaking `leader.block` to 0 (`dmg >= preBlk`) takes 0 recoil; leaving block > 0 takes 3!
+    if (!foe || foe.id !== 'leader' || (foe.block || 0) <= 0 || dmg <= 0 || isDirectRawCardFor(foe)) return 0;
+    if (b.player?.st?.rooted) return 3 * thornsHitsPerFoe;
+    return preBlk > 0 && dmg < preBlk ? 3 * thornsHitsPerFoe : 0;
+  };
+  const preDefenseFor = foe => {
+    if (!foe) return { preBlk: 0, preShell: 0 };
+    if (isRawAttackFor(foe) || cracksShellInstant(def.id)) return { preBlk: 0, preShell: 0 };
+    if (def.id === 'rv_hook') {
+      const steal = stats.steal || 8;
+      const b0 = foe.block || 0;
+      const s0 = foe.st?.shell || 0;
+      const bRem = Math.max(0, b0 - steal);
+      const sRem = Math.max(0, s0 - Math.max(0, steal - b0));
+      return { preBlk: bRem, preShell: sRem };
+    }
+    if (def.id === 'rv_unpack') {
+      return { preBlk: foe.block || 0, preShell: Math.max(0, (foe.st?.shell || 0) - (stats.shell || 18)) };
+    }
+    if (stripsBlock(def.id)) return { preBlk: 0, preShell: foe.st?.shell || 0 };
+    return { preBlk: foe.block || 0, preShell: foe.st?.shell || 0 };
+  };
   if (!hasJsonBug) {
     if (def.id === 'ds_chan') {
       // `ds_chan` has `target: 'all'` in card data, but actually hits `times` (4) RANDOM alive enemies total!
@@ -173,10 +222,12 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
       for (const e of alive) {
         const d = estimateCardDamage(b, card, def, stats, e, junkCount, rawCost, handJunkCount);
         totalDmg += d;
-        if (e.st?.thorns && d > 0) recoilRaw += e.st.thorns * thornsHitsPerFoe;
-        if (e.id === 'redis' && !e.hole && e.block > 0 && d >= e.block) recoilRaw += 8;
+        const { preBlk, preShell } = preDefenseFor(e);
+        if (e.st?.thorns && d > 0 && !isDirectRawCardFor(e)) recoilRaw += e.st.thorns * thornsHitsPerFoe;
+        recoilRaw += leaderRecoilFor(e, d, preBlk);
+        if (e.id === 'redis' && !e.hole && e.block > 0 && !isRawAttackFor(e) && !stripsBlock(def.id) && d >= e.block) recoilRaw += 8;
         const kind = enemyKind(e);
-        if (!e.def?.ultra && d >= e.hp + (e.block || 0) + (e.st?.shell || 0)) {
+        if (canKillEnemyWithDmg(e, d, preBlk, preShell)) {
           if (willEnemyRevive(b, e)) {
             if (e.def?.zombie) {
               triggersUnrisenZombieRevive = true;
@@ -203,7 +254,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
             breaksLungeCombo = true;
           }
           if (e.id === 'sniper' && (e.key === 'shot' || e === sniperShootingFoe)) {
-            const hpDmg = Math.max(0, d - (stripsBlock(def.id) ? 0 : (e.block || 0)));
+            const hpDmg = Math.max(0, d - preBlk);
             if ((e.took || 0) + hpDmg >= sniperFlinchThreshold) {
               flinchesSniper = true;
               killedThreatDmg += imminentThreatOf(e);
@@ -212,12 +263,18 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
             }
           }
           if (e.def?.hang && d > 0) focusesTurret = true;
-          if ((kind === 'indie' || kind === 'spcx') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
-            cracksIndieShell = true;
-            killedThreatDmg += imminentThreatOf(e);
-          }
-          if ((kind === 'wrapper' || kind === 'riot') && e.st?.shell > 0 && d >= (e.block || 0) + e.st.shell) {
-            cracksWrapperShell = true;
+          if (!isRawAttackFor(e)) {
+            if (e.id === 'leader' && e.block > 0 && d >= e.block) {
+              breaksLeaderBlock = true;
+              killedThreatDmg += imminentThreatOf(e);
+            }
+            if ((kind === 'indie' || kind === 'spcx' || kind === 'gradle' || kind === 'webview') && e.st?.shell > 0 && d >= preBlk + preShell) {
+              cracksIndieShell = true;
+              killedThreatDmg += imminentThreatOf(e);
+            }
+            if ((kind === 'wrapper' || kind === 'riot' || kind === 'wall') && e.st?.shell > 0 && d >= preBlk + preShell) {
+              cracksWrapperShell = true;
+            }
           }
           if (kind === 'loopagent' && (e.st?.loopn || 1) >= 2) {
             const hpDmg = Math.max(0, d - (stripsBlock(def.id) ? 0 : (e.block || 0)));
@@ -243,6 +300,20 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
           if (mate) addMateRage(e);
         }
       }
+      // CEO `mateDown`: killing all remaining `legal` + `finance` triggers `slip` raw damage on `ceo`!
+      const ceoAlive = alive.find(e => e.id === 'ceo' && !deadSet.has(e) && (e.st?.slip || 0) > 0);
+      if (ceoAlive) {
+        const auditors = alive.filter(e => e.id === 'legal' || e.id === 'finance');
+        if (auditors.length > 0 && auditors.every(a => deadSet.has(a))) {
+          triggersCeoOaKill = true;
+          if ((ceoAlive.st.slip || 0) >= ceoAlive.hp) {
+            deadSet.add(ceoAlive);
+            deadCnt++;
+            killsNonMinion = true;
+            killedThreatDmg += imminentThreatOf(ceoAlive);
+          }
+        }
+      }
       if (aliveCites.length > 0 && deadCites >= aliveCites.length) killsLastCite = true;
       const hasBossNonMinion = !isPurgeBoss && alive.some(e => !e.def?.minion);
       if (deadCnt >= alive.length || (hasBossNonMinion && alive.every(e => deadSet.has(e) || e.def?.minion))) clearsCurrentWave = true;
@@ -257,20 +328,17 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
           others.length;
         totalDmg += Math.round(avgOther);
       }
-      if (targetObj?.st?.thorns && totalDmg > 0) {
+      const rawTarget = isRawAttackFor(targetObj);
+      const { preBlk, preShell } = preDefenseFor(targetObj);
+      if (targetObj?.st?.thorns && totalDmg > 0 && !isDirectRawCardFor(targetObj)) {
         recoilRaw += targetObj.st.thorns * thornsHitsPerFoe;
       }
-      if (targetObj?.id === 'redis' && !targetObj.hole && targetObj.block > 0 && !stripsBlock(def.id) && primaryDmg >= targetObj.block) {
+      recoilRaw += leaderRecoilFor(targetObj, primaryDmg, preBlk);
+      if (targetObj?.id === 'redis' && !targetObj.hole && targetObj.block > 0 && !rawTarget && !stripsBlock(def.id) && primaryDmg >= preBlk && preBlk > 0) {
         recoilRaw += 8;
       }
       const targetKind = enemyKind(targetObj);
-      const effHp =
-        cracksShellInstant(def.id)
-          ? (targetObj?.hp || 0)
-          : stripsBlock(def.id)
-            ? (targetObj?.hp || 0) + (targetObj?.st?.shell || 0)
-            : (targetObj?.hp || 0) + (targetObj?.block || 0) + (targetObj?.st?.shell || 0);
-      if (targetObj && !targetObj.def?.ultra && !targetCanMiss && primaryDmg >= effHp) {
+      if (targetObj && !targetObj.def?.ultra && !targetCanMiss && canKillEnemyWithDmg(targetObj, primaryDmg, preBlk, preShell)) {
         if (willEnemyRevive(b, targetObj)) {
           if (targetObj.def?.zombie) {
             triggersUnrisenZombieRevive = true;
@@ -286,9 +354,30 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
           if (targetObj.def?.hang) breaksTurret = true;
           const th = getEnemyThreat(b, targetObj);
           if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(targetObj); }
+          // Check CEO `mateDown` OA kill when killing the last `legal`/`finance`!
+          const ceoAlive = alive.find(e => e.id === 'ceo' && e !== targetObj && (e.st?.slip || 0) > 0);
+          let ceoDiesToo = false;
+          if (ceoAlive && (targetObj.id === 'legal' || targetObj.id === 'finance')) {
+            const remAuditors = alive.filter(e => e !== targetObj && (e.id === 'legal' || e.id === 'finance'));
+            if (remAuditors.length === 0) {
+              triggersCeoOaKill = true;
+              if ((ceoAlive.st.slip || 0) >= ceoAlive.hp) {
+                ceoDiesToo = true;
+                killsNonMinion = true;
+                killedThreatDmg += imminentThreatOf(ceoAlive);
+              }
+            }
+          }
           const hasBossNonMinion = !isPurgeBoss && alive.some(e => !e.def?.minion);
-          if (alive.length === 1 || (hasBossNonMinion && alive.every(e => e === targetObj || e.def?.minion))) clearsCurrentWave = true;
-          else addMateRage(targetObj);
+          if (
+            alive.length === 1 ||
+            (ceoDiesToo && alive.every(e => e === targetObj || e === ceoAlive || e.def?.minion)) ||
+            (hasBossNonMinion && alive.every(e => e === targetObj || e.def?.minion))
+          ) {
+            clearsCurrentWave = true;
+          } else {
+            addMateRage(targetObj);
+          }
         }
       } else if (targetObj && !targetCanMiss) {
         if (targetObj.st?.lunge > 0 && primaryDmg >= targetObj.st.lunge) {
@@ -298,7 +387,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
           breaksLungeCombo = true;
         }
         if (targetObj.id === 'sniper' && (targetObj.key === 'shot' || targetObj === sniperShootingFoe)) {
-          const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
+          const hpDmg = Math.max(0, primaryDmg - preBlk);
           if ((targetObj.took || 0) + hpDmg >= sniperFlinchThreshold) {
             flinchesSniper = true;
             killedThreatDmg += imminentThreatOf(targetObj);
@@ -307,23 +396,36 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
           }
         }
         if (targetObj.def?.hang && primaryDmg > 0) focusesTurret = true;
-        const preShellBlock = stripsBlock(def.id) ? 0 : (targetObj.block || 0);
-        if ((targetKind === 'indie' || targetKind === 'spcx') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
-          cracksIndieShell = true;
-          killedThreatDmg += imminentThreatOf(targetObj);
-        }
-        if ((targetKind === 'wrapper' || targetKind === 'riot') && targetObj.st?.shell > 0 && (cracksShellInstant(def.id) || primaryDmg >= preShellBlock + targetObj.st.shell)) {
-          cracksWrapperShell = true;
+        if (!rawTarget) {
+          if (targetObj.id === 'leader' && targetObj.block > 0 && (preBlk === 0 || primaryDmg >= preBlk)) {
+            breaksLeaderBlock = true;
+            killedThreatDmg += imminentThreatOf(targetObj);
+          }
+          if (
+            (targetKind === 'indie' || targetKind === 'spcx' || targetKind === 'gradle' || targetKind === 'webview') &&
+            targetObj.st?.shell > 0 &&
+            (cracksShellInstant(def.id) || preShell === 0 || primaryDmg >= preBlk + preShell)
+          ) {
+            cracksIndieShell = true;
+            killedThreatDmg += imminentThreatOf(targetObj);
+          }
+          if (
+            (targetKind === 'wrapper' || targetKind === 'riot' || targetKind === 'wall') &&
+            targetObj.st?.shell > 0 &&
+            (cracksShellInstant(def.id) || preShell === 0 || primaryDmg >= preBlk + preShell)
+          ) {
+            cracksWrapperShell = true;
+          }
         }
         if (targetKind === 'loopagent' && (targetObj.st?.loopn || 1) >= 2) {
-          const hpDmg = Math.max(0, primaryDmg - (targetObj.block || 0));
+          const hpDmg = Math.max(0, primaryDmg - preBlk);
           if ((targetObj.took || 0) + hpDmg >= 15) {
             resetsLoopAgent = true;
             if (targetObj.key === 'sorry' && isImminentFoe(targetObj)) killedThreatDmg += 3 * ((targetObj.st.loopn || 1) - 1);
           }
         }
         if (targetObj.id === 'mysql' && (targetObj.scan ?? 0) >= 0 && (targetObj.key === 'out' || getEnemyThreat(b, targetObj) >= 20)) {
-          const hpDmg = Math.max(0, primaryDmg - (stripsBlock(def.id) ? 0 : (targetObj.block || 0)));
+          const hpDmg = Math.max(0, primaryDmg - preBlk);
           if ((targetObj.scan || 0) + hpDmg >= 26) {
             interruptsMysql = true;
             killedThreatDmg += imminentThreatOf(targetObj);
@@ -331,8 +433,8 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
         }
         if (targetObj.id === 'stim' && primaryDmg > 0) addStimRage(targetObj, primaryDmg, stimHitsPerFoe);
         if (targetObj.id === 'crop' && primaryDmg > 0) addCropQuoteRage(targetObj, primaryDmg, stimHitsPerFoe);
-        if (targetKind === 'clonecrab' && unsplitCloneCrab && targetObj.hp >= 6 && (stats.times || 1) === 1) {
-          const hpAfter = targetObj.hp - Math.max(0, primaryDmg - (targetObj.block || 0));
+        if ((targetKind === 'clonecrab' || targetKind === 'fragment') && !targetObj.copy && (unsplitCloneCrab || targetKind === 'fragment') && targetObj.hp >= 6 && (stats.times || 1) === 1 && def.id !== 'nt_term') {
+          const hpAfter = targetObj.hp - Math.max(0, primaryDmg - preBlk);
           if (hpAfter < 6) preventsCloneSplit = true;
         }
       }
@@ -411,6 +513,8 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
     unlocksDeadlockCard,
     cracksIndieShell,
     cracksWrapperShell,
+    breaksLeaderBlock,
+    triggersCeoOaKill,
     flinchesSniper,
     breaksSniperCombo,
     breaksTurret,

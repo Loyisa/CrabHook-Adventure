@@ -192,6 +192,7 @@ export function createAutoBattleHarness() {
       const base = c.up && def.up?.cost != null ? def.up.cost : def.cost;
       if (base === 'X') return c.free ? 0 : 'X';
       if (c.free) return 0;
+      if (def.late) return Math.max(1, base - (c.disc || 0) - Math.max(0, (this.turn || 1) - 1));
       const n2Extra = c.bugs?.includes('n2') ? (this.playedThisTurn || 0) : 0;
       const eff = Math.max(0, base + n2Extra);
       if (typeof base === 'number' && eff >= 2 && this.has('usb') && !this.flags.usb) return 0;

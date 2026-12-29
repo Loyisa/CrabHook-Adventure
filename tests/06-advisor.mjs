@@ -1598,9 +1598,188 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   };
   const v15VendScan = scanActiveChoices(mkDoc([v15VendModal]), new Map(), { slots: { A1: { kind: 'card', id: 'bankrupt', price: 38, poor: false } } });
   assert.deepEqual(v15VendScan?.entries.map(e => e.id), ['bankrupt'], 'V15 Vending scan ignores .btn.hot.swap button cleanly');
+
+  // V16 Chapter 4 AGI Advisor: new cards, `r4_*` relics, bug fixes (`rv_mitm` upgrade cap, `rv_inject` n.conf, `bl_skip`, `nt_release` late),
+  // Python campfire (`移除一张牌`), and Smart Vending `看广告` hotspot exclusion!
+  Object.assign(advCards, {
+    ad_root: { id: 'ad_root', ch: 4, type: 'power', target: 'self', cost: 2, rarity: 'rare', school: 'adb', kw: [], n: {}, up: { cost: 1 } },
+    ad_unlock: { id: 'ad_unlock', ch: 4, type: 'power', target: 'self', cost: 2, rarity: 'legendary', school: 'adb', kw: [], n: { v: 1 }, up: { cost: 1 } },
+    bl_skip: { id: 'bl_skip', ch: 4, type: 'skill', target: 'self', cost: 0, rarity: 'uncommon', school: 'filt', pick: true, kw: [], n: { en: 1 }, up: { en: 2 } },
+    bl_dns: { id: 'bl_dns', ch: 4, type: 'power', target: 'self', cost: 1, rarity: 'rare', school: 'filt', kw: [], n: { v: 3 }, up: { v: 5 } },
+    rv_mitm: { id: 'rv_mitm', ch: 4, type: 'power', target: 'self', cost: 1, rarity: 'epic', school: 'rev', kw: [], n: { v: 50 }, up: { v: 80 } },
+    rv_inject: { id: 'rv_inject', ch: 4, type: 'skill', target: 'enemy', cost: 1, rarity: 'rare', school: 'rev', kw: ['exhaust'], n: { conf: 2 }, up: { conf: 3 } },
+    rv_replay: { id: 'rv_replay', ch: 4, type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'rev', kw: ['exhaust'], n: {}, up: { cost: 0 } },
+    nt_term: { id: 'nt_term', ch: 4, type: 'attack', target: 'enemy', cost: 1, rarity: 'epic', school: 'nat', kw: [], n: { dmg: 4 }, up: { dmg: 6 } },
+    nt_release: { id: 'nt_release', ch: 4, type: 'attack', target: 'enemy', cost: 4, late: true, rarity: 'legendary', school: 'nat', kw: [], n: { dmg: 40 }, up: { dmg: 52 } },
+    dirty_verify: { id: 'dirty_verify', ch: 4, soft: true, type: 'junk', target: 'self', cost: 1, rarity: 'junk', school: 'soft', kw: ['exhaust'], n: {} },
+  });
+  Object.assign(advRelics, {
+    usb: { rarity: 'rare' },
+    r4_mirror: { rarity: 'ch4' },
+    r4_battery: { rarity: 'ch4' },
+    r4_adblock: { rarity: 'ch4' },
+    r4_oldphone: { rarity: 'ch4' },
+    r4_jailkey: { rarity: 'ch4' },
+    r4_mouse: { rarity: 'ch4' },
+  });
+
+  // 1) `rv_mitm` upgrade (`v: 50 -> 80`) does NOT overflow to 99 via `vGain * 14 = +420`; `-1 Cost` `ad_unlock` beats it!
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 4, relics: ['usb'], beaten: [],
+    deck: [{ id: 'rv_mitm' }, { id: 'ad_unlock' }, { id: 'rv_inject' }, { id: 'nt_term' }, { id: 'bl_skip' }],
+  };
+  advState.world.s.foes = [{ id: 'wall', ids: ['wall'], ai: 'blocker', dead: false }];
+  const ch4Ups = advApi.evaluatePicks('upgrade', [{ id: 'rv_mitm' }, { id: 'ad_unlock' }, { id: 'rv_inject' }, { id: 'nt_term' }]);
+  assert.equal(ch4Ups.best.id, 'ad_unlock', 'ranks -1 Cost Legendary ad_unlock ahead of rv_mitm (fixes vGain*14=+420 overflow)');
+  assert.ok(ch4Ups.results[0].reasons.includes('+30% MITM'), 'labels rv_mitm upgrade as +30% MITM');
+  assert.ok(ch4Ups.results[2].reasons.includes('+1 Confuse'), 'rv_inject upgrade reads V16 n.conf field');
+  assert.ok(ch4Ups.results[3].reasons.includes('+2/Hit Dmg'), 'nt_term upgrade accounts for multi-hit scaling');
+
+  // 2) `ad_root` duplicate non-stacking power penalized; `nt_release` (`late: true`) does NOT get `usb` 2E+ relic synergy; `bl_skip` not counted as unconditional zeroEnergyCard
+  advState.run.deck = [{ id: 'ad_root' }, { id: 'bl_skip' }, { id: 'println' }];
+  const ch4Picks = advApi.evaluatePicks('card', [{ id: 'ad_root' }, { id: 'nt_release' }]);
+  assert.equal(ch4Picks.profile.zeroEnergyCards, 0, 'bl_skip (requires junk in hand) is NOT counted as unconditional zeroEnergyCard');
+  assert.ok(ch4Picks.results[0].reasons.includes('Duplicate'), 'penalizes duplicate non-stackable ad_root');
+  assert.ok(!ch4Picks.results[1].reasons.includes('2E+ Relic'), 'nt_release (late:true) does NOT receive bogus usb 2E+ Relic bonus');
+
+  // 3) Ch4-gated cards & relics penalized outside Ch4 / in realtime mode; `r4_jailkey` boosted vs `wall` starting shell, penalized when `ad_root` is owned!
+  advState.run.deck = [{ id: 'bl_skip' }, { id: 'println' }];
+  const ch4RelicEval = advApi.evaluatePicks('relic', ['r4_jailkey', 'r4_mouse']);
+  assert.equal(ch4RelicEval.best.id, 'r4_jailkey', 'ranks r4_jailkey ahead of r4_mouse when wall has starting shell and no ad_root');
+  assert.ok(ch4RelicEval.results[0].reasons.includes('-30% Start Shell'), 'credits r4_jailkey vs starting-shell wall');
+  advState.run.deck = [{ id: 'ad_root' }, { id: 'println' }];
+  const ch4JailWithRoot = advApi.evaluatePicks('relic', ['r4_jailkey']);
+  assert.ok(ch4JailWithRoot.results[0].reasons.includes('Have ad_root'), 'penalizes r4_jailkey when ad_root already pierces all shell');
+
+  // 3b) V17 AGI scoring fixes: `vGain` split (`rv_replay` > `bl_dns`, `godMode` lowers `bl_dns`/`rv_mitm`), no bogus `Eats Thorns` on `nt_term`,
+  //     `ad_sideload` cardGen bonus, `rv_patch` high-cost synergy, `ad_flash`/`rv_key` shell tags, 2nd `bl_dns` penalty, discounted `shop_upgrade`!
+  Object.assign(advCards, {
+    ad_sideload: { id: 'ad_sideload', ch: 4, type: 'skill', target: 'self', cost: 1, rarity: 'rare', school: 'adb', kw: ['exhaust'], n: { cards: 2 }, up: { cards: 3 } },
+    ad_flash: { id: 'ad_flash', ch: 4, type: 'attack', target: 'enemy', cost: 2, rarity: 'epic', school: 'adb', kw: [], n: { dmg: 18 }, up: { dmg: 24 } },
+    rv_patch: { id: 'rv_patch', ch: 4, type: 'skill', target: 'self', cost: 1, rarity: 'uncommon', school: 'rev', pick: true, kw: [], n: {}, up: { cost: 0 } },
+    rv_key: { id: 'rv_key', ch: 4, type: 'attack', target: 'enemy', cost: 2, rarity: 'legendary', school: 'rev', kw: [], n: { dmg: 14 }, up: { dmg: 19 } },
+  });
+  advState.run = {
+    hp: 65, maxHp: 75, gold: 80, ch: 4, relics: [], beaten: [],
+    deck: [{ id: 'bl_dns' }, { id: 'rv_replay' }, { id: 'nt_release' }, { id: 'println' }],
+  };
+  advState.world.s.foes = [
+    { id: 'wall', ids: ['wall'], ai: 'blocker', dead: false },
+    { id: 'leader', ids: ['leader'], ai: 'boss', dead: false },
+  ];
+  const dnsVsReplayUp = advApi.evaluatePicks('upgrade', [{ id: 'bl_dns' }, { id: 'rv_replay' }]);
+  assert.equal(dnsVsReplayUp.best.id, 'rv_replay', 'upgradeRemove ranks -1 Cost rv_replay ahead of +2 Block/T bl_dns');
+  assert.ok(dnsVsReplayUp.results[0].reasons.includes('+2 Block/T'), 'labels bl_dns vGain upgrade as +2 Block/T instead of bloated +28 Power');
+
+  const ch4CardChecks = advApi.evaluatePicks('card', [
+    { id: 'nt_term' },
+    { id: 'ad_sideload' },
+    { id: 'rv_patch' },
+    { id: 'ad_flash' },
+    { id: 'rv_key' },
+    { id: 'bl_dns' },
+  ]);
+  assert.ok(!ch4CardChecks.results[0].reasons.includes('Eats Thorns'), 'nt_term does NOT receive factually wrong Eats Thorns penalty');
+  assert.ok(ch4CardChecks.results[1].reasons.includes('Free Ch4 Cards'), 'ad_sideload receives Free Ch4 Cards bonus');
+  assert.ok(ch4CardChecks.results[2].reasons.includes('0-Cost Bomb'), 'rv_patch receives 0-Cost Bomb synergy with nt_release in deck');
+  assert.ok(!ch4CardChecks.results[3].reasons.includes('Breaks Shell'), 'ad_flash does NOT double-count Breaks Shell on top of Pierces Shell');
+  assert.ok(!ch4CardChecks.results[4].reasons.includes('Breaks Shell'), 'rv_key does NOT receive bogus Breaks Shell bonus');
+  assert.ok(ch4CardChecks.results[5].reasons.includes('Once/Turn Only'), '2nd bl_dns receives Once/Turn Only duplicate penalty');
+
+  const fullPriceUp = advApi.evaluatePicks('mixed', [{ id: 'shop_upgrade', kind: 'service', price: 55 }], { shop: true }).results[0].score;
+  const discPriceUp = advApi.evaluatePicks('mixed', [{ id: 'shop_upgrade', kind: 'service', price: 33 }], { shop: true }).results[0].score;
+  assert.ok(discPriceUp > fullPriceUp, 'discounted Ch4 shop_upgrade (33G) scores higher than full-price (55G)');
+
+  advState.run = { hp: 65, maxHp: 75, gold: 80, ch: 3, side: 'alameda', relics: [], beaten: [], deck: [{ id: 'println' }] };
+  const rtBattery = advApi.evaluatePicks('relic', ['r4_battery', 'r4_adblock', 'r4_mirror']);
+  assert.equal(rtBattery.best.id, 'r4_mirror', 'prefers Turn-1 draw r4_mirror over non-triggering r4_battery & Ch4-only r4_adblock in Side Alameda');
+  assert.ok(rtBattery.results[0].reasons.includes('No End-Turn'), 'penalizes r4_battery in real-time mode');
+  assert.ok(rtBattery.results[1].reasons.includes('Ch4 Only'), 'penalizes Ch4-only r4_adblock outside Ch4');
+
+  // 4) Ch4 Python Campfire (`删牌 移除一张牌`) matches `camp_remove` in `scanActiveChoices`!
+  const pyCampModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === '.choices > button'
+        ? [
+            { disabled: false, textContent: '休息 回复一半生命' },
+            { disabled: false, textContent: '删牌 移除一张牌' },
+          ]
+        : [],
+  };
+  const pyCampScan = scanActiveChoices(mkDoc([pyCampModal]), new Map());
+  assert.deepEqual(
+    pyCampScan?.entries.map(e => e.id),
+    ['camp_heal', 'camp_remove'],
+    'V16 Ch4 Python campfire detects both 休息 (camp_heal) and 删牌 移除一张牌 (camp_remove)'
+  );
+
+  // 5) V17 Ch4 Smart Vending detects free `看广告` button as `adBtn` (hidden once `stock.off > 0`) and skips `unavailable` dead job slots!
+  const adHotBtn = { disabled: false, classList: mkClassList('hot'), getAttribute: a => (a === 'aria-label' ? '看广告' : '') };
+  const deadUpHotBtn = { disabled: false, classList: mkClassList('hot'), getAttribute: a => (a === 'aria-label' ? '升级 Code Review' : '') };
+  const ch4VendModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal vend'),
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === 'button.hot:not(.key)' ? [adHotBtn, a1Btn, deadUpHotBtn] : []),
+  };
+  const ch4VendScan = scanActiveChoices(mkDoc([ch4VendModal]), new Map(), {
+    off: 0,
+    slots: {
+      A1: { kind: 'card', id: 'ad_unlock', price: 72, poor: false },
+      up: { kind: 'service', id: 'shop_upgrade', price: 55, poor: false, unavailable: true },
+    },
+  });
+  assert.deepEqual(ch4VendScan?.entries.map(e => e.id), ['ad_unlock'], 'V17 Smart Vending skips unavailable up slot while keeping A1');
+  assert.equal(ch4VendScan?.adBtn, adHotBtn, 'V17 Smart Vending surfaces free 看广告 hotspot as adBtn when stock.off is 0');
+  const ch4VendUsedAd = scanActiveChoices(mkDoc([ch4VendModal]), new Map(), {
+    off: 7,
+    slots: { A1: { kind: 'card', id: 'ad_unlock', price: 50, poor: false } },
+  });
+  assert.equal(ch4VendUsedAd?.adBtn, null, 'V17 Smart Vending hides FREE AD prompt once stock.off discount is already applied');
+
+  // 6) V17 fullscreen `#settings` overlay (without `.modal`) suppresses background modal pills!
+  const v17SettingsDoc = {
+    querySelector: sel => (sel === '#settings' ? { id: 'settings', hidden: false, style: {} } : null),
+    querySelectorAll: sel => (sel === '.modal' ? [pyCampModal] : []),
+  };
+  assert.equal(scanActiveChoices(v17SettingsDoc, new Map()), null, 'V17 #settings fullscreen dialog suppresses background Advisor pills');
+
+  // 7) V17 inline Vending Bench matches real `button.btn:not(.go)` cancel button!
+  const vendCancelBtn = { textContent: '先不用', disabled: false, classList: mkClassList('btn') };
+  const vendBenchModal = {
+    hidden: false,
+    style: {},
+    classList: mkClassList('modal vend picking'),
+    querySelector: sel =>
+      sel === 'section.bench'
+        ? {
+            querySelector: s =>
+              s === 'h3'
+                ? { textContent: '升级' }
+                : s === 'button.go'
+                  ? { textContent: '升级 Code Review' }
+                  : s === 'button.btn:not(.go), button.ghost'
+                    ? vendCancelBtn
+                    : null,
+            querySelectorAll: s =>
+              s === 'button.card[data-id]'
+                ? [{ disabled: false, classList: mkClassList('card'), getAttribute: a => (a === 'data-id' ? 'println' : ''), querySelector: () => null, querySelectorAll: () => [] }]
+                : [],
+          }
+        : null,
+    querySelectorAll: () => [],
+  };
+  const vendBenchScan = scanActiveChoices(mkDoc([vendBenchModal]), new Map());
+  assert.equal(vendBenchScan?.skipBtn, vendCancelBtn, 'V17 inline vending bench locates button.btn:not(.go) cancel button');
+
   advState.world.s.foes = [];
   advState.wv = null;
 
-  console.log('  [PASS] all 274 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Anti-Bloat Skip) assertions passed!');
+  console.log('  [PASS] all 304 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / Anti-Bloat Skip) assertions passed!');
 }
 }

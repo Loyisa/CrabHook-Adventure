@@ -8,8 +8,8 @@
 import { enemyKind, normCardId, stripsBlock, cracksShellInstant } from '../../cards/meta.js';
 import { computeSelfHpCosts } from '../core/survival.js';
 
-const CONDITIONAL_ENERGY = new Set(['later', 'dk_shutdown', 'dk_nap', 'ds_upper', 'op_last']);
-const ORDER_SENSITIVE_ATTACKS = new Set(['fork_army', 'op_chain', 'op_breath', 'op_pop', 'op_back', 'op_order', 'op_rush', 'op_last', 'drop', 'raii', 'bench', 'st_halving', 't_slam', 't_switch']);
+const CONDITIONAL_ENERGY = new Set(['later', 'dk_shutdown', 'dk_nap', 'ds_upper', 'op_last', 'nt_offline', 'bl_skip']);
+const ORDER_SENSITIVE_ATTACKS = new Set(['fork_army', 'op_chain', 'op_breath', 'op_pop', 'op_back', 'op_order', 'op_rush', 'op_last', 'drop', 'raii', 'bench', 'st_halving', 't_slam', 't_switch', 'nt_term', 'rv_hook', 'rv_unpack']);
 const MAX_LETHAL_DEPTH = 4;
 const MAX_LETHAL_NODES = 120;
 const MAX_INT_DEPTH = 3;
@@ -17,7 +17,14 @@ const MAX_INT_NODES = 80;
 const MAX_POOL_SIZE = 8;
 
 function isLethalSafeEnemy(e) {
-  return !(e.def?.ultra || e.id === 'deepfake' || e.id === 'deepfake_x' || (e.id === 'uturn' && (e.st?.flip || 0) > 0));
+  return !(
+    e.def?.ultra ||
+    e.id === 'deepfake' ||
+    e.id === 'deepfake_x' ||
+    e.id === 'bargain' ||
+    (e.id === 'ceo' && (e.st?.oa || 0) > 0) ||
+    (e.id === 'uturn' && (e.st?.flip || 0) > 0)
+  );
 }
 
 function isOpsBossOrElite(e) {
@@ -53,6 +60,7 @@ function makeSimBattle(b, state, init) {
       craft: state.craft,
       liq: state.liq,
       blame: state.blame,
+      rooted: state.rooted,
     },
   };
   simB.flags = {
@@ -125,6 +133,9 @@ function getSimStats(b, entry, state, init) {
     cloneIfNeeded();
     out.block = (out.block || 0) + (out.per || 3) * state.exhaustDelta;
   } else if (def.id === 'fork_army' && state.playedThisTurn !== init.playedThisTurn) {
+    cloneIfNeeded();
+    out.times = state.playedThisTurn + 1;
+  } else if (def.id === 'nt_term' && state.playedThisTurn !== init.playedThisTurn) {
     cloneIfNeeded();
     out.times = state.playedThisTurn + 1;
   } else if (def.id === 'op_chain' && state.hitsThisTurn !== init.hitsThisTurn) {
@@ -200,7 +211,8 @@ function getSimCardCost(b, entry, state, init) {
   if (state.allFree || state.freeOrderPoolIdx === entry._poolIdx) return 0;
   if (entry.rawCost === 'X') return state.energy > 0 ? state.energy : Infinity;
   const c = getSimCardRawCost(entry, state, init);
-  if (init.hasUsb && !state.usbUsed && c >= 2) return 0;
+  // `late: true` cards (`nt_release`) return early in `BattleEngine.cost()` BEFORE checking `usb`!
+  if (!entry.def.late && init.hasUsb && !state.usbUsed && c >= 2) return 0;
   return c;
 }
 
@@ -217,6 +229,7 @@ function buildEnemySnap(b, helpers, e) {
     riir: e.st?.riir || 0,
     pride: e.st?.pride || 0,
     peg: e.st?.peg || 0,
+    queue4: e.st?.queue4 || 0,
     slim: Boolean(e.slim),
     naked: Boolean(e.naked),
     lunge: e.st?.lunge || 0,
@@ -224,6 +237,8 @@ function buildEnemySnap(b, helpers, e) {
     mysqlScan: e.scan ?? 0,
     tslaBrakes: e.st?.brakes || 0,
     hotlistHurt: e.hurt || 0,
+    gradleHeat: e.heat || 0,
+    gradleBuild: e.st?.build || 0,
     stunned: false,
     revives: helpers.willEnemyRevive(b, e),
     view: null,
@@ -235,7 +250,7 @@ function buildEnemySnap(b, helpers, e) {
     slim: snap.slim,
     naked: snap.naked,
     alive: snap.hp > 0,
-    st: { ...(e.st || {}), vuln: snap.vuln, weak: snap.weak, confuse: snap.confuse, shell: snap.shell, riir: snap.riir, pride: snap.pride, peg: snap.peg },
+    st: { ...(e.st || {}), vuln: snap.vuln, weak: snap.weak, confuse: snap.confuse, shell: snap.shell, riir: snap.riir, pride: snap.pride, peg: snap.peg, queue4: snap.queue4 },
   };
   return snap;
 }
@@ -249,7 +264,7 @@ function cloneEnemySnap(se) {
     slim: c.slim,
     naked: c.naked,
     alive: c.hp > 0,
-    st: { ...(se.ref.st || {}), vuln: c.vuln, weak: c.weak, confuse: c.confuse, shell: c.shell, riir: c.riir, pride: c.pride, peg: c.peg },
+    st: { ...(se.ref.st || {}), vuln: c.vuln, weak: c.weak, confuse: c.confuse, shell: c.shell, riir: c.riir, pride: c.pride, peg: c.peg, queue4: c.queue4 },
   };
   return c;
 }
@@ -267,6 +282,7 @@ function refreshView(se) {
   se.view.st.riir = se.riir;
   se.view.st.pride = se.pride;
   se.view.st.peg = se.peg;
+  se.view.st.queue4 = se.queue4;
 }
 
 function allEnemiesDead(state, isPurgeBoss) {
@@ -322,7 +338,7 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
               (def.type === 'attack' ? runsInit : 0)
           )
         : baseCostNum;
-    const usesUsb = Boolean(b.has?.('usb') && !b.flags?.usb && !card.free && rawCost !== 'X' && baseCostNum === 0 && preUsbCalc >= 2);
+    const usesUsb = Boolean(b.has?.('usb') && !b.flags?.usb && !card.free && !def.late && rawCost !== 'X' && baseCostNum === 0 && preUsbCalc >= 2);
     const preUsbCost = usesUsb ? preUsbCalc : baseCostNum;
 
     const immediateEn = CONDITIONAL_ENERGY.has(normId) ? 0 : (baseStats.en || baseStats.e || 0);
@@ -350,7 +366,8 @@ function buildActionPool(H, S, helpers, b, alive, ctx, wantBlockForSlam) {
         def.id === 'lq_add' ||
         (def.id === 'lq_51' && (ctx.ch3?.totalEnemyPride || 0) > 0) ||
         def.id === 'x_blame' ||
-        ((baseStats.confuse || 0) > 0 && b.hand.some(x => x.id === 'inj_jail')) ||
+        (def.id === 'ad_root' && !b.player?.st?.rooted && alive.some(e => (e.block || 0) > 0 || (e.st?.shell || 0) > 0)) ||
+        (((baseStats.confuse || baseStats.conf || 0) > 0) && b.hand.some(x => x.id === 'inj_jail')) ||
         ((baseStats.weak || 0) > 0 && b.hand.some(x => x.id === 'p_suite'))
     );
     const isSlamBlock = Boolean(
@@ -403,6 +420,17 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   const { card, def, baseId, normId } = entry;
   if (state.halted) return null;
 
+  // Guard mid-combo `leader.bp` cancel: if this play lands on the active breakpoint slot, it would be cancelled for 0 effect!
+  const activeLeader = state.enemies.find(se => se.hp > 0 && se.ref.id === 'leader' && (se.ref.st?.bp || 0) > 0);
+  if (activeLeader) {
+    const bpSeat = init.seatKey;
+    const hitBpObj = activeLeader.ref.hitBp;
+    const alreadyTripped = Boolean(
+      typeof hitBpObj === 'object' && hitBpObj !== null ? hitBpObj[bpSeat] : hitBpObj
+    );
+    if (!alreadyTripped && state.playedThisTurn + 1 === activeLeader.ref.st.bp) return null;
+  }
+
   const cost = getSimCardCost(b, entry, state, init);
   if (cost > state.energy) return null;
   if (entry.rawCost === 'X' && state.energy <= 0) return null;
@@ -418,7 +446,13 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   const targetSe = targetLocalIdx >= 0 ? state.enemies[targetLocalIdx] : null;
   if (def.target === 'enemy') {
     if (!targetSe || targetSe.hp <= 0) return null;
-    if (helpers.canMissTarget(def, targetSe.view)) return null;
+    const directRawTarget = Boolean(
+      normId === 'ad_flash' ||
+        def.id === 'st_halving' ||
+        (def.id === 'ad_uninstall' && targetSe.ref.def?.minion) ||
+        (def.id === 'rv_key' && !targetSe.ref.def?.boss && targetSe.hp <= (targetSe.ref.maxHp || targetSe.hp) * 0.3 && targetSe.shell <= 0)
+    );
+    if (!directRawTarget && helpers.canMissTarget(def, targetSe.view)) return null;
     if (def.id === 'bench' && targetSe.riir <= 0) return null;
   }
   if (normId === 'dk_highbeam' && !state.enemies.some(se => se.hp > 0 && se.vuln > 0)) return null;
@@ -462,6 +496,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   let nextCraft = state.craft;
   let nextLiq = state.liq;
   let nextBlame = state.blame;
+  let nextRooted = state.rooted;
   let nextOpPain = state.opPain;
   let nextReap = state.reap;
   let nextLever = state.lever;
@@ -471,7 +506,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   let nextFlash = state.flash + (def.id === 'lq_flash' ? 1 : 0);
   let nextKeyed = state.keyed;
   const rawBeforeUsb = entry.rawCost === 'X' ? 0 : getSimCardRawCost(entry, state, init);
-  let nextUsbUsed = state.usbUsed || Boolean(init.hasUsb && !state.usbUsed && !state.allFree && state.freeOrderPoolIdx !== entry._poolIdx && entry.rawCost !== 'X' && rawBeforeUsb >= 2);
+  let nextUsbUsed = state.usbUsed || Boolean(!def.late && init.hasUsb && !state.usbUsed && !state.allFree && state.freeOrderPoolIdx !== entry._poolIdx && entry.rawCost !== 'X' && rawBeforeUsb >= 2);
   let nextRuns = state.runs + (def.id === 'x_runs' ? 1 : 0);
   let nextFeedLastType = state.feedLastType;
   let nextSandwichFed = state.sandwichFed;
@@ -500,6 +535,16 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     (def.id === 't_double' ? nextBlock : 0) +
     (baseId === 'matching' && b.anyAttack?.() ? (stats.b2 || 0) : 0);
   nextBlock += passiveBlk + directBlk;
+  if (directBlk >= 4 && nextEnemies.some(se => se.hp > 0 && se.ref.id === 'taxman')) {
+    const tax = Math.floor(directBlk / 2);
+    nextBlock = Math.max(0, nextBlock - tax);
+    for (const se of nextEnemies) {
+      if (se.hp > 0 && se.ref.id === 'taxman') {
+        se.block += tax;
+        refreshView(se);
+      }
+    }
+  }
 
   // Compute damage & recoil
   let recoil = 0;
@@ -526,8 +571,6 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
 
   const applyDamage = (se, dmg) => {
     if (!se || se.hp <= 0 || dmg <= 0) return;
-    if (se.ref.st?.thorns) recoil += se.ref.st.thorns * thornsHitsPerFoe;
-    if (se.ref.id === 'redis' && !se.ref.hole && se.block > 0 && !stripsBlock(def.id) && dmg >= se.block) recoil += 8;
 
     if (def.id === 'st_halving') {
       se.hp = Math.max(1, se.hp - dmg);
@@ -535,33 +578,65 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
       return;
     }
 
+    const hadBlock = se.block > 0;
     const hadShell = se.shell > 0;
-    if (cracksShellInstant(def.id)) {
+    const isDirectRaw = Boolean(
+      normId === 'ad_flash' ||
+        (def.id === 'ad_uninstall' && se.ref.def?.minion) ||
+        (def.id === 'rv_key' && !se.ref.def?.boss && se.hp <= (se.ref.maxHp || se.hp) * 0.3 && se.shell <= 0)
+    );
+    const isRawNow = Boolean(isDirectRaw || state.rooted);
+    if (se.ref.st?.thorns && !isDirectRaw) recoil += se.ref.st.thorns * thornsHitsPerFoe;
+    if (se.ref.id === 'redis' && !se.ref.hole && se.block > 0 && !isRawNow && !stripsBlock(def.id) && dmg >= se.block) recoil += 8;
+    if (isRawNow) {
+      // Raw attack bypasses block and shell directly
+    } else if (cracksShellInstant(def.id)) {
       se.block = 0;
       se.shell = 0;
+    } else if (def.id === 'rv_hook') {
+      const steal = stats.steal || 8;
+      const bPeel = Math.min(se.block, steal);
+      se.block -= bPeel;
+      const sPeel = Math.min(se.shell, steal - bPeel);
+      se.shell -= sPeel;
+      nextBlock += bPeel + sPeel;
+    } else if (def.id === 'rv_unpack') {
+      se.shell = Math.max(0, se.shell - (stats.shell || 18));
     } else if (stripsBlock(def.id)) {
       se.block = 0;
     }
 
     let rem = dmg;
-    const bAbs = Math.min(se.block, rem);
-    se.block -= bAbs;
-    rem -= bAbs;
-    const sAbs = Math.min(se.shell, rem);
-    se.shell -= sAbs;
-    rem -= sAbs;
+    if (!isRawNow) {
+      const bAbs = Math.min(se.block, rem);
+      se.block -= bAbs;
+      rem -= bAbs;
+      const sAbs = Math.min(se.shell, rem);
+      se.shell -= sAbs;
+      rem -= sAbs;
+    }
 
     const kind = enemyKind(se.ref);
+    if (hadBlock && se.block === 0 && se.ref.id === 'leader') {
+      se.stunned = true;
+      se.vuln = Math.max(se.vuln, 1);
+    }
     if (hadShell && se.shell === 0) {
       if (kind === 'wrapper' || kind === 'riot') se.naked = true;
-      if (kind === 'indie' || kind === 'spcx') se.stunned = true;
+      if (kind === 'indie' || kind === 'spcx' || kind === 'gradle' || kind === 'webview') se.stunned = true;
+      if (kind === 'gradle' || kind === 'wall') se.vuln = Math.max(se.vuln, kind === 'wall' ? 2 : 1);
     }
 
     const hpDmg = Math.min(se.hp, rem);
     se.hp -= hpDmg;
     totalHpDmg += hpDmg;
+    // `leader.attacked` runs AFTER `damage()` deducts block (stays >0 under `rooted`, 0 when block broke to 0!)
+    if (se.ref.id === 'leader' && se.hp > 0 && se.block > 0 && !isDirectRaw) {
+      recoil += 3 * thornsHitsPerFoe;
+    }
     if (se.slim) se.slim = false;
     if (se.ref.id === 'stable' && se.peg > 0) se.peg = Math.max(0, se.peg - hitsPerFoe);
+    if (se.ref.id === 'robotcs' && se.queue4 > 0 && !isDirectRaw) se.queue4 = Math.max(0, se.queue4 - thornsHitsPerFoe);
     if (se.lunge > 0) {
       se.lunge = Math.max(0, se.lunge - dmg);
       if (se.lunge === 0) {
@@ -573,6 +648,15 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     if (se.ref.id === 'mysql' && hpDmg > 0) se.mysqlScan += hpDmg;
     if (se.ref.id === 'tsla' && se.tslaBrakes > 0 && hpDmg > 0) se.tslaBrakes = Math.max(0, se.tslaBrakes - hpDmg);
     if (se.ref.id === 'hotlist' && hpDmg > 0) se.hotlistHurt += hpDmg;
+    if (se.ref.id === 'gradle' && hpDmg > 0 && se.gradleBuild > 0) {
+      se.gradleHeat += hpDmg;
+      const gStep = Math.floor(se.gradleHeat / init.gradleHeatThr);
+      if (gStep > 0) {
+        se.gradleHeat -= gStep * init.gradleHeatThr;
+        if (se.gradleBuild >= 100 && se.ref.key === 'done') se.stunned = true;
+        se.gradleBuild = Math.max(1, se.gradleBuild - 9 * gStep);
+      }
+    }
 
     if (se.hp <= 0) {
       if (se.revives) {
@@ -590,6 +674,8 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
         if (kind === 'cite') killedCiteNow = true;
       }
     } else if (kind === 'clonecrab' && se.hp >= 6 && init.unsplitCloneCrab) {
+      se._splitFail = true;
+    } else if (kind === 'fragment' && !se.ref.copy && se.hp >= 6 && nextEnemies.filter(x => x.hp > 0 && x.ref.id === 'fragment').length < 3) {
       se._splitFail = true;
     }
     refreshView(se);
@@ -647,7 +733,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
   // Apply debuffs (`vuln`, `weak`, `confuse`) AFTER damage (same as real engine!)
   const vulnAdd = (stats.vuln || 0) + (def.id === 'x_mock' ? 2 : 0);
   const weakAdd = stats.weak || 0;
-  const confuseAdd = stats.confuse || 0;
+  const confuseAdd = stats.confuse || stats.conf || 0;
   if (vulnAdd || weakAdd || confuseAdd) {
     const targets = def.target === 'enemy' && nextTarget ? [nextTarget] : nextEnemies;
     for (const se of targets) {
@@ -711,6 +797,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     if (stolen > 0) nextLiq += Math.min(stats.max || 5, stolen);
   }
   if (def.id === 'x_blame') nextBlame += stats.mul || 2;
+  if (def.id === 'ad_root') nextRooted = 1;
   if (entry.hasLimit && !b.has?.('headphone')) nextWeak = 1;
 
   // React / sandwich / bsod recoil & post-play enemy block triggers (`go`, `gradient`, `feed`, `sandwich`)
@@ -775,6 +862,7 @@ function simulateStep(H, helpers, b, ctx, state, init, entry, targetLocalIdx, { 
     craft: nextCraft,
     liq: nextLiq,
     blame: nextBlame,
+    rooted: nextRooted,
     opPain: nextOpPain,
     reap: nextReap,
     lever: nextLever,
@@ -834,6 +922,10 @@ function createInitialState(b, helpers, alive, ctx) {
     runsActive: Boolean((b.player?.st?.runs || 0) > 0 && (ctx.ch1Hard?.playerFlawCount || 0) > 1),
     opPainMax: b.run?.ops ? (b.cards?.op_pain?.n?.max || 4) : 99,
     unsplitCloneCrab: Boolean(ctx.ch2?.unsplitCloneCrab),
+    seatKey: typeof b.who === 'function' ? b.who() : (b.meSeat ?? 0),
+    gradleHeatThr: b.far
+      ? Math.round(14 * (1 + 0.8 * Math.max(0, (b.seats?.filter(s => s && !s.out).length || 1) - 1)))
+      : 14,
   };
   const state = {
     energy: b.energy,
@@ -851,6 +943,7 @@ function createInitialState(b, helpers, alive, ctx) {
     craft: b.player?.st?.craft || 0,
     liq: b.player?.st?.liq || 0,
     blame: b.player?.st?.blame || 0,
+    rooted: b.player?.st?.rooted || 0,
     opPain: b.player?.st?.pain || 0,
     reap: b.player?.st?.reap || 0,
     lever: b.lever || 0,
@@ -908,6 +1001,7 @@ function planMultiCardLethal({ H, S, helpers, b, alive, ctx, candidates, debug }
   if (!alive.every(isLethalSafeEnemy)) return null;
   if (b.playedThisTurn === 0 && alive.some(e => e.id === 'nginx')) return null;
   if (b.flags?.front === 'claw' || ctx.ch3?.hasExpertAnon) return null;
+  if (ctx.ch4?.isNextCardBpCancelled || ctx.ch4?.hasLockedAttackByVerify || ctx.ch4?.reviewerFoe) return null;
 
   const wantBlockForSlam = b.hand.some(c => (c.id === 't_slam' || c.id === 't_switch') && !c.neg);
   const canPullLever = Boolean(b.ch3 && !ctx.isLiveBattle && typeof b.canLever === 'function' && b.canLever());
@@ -941,7 +1035,7 @@ function planMultiCardLethal({ H, S, helpers, b, alive, ctx, candidates, debug }
   };
 
   const stateKey = (cur, lev) =>
-    `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.runs}|${cur.feedLastType}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.pride}|${cur.craft}|${cur.liq}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln},${e.peg}`).join(';')}`;
+    `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.runs}|${cur.feedLastType}|${cur.focus}|${cur.macro}|${cur.rooted}|${cur.lever}|${cur.pride}|${cur.craft}|${cur.liq}|${cur.reap}|${cur.enemies.map(e => `${e.hp},${e.block},${e.shell},${e.vuln},${e.peg}`).join(';')}`;
 
   const dfs = (cur, depth, leverPulled) => {
     if (nodesExplored >= MAX_LETHAL_NODES) return;
@@ -1057,8 +1151,14 @@ function getInterruptObjective(b, helpers, ctx, e) {
       return { kind: 'hotlist', threat: th, reason: 'INTERRUPT', check: se => se.hp <= 0 || se.hotlistHurt >= thr };
     }
   }
-  if ((kind === 'indie' || kind === 'spcx') && (e.st?.shell || 0) > 0 && th >= 12) {
+  if ((kind === 'indie' || kind === 'spcx' || kind === 'gradle' || kind === 'webview') && (e.st?.shell || 0) > 0 && th >= 12 && !b.player?.st?.rooted) {
     return { kind: 'shell', threat: th, reason: 'CRACK SHELL', check: se => se.hp <= 0 || se.stunned || se.shell <= 0 };
+  }
+  if (e.id === 'gradle' && e.key === 'done' && (e.st?.build || 0) >= 100 && th >= 12) {
+    return { kind: 'gradle_done', threat: th, reason: 'INTERRUPT', check: se => se.hp <= 0 || se.stunned || se.gradleBuild < 100 };
+  }
+  if (e.id === 'leader' && (e.block || 0) > 0 && th >= 12 && !b.player?.st?.rooted) {
+    return { kind: 'leader_block', threat: th, reason: 'BREAK BLOCK', check: se => se.hp <= 0 || se.stunned || se.block <= 0 };
   }
   return null;
 }
@@ -1067,6 +1167,7 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
   if (!alive.length || b.live || ctx.needBlock <= 0) return null;
   if (b.playedThisTurn === 0 && alive.some(e => e.id === 'nginx')) return null;
   if (b.flags?.front === 'claw' || ctx.ch3?.hasExpertAnon) return null;
+  if (ctx.ch4?.isNextCardBpCancelled || ctx.ch4?.hasLockedAttackByVerify || ctx.ch4?.reviewerFoe) return null;
   // Never preempt critical special plays (`d_todo`, `d_catch` vs `free`, `conflict`, `p_restore` downed mate, `s_plug` raise)
   if (
     candidates.some(
@@ -1106,6 +1207,7 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
     if (obj.kind === 'sniper' && o.flinchesSniper) return true;
     if (obj.kind === 'mysql' && o.interruptsMysql) return true;
     if (obj.kind === 'shell' && o.cracksIndieShell) return true;
+    if (obj.kind === 'leader_block' && o.breaksLeaderBlock) return true;
     const targetHpDmg = Math.max(0, o.primaryDmg - (stripsBlock(c.def.id) ? 0 : (targetEnemy.block || 0)));
     if (obj.kind === 'tsla' && c.targetObj?.id === 'tsla' && targetHpDmg >= (targetEnemy.st?.brakes || 999)) return true;
     if (obj.kind === 'hotlist' && c.targetObj?.id === 'hotlist' && targetHpDmg >= Math.max(1, (ctx.ch3?.hotlistThreshold || 30) - (targetEnemy.hurt || 0))) return true;
@@ -1180,7 +1282,7 @@ function planThresholdInterrupt({ H, S, helpers, b, alive, ctx, candidates, debu
 
   const intStateKey = (cur, lev) => {
     const t = cur.enemies[targetLocal];
-    return `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.flash}|${cur.focus}|${cur.macro}|${cur.lever}|${cur.craft}|${cur.liq}|${t.hp},${t.block},${t.shell},${t.vuln},${t.lunge},${t.sniperTook},${t.mysqlScan},${t.tslaBrakes},${t.hotlistHurt}`;
+    return `${cur.usedMask}|${lev ? 1 : 0}|${cur.orderBounceAvail ? 1 : 0}|${cur.freeOrderPoolIdx}|${cur.energy}|${cur.hitsThisTurn}|${cur.flash}|${cur.focus}|${cur.macro}|${cur.rooted}|${cur.lever}|${cur.craft}|${cur.liq}|${t.hp},${t.block},${t.shell},${t.vuln},${t.lunge},${t.sniperTook},${t.mysqlScan},${t.tslaBrakes},${t.hotlistHurt},${t.gradleBuild}`;
   };
 
   const dfs = (cur, depth, leverPulled) => {
@@ -1285,10 +1387,16 @@ function planEnergyBudget({ H, b, alive, ctx, candidates, debug }) {
   if (b.playedThisTurn === 0 && alive.some(e => e.id === 'nginx')) return null;
   if ((b.has?.('usb') && !b.flags?.usb) || (b.has?.('keyboard') && !b.flags?.keyed)) return null;
   if (b.flags?.front === 'claw' || ctx.ch3?.hasExpertAnon) return null;
+  if (ctx.ch4?.isNextCardBpCancelled || ctx.ch4?.hasLockedAttackByVerify || ctx.ch4?.reviewerFoe) return null;
   if (
     alive.some(
       e =>
         enemyKind(e) === 'clonecrab' ||
+        e.id === 'fragment' ||
+        e.id === 'bargain' ||
+        e.id === 'ceo' ||
+        e.id === 'leader' ||
+        e.id === 'robotcs' ||
         e.slim ||
         e.id === 'stim' ||
         e.id === 'react' ||

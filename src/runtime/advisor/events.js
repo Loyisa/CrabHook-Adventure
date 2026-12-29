@@ -466,6 +466,8 @@ export function scoreShopService(serviceInput, profile, S) {
         if (price >= 105) score -= 20;
         else if (price >= 85) score -= 12;
         else if (price >= 70) score -= 6;
+        else if (price <= 40) score += 8;
+        else if (price <= 50) score += 5;
       }
       if (billTight) {
         score -= 22;

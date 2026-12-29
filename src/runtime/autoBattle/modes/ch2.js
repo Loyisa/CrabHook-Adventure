@@ -509,7 +509,7 @@ export const ch2Mode = {
       id: 'ch2:confuse-before-inj-jail',
       priority: 76,
       inheritScore: true,
-      before: a => (a.stats.confuse || 0) > 0,
+      before: a => (a.stats.confuse || a.stats.conf || 0) > 0,
       after: c => c.def.id === 'inj_jail' && !c.targetObj?.st?.confuse,
     },
     // Play `tab_prompt`/`tab_accept`/`tab_agent` BEFORE `hand_offline`/`tab_reject` when Tab is ready & craft === 0

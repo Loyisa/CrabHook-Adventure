@@ -126,7 +126,6 @@ button:disabled,button:disabled:hover{opacity:.42;cursor:default;transform:none}
 .ib:hover{background:var(--ferris)}
 .content{
   --frame:calc(var(--tb) + 8px + var(--grip-gap));
-  height:calc(var(--panel-height) - var(--frame));
   max-height:calc(100vh - var(--frame) - 12px);max-height:calc(100dvh - var(--frame) - 12px);
   margin-bottom:var(--grip-gap);padding-bottom:5px;background:white;border:0;scrollbar-width:thin;scrollbar-color:#b9c3d6 white
 }

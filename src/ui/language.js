@@ -1,5 +1,5 @@
 import {
-  tags, connectGameLocale, detectLanguage, hookPreference, hookTag, msg, msgAt, setHookLanguage,
+  tags, connectGameLocale, detectLanguage, hookLocale, hookPreference, hookTag, msg, msgAt, setHookLanguage,
 } from '../lang/index.js';
 
 function stored(key) {
@@ -22,8 +22,9 @@ export function bindTemplate(root, render, api) {
   followGame();
   const observer = new MutationObserver(() => {
     if (!root.host.isConnected) return observer.disconnect();
+    const previous = hookLocale();
     followGame();
-    if (hookPreference() === 'auto') root.dispatchEvent(new Event('localechange'));
+    if (hookLocale() !== previous) root.dispatchEvent(new Event('localechange'));
   });
   observer.observe(document.documentElement, { attributeFilter: ['lang'] });
   setHookLanguage(stored('crab-hook-locale'));

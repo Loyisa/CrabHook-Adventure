@@ -5,10 +5,33 @@ export function panelSize(width, height, maxWidth = Infinity, maxHeight = Infini
   };
 }
 
+export function beginResize(win, frame, apply) {
+  const viewport = win.ownerDocument.defaultView;
+  const width = win.offsetWidth, height = win.offsetHeight;
+  const maxWidth = viewport.innerWidth - win.offsetLeft - 6, maxHeight = viewport.innerHeight - win.offsetTop - 6;
+  let dx = 0, dy = 0, pending = null;
+  const size = (x, y) => panelSize(width + x, height + y, maxWidth, maxHeight);
+  function paint() {
+    pending = null;
+    apply(size(dx, dy), false);
+  }
+  return {
+    move(x, y) {
+      dx = x;
+      dy = y;
+      if (pending === null) pending = frame(paint);
+    },
+    finish(x = dx, y = dy) {
+      if (pending !== null) viewport.cancelAnimationFrame(pending);
+      apply(size(x, y), true);
+    },
+  };
+}
+
 // Use the game frame's local CSS coordinates. The outer phone shell already
 // rotates and scales them. The game's window-level touchmove listener cannot
 // see scroll containers inside a shadow root and cancels their native scroll.
-export function bindTouch({ root, aux, hack, win, orb, move, place, resize, saveSize }) {
+export function bindTouch({ root, aux, hack, win, orb, move, place, grip, resize }) {
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
   const frame = hack._raf || window.requestAnimationFrame.bind(window);
   let state = null,
@@ -63,7 +86,10 @@ export function bindTouch({ root, aux, hack, win, orb, move, place, resize, save
     g.owner.classList.remove('touchMoving');
     g.help?.classList.remove('touchInspect');
     if (g.owner.hasPointerCapture?.(g.id)) g.owner.releasePointerCapture(g.id);
-    if (g.kind === 'resize' && g.moved) saveSize();
+    if (g.resize && g.moved) {
+      if (cancel) g.resize.finish();
+      else g.resize.finish(e.clientX - g.startX, e.clientY - g.startY);
+    }
     if (g.moved || g.preview || g.kind === 'range' || cancel) ignoreClick(g);
     if (cancel) {
       aux.hide();
@@ -82,20 +108,28 @@ export function bindTouch({ root, aux, hack, win, orb, move, place, resize, save
   };
   function start(e) {
     stopGlide();
-    const grip = e.target.closest('#resizeGrip');
-    if (e.pointerType === 'mouse' && !grip) {
+    const source = e.target;
+    if (e.pointerType === 'mouse' && source !== grip) {
       noClick = null;
       return;
     }
     if (!e.isPrimary || state || e.button !== 0) return;
     noClick = null;
-    const source = e.target;
+    if (source === grip) {
+      state = {
+        kind: 'resize', id: e.pointerId, source, owner: grip, startX: e.clientX, startY: e.clientY,
+        resize: beginResize(win, frame, resize),
+      };
+      aux.hide();
+      grip.setPointerCapture(e.pointerId);
+      return;
+    }
     if (!source.closest('#win,#mob-btn,.picker')) return;
     const range = source.closest('input[type=range]');
     const drag = source.closest('#mob-btn') || (!source.closest('button') && source.closest('#tb') ? win : null);
     const list = source.closest('#pickList,#cardList,#fxList,#owned');
     const outer = source.closest('.content');
-    const owner = grip || range || drag || list || outer || source;
+    const owner = range || drag || list || outer || source;
     const help = source.closest('.act,input,select,#shieldSet') ? null : source.closest('[data-help]');
     const item = source.closest('.pickItem');
     const g = (state = {
@@ -105,7 +139,7 @@ export function bindTouch({ root, aux, hack, win, orb, move, place, resize, save
       help,
       outer,
       list,
-      kind: grip ? 'resize' : drag ? 'drag' : range ? 'range' : 'scroll',
+      kind: drag ? 'drag' : range ? 'range' : 'scroll',
       startX: e.clientX,
       startY: e.clientY,
       lastY: e.clientY,
@@ -117,11 +151,7 @@ export function bindTouch({ root, aux, hack, win, orb, move, place, resize, save
       preview: false,
     });
     aux.hide();
-    if (grip) {
-      g.width = win.offsetWidth;
-      g.height = win.offsetHeight;
-      owner.setPointerCapture(e.pointerId);
-    } else if (range) {
+    if (range) {
       g.startValue = range.value;
       e.preventDefault();
       rangeValue(range, e.clientX);
@@ -145,13 +175,13 @@ export function bindTouch({ root, aux, hack, win, orb, move, place, resize, save
     if (!g || g.id !== e.pointerId) return;
     const dx = e.clientX - g.startX,
       dy = e.clientY - g.startY;
-    if (!g.moved && Math.hypot(dx, dy) < (g.kind === 'resize' ? 3 : 7)) return;
     if (!g.moved) {
+      if (dx * dx + dy * dy < (g.resize ? 9 : 49)) return;
       g.moved = true;
       clearTimeout(g.hold);
-      aux.hide();
+      if (!g.resize) aux.hide();
       g.help?.classList.remove('touchInspect');
-      if (g.owner.isConnected) g.owner.setPointerCapture?.(g.id);
+      if (g.owner.isConnected && !g.owner.hasPointerCapture?.(g.id)) g.owner.setPointerCapture?.(g.id);
       if (g.kind === 'drag' || g.kind === 'resize') g.owner.classList.add('touchMoving');
       if (g.kind === 'scroll') {
         const a = g.list;
@@ -160,7 +190,7 @@ export function bindTouch({ root, aux, hack, win, orb, move, place, resize, save
       }
     }
     if (e.cancelable) e.preventDefault();
-    if (g.kind === 'resize') resize(g.width + dx, g.height + dy);
+    if (g.resize) g.resize.move(dx, dy);
     else if (g.kind === 'range') rangeValue(g.owner, e.clientX);
     else if (g.kind === 'drag') {
       move(
@@ -177,6 +207,13 @@ export function bindTouch({ root, aux, hack, win, orb, move, place, resize, save
       g.lastTime = now;
     }
   }
+  grip.addEventListener('keydown', e => {
+    const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
+    const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
+    if (!dx && !dy) return;
+    e.preventDefault();
+    if (!state) beginResize(win, frame, resize).finish(dx * 10, dy * 10);
+  });
   root.addEventListener('pointerdown', start, { capture: true, passive: false });
   root.addEventListener('pointermove', update, { capture: true, passive: false });
   root.addEventListener('pointerup', e => finish(e), true);

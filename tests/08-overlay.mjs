@@ -4,7 +4,7 @@ import { patchGameCode } from '../src/loader/patcher.js';
 import { DEFAULT_CFG, loadCfg, saveCfg, PROTECT_KEYS } from '../src/config.js';
 import { installHooks } from '../src/runtime/hooks.js';
 import { renderOverlayHtml } from '../src/ui/template.js';
-import { panelSize } from '../src/ui/gestures.js';
+import { beginResize, panelSize } from '../src/ui/gestures.js';
 import { msgAt } from '../src/lang/index.js';
 
 function testSettings() {
@@ -40,6 +40,37 @@ function testSettings() {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else delete globalThis.localStorage;
   }
+}
+
+function testResizeFrames() {
+  const frames = new Map(), calls = [];
+  let id = 0;
+  const viewport = { innerWidth: 800, innerHeight: 600, cancelAnimationFrame: key => frames.delete(key) };
+  const panel = {
+    ownerDocument: { defaultView: viewport },
+    offsetWidth: 400, offsetHeight: 300, offsetLeft: 80, offsetTop: 60,
+  };
+  const frame = fn => {
+    frames.set(++id, fn);
+    return id;
+  };
+  const start = () => beginResize(panel, frame, (size, commit) => calls.push([size, commit]));
+  const drag = start();
+  for (let i = 1; i <= 100; i++) drag.move(i, i);
+  assert.equal(frames.size, 1);
+  assert.equal(calls.length, 0);
+  frames.get(id)();
+  frames.delete(id);
+  assert.deepEqual(calls.pop(), [{ menuWidth: 500, menuHeight: 400 }, false]);
+  drag.move(150, 125);
+  drag.finish(500, 400);
+  assert.equal(frames.size, 0, 'release cancels the pending frame');
+  assert.deepEqual(calls.pop(), [{ menuWidth: 714, menuHeight: 534 }, true]);
+  const interrupted = start();
+  interrupted.move(-180, -100);
+  interrupted.finish();
+  assert.equal(frames.size, 0);
+  assert.deepEqual(calls, [[{ menuWidth: 340, menuHeight: 240 }, true]]);
 }
 
 async function testAdRules() {
@@ -176,6 +207,7 @@ export async function run() {
   assert.match(html, /data-p="combat" data-solo="1"[^]*?data-c="noAds"><span>屏蔽广告<\/span>/);
   assert.equal(msgAt('ui.no_ads', 'en_US'), 'No Ads');
   testSettings();
+  testResizeFrames();
   await testAdRules();
   await testVendingAds();
   console.log('  [PASS] toggle, config migration, ad costs, queued ads, vending discounts and co-op guards');

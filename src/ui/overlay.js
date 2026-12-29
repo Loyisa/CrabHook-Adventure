@@ -69,7 +69,6 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   const wmEl = $s('#wm');
   const mobBtn = $s('#mob-btn');
   const titleEl = $s('#tt');
-  const cardFilterEl = $s('#card-filter');
   const cardSelEl = $s('#card-sel');
   const relicSelEl = $s('#relic-sel');
   const advisorHud = createAdvisorHud({
@@ -117,6 +116,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   });
   $s('#tb').addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id) return;
+    userPanel = true;
     const x = Math.max(4, Math.min(window.innerWidth - menuWin.offsetWidth - 4, e.clientX - drag.dx));
     const y = Math.max(4, Math.min(window.innerHeight - menuWin.offsetHeight - 4, e.clientY - drag.dy));
     menuWin.style.left = x + 'px';
@@ -147,44 +147,27 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
 
   // Watermark updater
   let lastBar = '';
-  const updateWatermark = () => {
-    const st = getApi()?.getState();
+  const hideWatermark = () => {
+    if (wmEl.style.display !== 'none') wmEl.style.display = 'none';
+  };
+  const updateWatermark = (st = getApi()?.getState()) => {
     if (st) syncOnlineLock(st.isOnline);
+    if (!cfg.watermark || !st || host.hidden || document.body.classList.contains('film')) return hideWatermark();
     const hud = document.querySelector('#hud');
-    const buttons = hud ? [...hud.querySelectorAll('.hudbtn')].filter(el => el.offsetWidth) : [];
-    const anchor = buttons[0];
-    const hide = () => {
-      wmEl.style.display = 'none';
-    };
-    if (
-      !cfg.watermark ||
-      !st ||
-      !anchor ||
-      host.hidden ||
-      document.body.classList.contains('film') ||
-      getComputedStyle(anchor).visibility !== 'visible' ||
-      getComputedStyle(hud).opacity < 0.1
-    )
-      return hide();
+    if (!hud || getComputedStyle(hud).opacity < 0.1) return hideWatermark();
+    const anchor = Array.prototype.find.call(hud.querySelectorAll('.hudbtn'), el => el.offsetWidth);
+    if (!anchor || getComputedStyle(anchor).visibility !== 'visible') return hideWatermark();
     const box = anchor.getBoundingClientRect();
-    const left = Math.max(
-      0,
-      ...Array.from(hud.children)
-        .filter(
-          el =>
-            el.offsetWidth &&
-            !el.matches('.hudbtn') &&
-            el.getBoundingClientRect().right <= box.left &&
-            getComputedStyle(el).visibility !== 'hidden' &&
-            el.getBoundingClientRect().width < innerWidth * 0.45 &&
-            !el.matches('.gap,.spacer,.space') &&
-            (el.children.length || el.textContent.trim()),
-        )
-        .map(el => el.getBoundingClientRect().right),
-    );
+    let left = 0;
+    for (const el of hud.children) {
+      if (el.matches('.hudbtn,.gap,.spacer,.space') || (!el.children.length && !el.textContent.trim())) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width && rect.right > left && rect.right <= box.left && rect.width < innerWidth * 0.45 &&
+          getComputedStyle(el).visibility !== 'hidden') left = rect.right;
+    }
     const gap = Math.round(box.height * 0.31),
       room = box.left - left - gap * 2;
-    if (box.width === 0 || room < 100) return hide();
+    if (box.width === 0 || room < 100) return hideWatermark();
     const row1 = [],
       row2 = [];
     const stat = (title, val, low = false) =>
@@ -220,16 +203,16 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     });
     const scale = Math.min(1, room / wmEl.offsetWidth);
     wmEl.style.transform = 'scale(' + scale + ')';
-    if (scale < 0.62) hide();
+    if (scale < 0.62) hideWatermark();
   };
-  window.addEventListener('resize', updateWatermark);
 
   // Tabs
   const activateTab = t => {
+    const changed = cfg.activeTab !== t;
     cfg.activeTab = t;
     $$s('.tab').forEach(b => b.classList.toggle('active', b.dataset.t === t));
     $$s('.pane').forEach(p => p.classList.toggle('active', p.dataset.p === t));
-    saveCfg();
+    if (changed) saveCfg();
   };
   $$s('.tab').forEach(b => b.addEventListener('click', () => activateTab(b.dataset.t)));
   const initialTab = cfg.activeTab === 'world' ? 'run' : cfg.activeTab;
@@ -291,57 +274,45 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     raised = false;
   const bound = (x, l, h) => Math.max(l, Math.min(x, h));
   const place = () => {
-    if (!userOrb) {
-      mobBtn.style.left = '16px';
-      mobBtn.style.top = Math.round(innerHeight * 0.43) + 'px';
-    }
-    mobBtn.style.left = bound(parseFloat(mobBtn.style.left), 6, innerWidth - mobBtn.offsetWidth - 6) + 'px';
-    mobBtn.style.top = bound(parseFloat(mobBtn.style.top), 6, innerHeight - mobBtn.offsetHeight - 6) + 'px';
-    if (!userPanel) {
-      menuWin.style.left =
-        bound(mobBtn.offsetLeft + mobBtn.offsetWidth + 10, 10, innerWidth - menuWin.offsetWidth - 10) + 'px';
-      menuWin.style.top = Math.max(10, Math.min(70, innerHeight - menuWin.offsetHeight - 10)) + 'px';
-    }
-    menuWin.style.left = bound(parseFloat(menuWin.style.left), 6, innerWidth - menuWin.offsetWidth - 6) + 'px';
-    menuWin.style.top = bound(parseFloat(menuWin.style.top), 6, innerHeight - menuWin.offsetHeight - 6) + 'px';
-    menuWin.style.transformOrigin =
-      mobBtn.offsetLeft +
-      mobBtn.offsetWidth / 2 -
-      menuWin.offsetLeft +
-      'px ' +
-      (mobBtn.offsetTop + mobBtn.offsetHeight / 2 - menuWin.offsetTop) +
-      'px';
+    const ow = mobBtn.offsetWidth, oh = mobBtn.offsetHeight;
+    const roomX = innerWidth - menuWin.offsetWidth, roomY = innerHeight - menuWin.offsetHeight;
+    const ox = bound(userOrb ? mobBtn.offsetLeft : 16, 6, innerWidth - ow - 6);
+    const oy = bound(userOrb ? mobBtn.offsetTop : Math.round(innerHeight * 0.43), 6, innerHeight - oh - 6);
+    const x = bound(userPanel ? menuWin.offsetLeft : bound(ox + ow + 10, 10, roomX - 10), 6, roomX - 6);
+    const y = bound(userPanel ? menuWin.offsetTop : bound(70, 10, roomY - 10), 6, roomY - 6);
+    mobBtn.style.left = ox + 'px';
+    mobBtn.style.top = oy + 'px';
+    menuWin.style.left = x + 'px';
+    menuWin.style.top = y + 'px';
+    menuWin.style.transformOrigin = (ox + ow / 2 - x) + 'px ' + (oy + oh / 2 - y) + 'px';
   };
   const closePicker = pickers(shadow, aux);
 
-  const grip = $s('#resizeGrip');
-  function applySize({ menuWidth, menuHeight }) {
-    menuWin.style.setProperty('--w', menuWidth ? menuWidth + 'px' : '');
-    menuWin.style.setProperty('--panel-height', menuHeight ? menuHeight + 'px' : '');
+  const grip = $s('#resizeGrip'), content = $s('.content');
+  let appliedWidth = 0, appliedHeight = 0;
+  function applySize({ menuWidth, menuHeight }, commit = false) {
+    // Set non-inherited properties so dragging doesn't invalidate all the card and effect rows.
+    if (menuWidth !== appliedWidth) {
+      menuWin.style.width = menuWidth ? menuWidth + 'px' : '';
+      appliedWidth = menuWidth;
+    }
+    if (menuHeight !== appliedHeight) {
+      content.style.height = menuHeight ? 'calc(' + menuHeight + 'px - var(--frame))' : '';
+      appliedHeight = menuHeight;
+    }
+    if (commit && (menuWidth !== cfg.menuWidth || menuHeight !== cfg.menuHeight)) {
+      cfg.menuWidth = menuWidth;
+      cfg.menuHeight = menuHeight;
+      saveCfg();
+    }
   }
   if (cfg.menuWidth > 0 && cfg.menuHeight > 0) applySize(panelSize(cfg.menuWidth, cfg.menuHeight));
-  function resize(width, height) {
-    userPanel = true;
-    const size = panelSize(width, height, innerWidth - menuWin.offsetLeft - 6, innerHeight - menuWin.offsetTop - 6);
-    Object.assign(cfg, size);
-    applySize(size);
-  }
   function resetSize() {
-    cfg.menuWidth = cfg.menuHeight = 0;
-    applySize(cfg);
-    saveCfg();
+    applySize({ menuWidth: 0, menuHeight: 0 }, true);
   }
   grip.addEventListener('dblclick', resetSize);
   grip.addEventListener('click', e => {
     if (!e.detail) resetSize(); // Keyboard activation.
-  });
-  grip.addEventListener('keydown', e => {
-    const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
-    const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
-    if (!dx && !dy) return;
-    e.preventDefault();
-    resize(menuWin.offsetWidth + dx * 10, menuWin.offsetHeight + dy * 10);
-    saveCfg();
   });
   const resetTouch = bindTouch({
     root: shadow,
@@ -350,8 +321,11 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     win: menuWin,
     orb: mobBtn,
     place,
-    resize,
-    saveSize: saveCfg,
+    grip,
+    resize: (size, commit) => {
+      userPanel = true;
+      applySize(size, commit);
+    },
     move: (node, x, y) => {
       if (node === mobBtn) userOrb = true;
       else userPanel = true;
@@ -359,8 +333,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
       node.style.top = y + 'px';
     },
   });
-  const foldButton = $s('#col'),
-    content = $s('.content');
+  const foldButton = $s('#col');
   const foldWrap = document.createElement('div');
   foldWrap.className = 'drawerBody';
   content.before(foldWrap);
@@ -490,7 +463,8 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     host.hidden = !host.hidden;
     if (!host.hidden) {
       place();
-      updateWatermark();
+      refreshHud();
+      aux.tick();
     }
   };
   window.addEventListener('keydown', vanish, true);
@@ -530,54 +504,33 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     },
     true,
   );
-  shadow.getElementById('tb').addEventListener('pointermove', () => {
-    if (drag) userPanel = true;
-  });
   new ResizeObserver(() => {
-    if (!host.hidden && !foldAnim) place();
+    // Manual resizing already clamps to the viewport. Fold and viewport changes
+    // have their own placement handlers.
+    if (!host.hidden && !foldAnim && !(userPanel && appliedWidth)) place();
   }).observe(menuWin);
   window.addEventListener('resize', () => {
     if (!host.hidden) place();
   });
   display(cfg.menuOpen, false);
-  place();
 
-  let allCards = [];
-  const renderCardOptions = () => {
-    const q = (cardFilterEl.value || '').trim().toLowerCase();
-    const prev = cardSelEl.value;
-    cardSelEl.innerHTML = '';
-    for (const c of allCards) {
+  const populateLists = () => {
+    const api = getApi();
+    if (!api) return;
+    aux.rebuild(api.getCards().map(c => {
       const name = c.name;
       const lbl = msg('ui.card.option', {
         name: c.id.startsWith('prod_') ? msg('ui.card.production', { name }) : name,
         cost: c.cost ?? '—',
         school: msg(schools[c.school] || 'ui.neutral'),
       });
-      if (q && !(lbl + c.id).toLowerCase().includes(q)) continue;
-      const opt = document.createElement('option');
-      opt.value = c.id;
-      opt.textContent = lbl;
-      cardSelEl.appendChild(opt);
-    }
-    if (prev && [...cardSelEl.options].some(o => o.value === prev)) cardSelEl.value = prev;
-    aux.rebuild();
-  };
-  cardFilterEl.addEventListener('input', renderCardOptions);
-
-  const populateLists = () => {
-    const api = getApi();
-    if (!api) return;
-    allCards = api.getCards();
-    renderCardOptions();
-    relicSelEl.innerHTML = '';
-    for (const r of api.getRelics()) {
-      const opt = document.createElement('option');
-      opt.value = r.id;
-      opt.textContent = r.name;
+      return new Option(lbl, c.id);
+    }));
+    relicSelEl.replaceChildren(...api.getRelics().map(r => {
+      const opt = new Option(r.name, r.id);
       opt.dataset.description = r.text || '';
-      relicSelEl.appendChild(opt);
-    }
+      return opt;
+    }));
   };
 
   // Combat buttons
@@ -675,26 +628,22 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   });
   mountLanguagePicker(shadow);
   if (getApi()) populateLists();
-  updateWatermark();
-  advisorHud.update();
-  setInterval(() => {
+  function refreshHud() {
     if (document.hidden) return;
-    updateWatermark();
-    advisorHud.update();
-  }, 150);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-      updateWatermark();
-      advisorHud.update();
-    }
-  });
-  window.addEventListener('resize', () => {
-    if (!document.hidden) advisorHud.update();
-  });
+    const state = getApi()?.getState();
+    updateWatermark(state);
+    if (!host.hidden) advisorHud.update(state);
+  }
+  refreshHud();
+  setInterval(refreshHud, 150);
+  document.addEventListener('visibilitychange', refreshHud);
+  window.addEventListener('resize', refreshHud);
+  let advisorTimer;
   const scheduleAdvisorRefresh = delay => {
-    if (cfg.agi || cfg.agiBattle) {
-      setTimeout(() => {
-        if (!document.hidden) advisorHud.update();
+    if (!host.hidden && (cfg.agi || cfg.agiBattle)) {
+      clearTimeout(advisorTimer);
+      advisorTimer = setTimeout(() => {
+        if (!document.hidden && !host.hidden) advisorHud.update();
       }, delay);
     }
   };

@@ -70,7 +70,6 @@ function hasBlockingOverlay(doc) {
 export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = null) {
   if (!doc) return null;
   if (hasBlockingOverlay(doc)) return null;
-  const m = getMatchers(localeTr);
   // Scope strictly to the topmost visible `.modal` in the Vue modal stack (`qf`),
   // so stacked modals (e.g. Shop -> Shredder/Press/Peek/Settings/Deck) NEVER bleed background pills through!
   const modals = [...doc.querySelectorAll('.modal')].filter(
@@ -79,6 +78,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
   if (!modals.length) return null;
   const topModal = modals[modals.length - 1];
   if (topModal.classList?.contains('peek')) return null;
+  const m = getMatchers(localeTr);
 
   // 1. PickCard modal (battle reward / chest / Dark Mode stash): `.modal:not(.vend) .row > button.card[data-id]`
   if (!topModal.classList?.contains('vend')) {
@@ -759,11 +759,11 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     layerEl.appendChild(frag);
   };
 
-  const update = () => {
+  const update = snapshot => {
     if (!cfg.agi && !cfg.agiBattle) return clear();
     const api = getApi();
     if (!api) return clear();
-    const st = api.getState();
+    const st = snapshot ?? api.getState();
     if (!st?.inRun) return clear();
 
     if (st.inBattle) {

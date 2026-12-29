@@ -73,9 +73,7 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     deckSig = '',
     rows = [],
     armed,
-    anchor,
-    layerDirty = false,
-    shieldDirty = false;
+    anchor;
   const effectInfo = k => {
     const n = unit?.st?.[k] || 0,
       [name, desc] = ex()?.statusInfo(k, n) || [statusName(k), ''];
@@ -212,57 +210,95 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     el(id).dataset.edited = '';
     el(id).blur();
   };
+  const cardSelect = el('card-sel'), cardList = el('cardList'), cardFilter = el('card-filter');
+  let cards = [], chosenCard;
   function cardPreview() {
-    const select = el('card-sel'),
-      id = select.value;
+    const id = cardSelect.value;
     el('cardPreview').textContent =
       cardInfo(id, cfg.cardUpgraded).filter(Boolean).slice(0, 3).join(' · ') || msg('ui.no_matching_cards');
-    for (const a of el('cardList').children) a.classList.toggle('chosen', a.dataset.card === id);
+    chosenCard?.classList.remove('chosen');
+    chosenCard = cards[cardSelect.selectedIndex]?.button;
+    chosenCard?.classList.add('chosen');
     el('b-card-hand').disabled = el('b-card-deck').disabled = !id || !enabled();
   }
-  function rebuild() {
-    const select = el('card-sel');
-    el('cardList').replaceChildren(
-      ...Array.from(select.options, o => {
-        const node = btn(o.textContent, () => {
-          select.value = o.value;
-          cardPreview();
-        });
-        Object.assign(node.dataset, { help: 'card', card: o.value });
-        return node;
-      }),
-    );
-    cardPreview();
+  function filterRows(rows, input, current) {
+    const query = input.value.trim().toLowerCase();
+    let first = -1;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i], hidden = !row.search.includes(query);
+      if (hidden !== row.hidden) row.button.hidden = row.hidden = hidden;
+      if (!hidden && first < 0) first = i;
+    }
+    return rows[current] && !rows[current].hidden ? current : first;
   }
+  function filterCards(force = false) {
+    const current = cardSelect.selectedIndex;
+    const next = filterRows(cards, cardFilter, current);
+    if (current !== next) cardSelect.selectedIndex = next;
+    if (force || next !== current) cardPreview();
+  }
+  cardFilter.addEventListener('input', () => filterCards());
+  cardList.addEventListener('click', e => {
+    const node = e.target.closest('button[data-card]');
+    if (!node || node.hidden) return;
+    cardSelect.value = node.dataset.card;
+    cardPreview();
+  });
+  function rebuild(options) {
+    const previous = cardSelect.value;
+    cards = options.map(option => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = option.textContent;
+      Object.assign(button.dataset, { help: 'card', card: option.value });
+      return { button, search: (option.textContent + option.value).toLowerCase(), hidden: false };
+    });
+    cardSelect.replaceChildren(...options);
+    if (previous) cardSelect.value = previous;
+    cardList.replaceChildren(...cards.map(row => row.button));
+    filterCards(true);
+  }
+  const fxQuery = el('fxQuery'), fxList = el('fxList');
+  let effects = [], chosenEffect, previewCount;
   function renderFx() {
-    const q = el('fxQuery').value.trim().toLowerCase();
     const active = Object.keys(unit?.st || {}).filter(k => Number.isFinite(unit.st[k]));
     const available = new Set([...(ex()?.statusKeys?.() || []), ...active]);
-    const keys = [...available].filter(k => (statusName(k) + k).toLowerCase().includes(q));
-    const selected = keys.includes(fx) ? fx : keys[0];
-    el('fxList').replaceChildren(
-      ...keys.map(k => {
-        const node = btn(statusName(k), () => choose(k));
-        const label = document.createElement('span');
-        label.textContent = node.textContent;
-        node.replaceChildren(iconFor(k), label);
-        Object.assign(node.dataset, { help: 'fx', key: k });
-        return node;
-      }),
-    );
-    choose(selected);
+    effects = Array.from(available, key => {
+      const name = statusName(key), button = document.createElement('button');
+      const label = document.createElement('span');
+      label.textContent = name;
+      button.type = 'button';
+      button.append(iconFor(key), label);
+      Object.assign(button.dataset, { help: 'fx', key });
+      return { button, key, search: (name + key).toLowerCase(), hidden: false };
+    });
+    fxList.replaceChildren(...effects.map(row => row.button));
+    previewCount = undefined;
+    filterEffects();
   }
-  function choose(k) {
-    if (fx !== k) clean('layers');
+  function filterEffects() {
+    const selected = filterRows(effects, fxQuery, effects.findIndex(row => row.key === fx));
+    choose(effects[selected]?.button);
+  }
+  function choose(button) {
+    const k = button?.dataset.key;
+    if (fx !== k) {
+      clean('layers');
+      previewCount = undefined;
+    }
     fx = k;
-    for (const a of el('fxList').children) a.classList.toggle('chosen', a.dataset.key === fx);
+    chosenEffect?.classList.remove('chosen');
+    chosenEffect = button;
+    chosenEffect?.classList.add('chosen');
     syncFx();
   }
   function syncFx() {
     const count = unit?.st?.[fx] || 0;
     val('layers', count);
     val('shield', unit?.block || 0);
-    el('layers').min = ['pride', 'liq'].includes(fx) ? -999 : 0;
+    if (count === previewCount) return;
+    previewCount = count;
+    el('layers').min = fx === 'pride' || fx === 'liq' ? -999 : 0;
     const info = fx ? effectInfo(fx).join(' · ') : msg('ui.no_matching_effects');
     const preview = el('fxPreview');
     if (preview.dataset.summary !== info || preview.dataset.key !== (fx || '')) {
@@ -279,7 +315,11 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     clean('layers');
     renderFx();
   }
-  el('fxQuery').oninput = renderFx;
+  fxQuery.oninput = filterEffects;
+  fxList.addEventListener('click', e => {
+    const button = e.target.closest('button[data-key]');
+    if (button && !button.hidden) choose(button);
+  });
   el('target').onchange = () => target(units[el('target').selectedIndex]);
   for (const id of ['less', 'more', 'layerSet', 'clearFx', 'shieldSet']) {
     const edit = () =>
@@ -515,43 +555,50 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
       target.append(row);
     }
   }
+  const editableKeys = Object.keys(saveKeys);
   let prevScene;
   function tick() {
-    if (host.hidden || !cfg.menuOpen) return;
-    if (cfg.activeTab === 'misc') saves();
-    if (!enabled()) return;
-    if (cfg.activeTab === 'misc') {
-      const title = document.querySelector('#ide.layer') && !document.querySelector('#map,#battle');
-      const keys = title ? Object.keys(saveKeys).filter(k => localStorage.getItem(k) !== null) : [];
+    if (document.hidden || host.hidden || !cfg.menuOpen || cfg.menuCollapsed) return;
+    const tab = cfg.activeTab;
+    if (tab === 'misc') {
+      const slots = saves();
+      const keys = slots ? editableKeys.filter(k => slots.has(k)) : [];
       el('saveEdit').hidden = !keys.length;
-      if (stamp !== keys.join()) {
-        stamp = keys.join();
+      const nextStamp = keys.join();
+      if (stamp !== nextStamp) {
+        stamp = nextStamp;
         el('saveKey').replaceChildren(...keys.map(k => new Option(msg(saveKeys[k]), k)));
         readSlot();
       }
+      return;
     }
+    if (tab !== 'run' && tab !== 'effect' && tab !== 'library') return;
+    const state = api()?.getState();
+    if (!state || state.isOnline) return;
+    if (tab === 'library') return owned();
     const s = ex().scene(),
       b = s.b;
     if (prevScene !== b) {
       prevScene = b;
       for (const k of ['energy', 'maxEnergy', 'tabs', 'light', 'tickets', 'levers']) clean('val-' + k);
     }
-    if (cfg.activeTab === 'library') owned();
-    if (cfg.activeTab === 'run') {
+    if (tab === 'run') {
       chapterPanel();
       for (const [k, n] of Object.entries({
         energy: b?.energy,
         maxEnergy: b?.maxEnergy,
         levers: b?.ch3 ? b.levers : null,
         tabs: b?.ch2 && !b.run?.dark ? b.tabs : null,
-        light: api().getState().darkLight,
+        light: state.darkLight,
         tickets: ex().tickets(),
       })) {
-        el('val-' + k).parentElement.hidden = !Number.isFinite(n);
+        const row = el('val-' + k).parentElement;
+        const hidden = !Number.isFinite(n);
+        if (row.hidden !== hidden) row.hidden = hidden;
         val('val-' + k, n);
       }
+      return;
     }
-    if (cfg.activeTab !== 'effect') return;
     const next = s.units || [];
     if (next.length !== units.length || next.some((x, i) => x !== units[i])) {
       units = next;
@@ -572,9 +619,15 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
       el('current').replaceChildren(
         ...stacks.map(([k, n]) => {
           const a = btn(statusName(k) + ' × ' + n, () => {
-            el('fxQuery').value = '';
-            fx = k;
-            renderFx();
+            fxQuery.value = '';
+            const index = effects.findIndex(row => row.key === k);
+            if (index < 0) {
+              fx = k;
+              renderFx();
+            } else {
+              filterRows(effects, fxQuery, index);
+              choose(effects[index].button);
+            }
           });
           a.prepend(iconFor(k));
           Object.assign(a.dataset, { help: 'fx', key: k });

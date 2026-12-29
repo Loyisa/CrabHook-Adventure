@@ -58,8 +58,8 @@ export function mountSaves({ root, el, hack, enabled, api }) {
   const read = k => localStorage.getItem(k);
   const dateText = at => (Number.isFinite(at) ? new Date(at).toLocaleString(hookLocale().replace('_', '-'), { hour12: false }) : msg('save.time_not_recorded'));
   const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
-  const onTitle = () =>
-    enabled() && !!document.querySelector('#ide.layer') && !document.querySelector('#battle,#map') && root.isConnected;
+  const onTitle = (available = enabled()) =>
+    available && !!document.querySelector('#ide.layer') && !document.querySelector('#battle,#map') && root.isConnected;
   const snapshot = keys => Object.fromEntries(Array.from(keys, k => [k, read(k)]));
   const present = () => [...slots.keys()].filter(k => read(k) !== null);
   let review = null,
@@ -321,17 +321,22 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     message(msg('save.imported_reloading'));
     location.reload();
   }
-  let last = -Infinity;
+  let hasBackup, visibleSlots, last = -Infinity;
+  window.addEventListener('storage', e => {
+    if (e.key === null || e.key === copiesKey) hasBackup = undefined;
+    if (e.key === null || slots.has(e.key)) last = -Infinity;
+  });
   function syncSaves(force = false) {
-    const here = onTitle(),
-      available = enabled();
-    const canImport = here && available && !saving;
+    const available = enabled(), here = onTitle(available);
+    const canImport = here && !saving;
     el('openSave').disabled = !canImport;
     el('importSave').disabled = !canImport || !review?.some(r => r.box.checked && !r.box.disabled);
-    if (!force && performance.now() - last < 600) return;
-    last = performance.now();
+    const now = performance.now();
+    if (!force && here === !!visibleSlots && now - last < 600) return visibleSlots;
+    last = now;
     try {
-      const count = present().length;
+      const keys = present(), count = keys.length;
+      visibleSlots = here ? new Set(keys) : null;
       el('exportAll').disabled = saving || !count;
       const text = !available
         ? msg('save.context.coop')
@@ -341,10 +346,12 @@ export function mountSaves({ root, el, hack, enabled, api }) {
             ? plural('save.count', count)
             : msg('save.context.empty');
       if (el('saveContext').textContent !== text) el('saveContext').textContent = text;
-      el('priorCopy').hidden = !getCopies().some(beforeImport);
+      if (hasBackup === undefined || force) hasBackup = getCopies().some(beforeImport);
+      el('priorCopy').hidden = !hasBackup;
     } catch (e) {
       message(msg('save.error.unreadable'), true);
     }
+    return here ? visibleSlots : null;
   }
   el('exportAll').onclick = guard(() => exportData(snapshot(present()), 'crab-all'));
   el('priorCopy').onclick = guard(() => {

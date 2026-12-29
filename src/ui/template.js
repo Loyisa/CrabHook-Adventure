@@ -121,23 +121,23 @@ export function renderOverlayHtml(styleCss, version = '', text = htmlText) {
             <optgroup label="${text('ui.chapter_2')}">
               <option value="indie">${text('ui.ch_2_indie_dev_crab')}</option>
               <option value="viberust">${text('ui.ch_2_frankenrust_crab')}</option>
-              <option value="agent">${text('ui.ch_2_fable_aigospeak_crab')}</option>
+              <option value="agent">${text('ui.ch_2_clawd_crab')}</option>
               <option value="ultraman">${text('ui.ch_2_altman')}</option>
-              <option value="painter">${text('ui.chapter_2_dark_painter_crab')}</option>
+              <option value="painter">${text('ui.ch_2_dark_painter_crab')}</option>
             </optgroup>
             <optgroup label="${text('ui.chapter_3')}">
-              <option value="tsla">${text('ui.chapter_3_tesla_coil_crab_rocket_crab')}</option>
-              <option value="clawd">${text('ui.ch_3_fable_aigospeak_crab_400p')}</option>
+              <option value="tsla">${text('ui.ch_3_tesla_coil_crab_rocket_crab')}</option>
+              <option value="clawd">${text('ui.ch_3_clawd_crab_400p')}</option>
               <option value="hotlist">${text('ui.ch_3_trending_crab')}</option>
               <option value="deepfake">${text('ui.ch_3_deepfake_crab')}</option>
               <option value="chief">${text('ui.ch_3_editor_in_chief_crab')}</option>
-              <option value="alameda">${text('ui.chapter_3_alameda_trading_battle')}</option>
+              <option value="alameda">${text('ui.ch_3_alameda_trading_battle')}</option>
             </optgroup>
             <optgroup label="${text('ui.chapter_3_ftx_tower')}">
               <option value="faith">${text('ui.ops_disciple_crab')}</option>
               <option value="captain">${text('ui.ops_captain_crab')}</option>
               <option value="lawyer">${text('ui.ops_legal_crab')}</option>
-              <option value="purge">${text('ui.action_alameda_purge_system')}</option>
+              <option value="purge">${text('ui.ops_alameda_purge_system')}</option>
             </optgroup>
             <optgroup label="${text('ui.chapter_4')}">
               <option value="gradle">${text('ui.ch_4_gradle')}</option>
@@ -146,7 +146,7 @@ export function renderOverlayHtml(styleCss, version = '', text = htmlText) {
               <option value="frontend">${text('ui.ch_4_frontend_crab')}</option>
               <option value="leader">${text('ui.ch_4_team_lead_crab')}</option>
               <option value="ceo">${text('ui.ch_4_ceo_crab')}</option>
-              <option value="mech">${text('ui.ch_4_handheld_future_ultra_max')}</option>
+              <option value="mech">${text('ui.ch_4_palmfuture_ultra_max')}</option>
             </optgroup>
             <optgroup label="${text('ui.chapter_2_dark')}">
               <option value="madindie">${text('ui.dark_indie_dev_crab_dark')}</option>

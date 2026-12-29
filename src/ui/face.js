@@ -31,7 +31,6 @@ export function createFacePreview(tip, win) {
     tip.classList.add('faceTip');
     tip.replaceChildren(frame);
     tip.hidden = false;
-    window.crabText?.fit?.(card);
     const panel = win.getBoundingClientRect(),
       a = node.getBoundingClientRect();
     const W = card.offsetWidth,

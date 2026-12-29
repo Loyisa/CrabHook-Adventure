@@ -1,3 +1,4 @@
+import { msg } from '../lang/index.js';
 // Runtime actions exposed to the ImGui overlay: Combat, Deck, Relics, World/Run, Bosses, Meta, Saves.
 // All balance-affecting actions are blocked in Online Co-op mode (`isOnlineMode`).
 
@@ -122,10 +123,14 @@ export function createActions(
   }
   function checkedBattle() {
     const state = scene();
-    if (!state.b || state.busy) throw Error('请在单人战斗可出牌时操作');
+    if (!state.b || state.busy) throw Error(msg('ui.error.not_playable'));
     return state;
   }
   function statusInfo(key, n) {
+    const def = S.statusDefs?.[key];
+    if (def?.name && typeof def.text === 'function') {
+      try { return [def.name, def.text(n || 1)]; } catch { /* fall back to the battle view */ }
+    }
     const { view } = scene();
     if (!view?.statuses) return;
     const tmp = { sts: document.createElement('div') };
@@ -142,7 +147,7 @@ export function createActions(
   }
   function changeValue(unit, key, n) {
     const { units, b } = checkedBattle();
-    if (!units.includes(unit)) throw Error('目标已改变，请重新选择');
+    if (!units.includes(unit)) throw Error(msg('ui.error.stale_target'));
     const shield = key === ':shield',
       target = shield ? unit : unit.st,
       k = shield ? 'block' : key;
@@ -151,13 +156,13 @@ export function createActions(
       k in Object.prototype ||
       (!shield && !statusInfo(k, 1) && !Object.hasOwn(target, k))
     )
-      throw Error('该效果不可修改');
+      throw Error(msg('ui.this_effect_cannot_be_changed'));
     const had = Object.hasOwn(target, k),
       before = target[k],
       fresh = unit.fresh?.[k];
-    if (had && !Number.isFinite(before)) throw Error('此项没有数值层数');
+    if (had && !Number.isFinite(before)) throw Error(msg('ui.this_effect_does_not_use_stacks'));
     if (!Number.isSafeInteger(n) || n < (['pride', 'liq'].includes(k) ? -999 : 0) || n > (shield ? 999999 : 999))
-      throw Error('请检查输入范围');
+      throw Error(msg('ui.enter_a_value_within_the_allowed_range'));
     try {
       if (!shield && n === 0) {
         delete target[k];
@@ -175,17 +180,17 @@ export function createActions(
     const run = STATE?.run;
     if (!local() || !run) return [];
     const { b } = scene();
-    const rows = run.deck.map(c => ({ card: c, instances: [], permanent: true, zone: '牌组' }));
+    const rows = run.deck.map(c => ({ card: c, instances: [], permanent: true, zone: 'deck' }));
     const map = new Map(rows.map(x => [x.card, x])),
       seen = new Set();
     if (b)
       for (const [zone, pile] of [
-        ['手牌', b.hand],
-        ['抽牌堆', b.draw_],
-        ['弃牌堆', b.discard],
-        ['已消耗', b.exhaust],
-        ['暂存', b.trash],
-        ['延迟', b.later?.map(t => t.card)],
+        ['hand', b.hand],
+        ['draw', b.draw_],
+        ['discard', b.discard],
+        ['exhaust', b.exhaust],
+        ['trash', b.trash],
+        ['later', b.later?.map(t => t.card)],
       ]) {
         for (const c of pile || []) {
           if (!c?.id || seen.has(c)) continue;
@@ -197,18 +202,18 @@ export function createActions(
           }
           row.instances.push(c);
           row.zone = zone;
-          if (zone === '手牌') row.live = STATE.bv.snap?.hand?.find(h => h.uid === c.uid);
+          if (zone === 'hand') row.live = STATE.bv.snap?.hand?.find(h => h.uid === c.uid);
         }
       }
-    return rows.sort((a, b) => Number(b.zone === '手牌') - Number(a.zone === '手牌'));
+    return rows.sort((a, b) => Number(b.zone === 'hand') - Number(a.zone === 'hand'));
   }
   function deckChange(card, up) {
     const { b, busy } = scene(),
       run = STATE.run;
-    if (!local() || !run || busy) throw Error('请在单人冒险空闲时操作');
+    if (!local() || !run || busy) throw Error(msg('ui.error.busy'));
     const rows = deckRows().filter(x => !card || x.card === card);
-    if (!rows.length) throw Error('牌组已变化，请重新选择');
-    if (up === null && (!card || (rows[0].permanent && run.deck.length < 2))) throw Error('至少保留一张牌');
+    if (!rows.length) throw Error(msg('ui.error.stale_deck'));
+    if (up === null && (!card || (rows[0].permanent && run.deck.length < 2))) throw Error(msg('ui.keep_at_least_one_card'));
     const undo = [];
     function cut(a, fn) {
       if (!Array.isArray(a)) return;
@@ -251,14 +256,14 @@ export function createActions(
   function redeal() {
     const { b } = checkedBattle(),
       n = Math.min(b.hand.length || 5, 10, b.draw_.length + b.discard.length);
-    if (!n) throw Error('没有可抽取的牌');
+    if (!n) throw Error(msg('ui.no_cards_left_to_draw'));
     const silent = b.silent,
       old = [b.hand, b.draw_, b.discard].map(p => p.slice());
     try {
       b.silent = true;
       const out = b.hand.splice(0, n);
       b.draw(n);
-      if (b.hand.length !== Math.max(n, old[0].length)) throw Error('换牌失败');
+      if (b.hand.length !== Math.max(n, old[0].length)) throw Error(msg('ui.could_not_redraw_your_hand'));
       b.discard.push(...out);
       repaint();
     } catch (e) {
@@ -279,12 +284,12 @@ export function createActions(
       n > 999 ||
       !Number.isFinite(b[key])
     )
-      throw Error('请检查当前模式和数值');
+      throw Error(msg('ui.error.invalid_mode'));
     b[key] = n;
     repaint();
   }
   function runValue(key, n) {
-    if (!local() || !STATE.run || !Number.isSafeInteger(n) || n < 0) throw Error('请检查当前冒险和数值');
+    if (!local() || !STATE.run || !Number.isSafeInteger(n) || n < 0) throw Error(msg('ui.error.invalid_run'));
     const r = STATE.run;
     if (key === 'tickets' && r.side === 'rush' && n <= 999999) r.tickets = n;
     else if (key === 'light' && r.dark && n <= 100) {
@@ -296,7 +301,7 @@ export function createActions(
         v.w.look?.();
         v.sync?.();
       }
-    } else throw Error('此模式不可修改该项');
+    } else throw Error(msg('ui.error.read_only'));
     repaint();
     saveRun?.();
   }
@@ -311,10 +316,19 @@ export function createActions(
       if (st) return { color: st.style.getPropertyValue('--c'), icon: st.querySelector('svg')?.outerHTML };
     } catch {}
   }
+  function describeCard(card) {
+    if (!CARDS?.[card.id] || typeof S.describeCard !== 'function') return;
+    try {
+      return S.describeCard({ ...card, mask: null, slop: 0 });
+    } catch {
+      return undefined;
+    }
+  }
+
   function previewFace(card, live) {
-    if (!CARDS?.[card.id] || !S.describeCard || !S.renderFace) return;
+    if (!CARDS?.[card.id] || !S.renderFace) return;
     // Never change the game's card, battle snapshot or the hard mode glossary.
-    const src = live?.id === card.id && !live.mask ? live : S.describeCard({ ...card, mask: null, slop: 0 });
+    const src = live?.id === card.id && !live.mask ? live : describeCard(card);
     if (!src) return;
     return S.renderFace({ ...src, playable: true, slop: 0, pad: [], text: src.plain || src.text });
   }
@@ -353,12 +367,12 @@ export function createActions(
   }
   function clearMobile() {
     const { view, b } = checkedBattle();
-    if (!chapterInfo().clear) throw Error('当前无法清除干扰');
+    if (!chapterInfo().clear) throw Error(msg('ui.error.interference'));
     b.freeUi();
     view.pump();
   }
   function renewPass() {
-    if (chapterInfo().steps == null) throw Error('请先领取访客码');
+    if (chapterInfo().steps == null) throw Error(msg('ui.pick_up_a_visitor_pass_first'));
     const w = STATE.world.s,
       old = w.code;
     try {
@@ -377,6 +391,9 @@ export function createActions(
     renewPass,
     scene,
     statusInfo,
+    statusKeys: () => Object.keys(S.statusDefs || {}),
+    statusName: key => S.statusDefs?.[key]?.name,
+    describeCard,
     effectBadge,
     previewFace,
     changeValue,
@@ -545,17 +562,16 @@ export function createActions(
 
     getRelics: () =>
       RELICS
-        ? Object.keys(RELICS).map(id => ({
-            id,
-            name:
-              RELICS[id]?.name ||
-              (RELIC_TEXT?.[id] && RELIC_TEXT[id][0]) ||
-              (RELIC_TEXT2?.[id] && RELIC_TEXT2[id][0]) ||
-              (RELIC_TEXT3?.[id] && RELIC_TEXT3[id][0]) ||
-              (RELIC_TEXT4?.[id] && RELIC_TEXT4[id][0]) ||
+        ? Object.keys(RELICS).map(id => {
+            const def = RELICS[id];
+            const entry = RELIC_TEXT?.[id] || RELIC_TEXT2?.[id] || RELIC_TEXT3?.[id] || RELIC_TEXT4?.[id];
+            return {
               id,
-            rarity: RELICS[id].rarity || 'common',
-          }))
+              name: def.name || entry?.[0] || id,
+              text: typeof def.text === 'string' ? def.text : entry?.[1] || '',
+              rarity: def.rarity || 'common',
+            };
+          })
         : [],
 
     getShopStock() {

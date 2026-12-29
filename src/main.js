@@ -4,6 +4,7 @@
  */
 /* global __CHA_ENTRY__, __STYLE_CSS__, __APP_VERSION__ */
 
+import { msg } from './lang/index.js';
 import { loadCfg, saveCfg } from './config.js';
 import { bootPatchedGame, handleMobileOuterShell } from './loader/boot.js';
 import { attachCrabHookBridge } from './runtime/bridge.js';
@@ -14,7 +15,7 @@ import { mountOverlay } from './ui/overlay.js';
 
   if (window.__CHA__?._mounted) {
     window.__CHA__.toggleUI(true);
-    console.log('[CrabHook-Adv] 已打开冒险助手。');
+    console.log('[CrabHook-Adv]', msg('ui.opened'));
     return;
   }
   if (window.__CHA__?._loading) return;

@@ -1,7 +1,6 @@
 // Module discovery, mobile `?in` shell forwarding, early (`document-start`) & late hot-reload boot.
 
 import { patchGameCode, resolveSplitEntry } from './patcher.js';
-import { prepareLocales } from './locales.js';
 import { installIsolation } from './isolation.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -227,7 +226,7 @@ export async function bootPatchedGame({ hack, getApi }) {
     return false;
   }
 
-  let { code: patchedCode, symbols } = patchGameCode(gameCode, moduleBaseUrl);
+  const { code: patchedCode, symbols } = patchGameCode(gameCode, moduleBaseUrl);
   const missingCritical = ['BattleEngine', 'STATE', 'CARDS'].filter(k => !symbols[k]);
   if (missingCritical.length) {
     console.warn('[CrabHook-Adv] Some game symbols were not matched:', missingCritical.join(', '));
@@ -236,11 +235,6 @@ export async function bootPatchedGame({ hack, getApi }) {
   await waitBody();
   await waitOrigBootPromise;
   ensureStylesheets(extraCssUrls);
-  try {
-    patchedCode = await prepareLocales(patchedCode, initHelper, moduleBaseUrl);
-  } catch (err) {
-    console.warn('[CrabHook] Language adapter unavailable', err);
-  }
   iso.cleanupOldDom(origStillBooting);
 
   const blobUrl = URL.createObjectURL(new Blob([patchedCode], { type: 'text/javascript' }));
@@ -273,7 +267,6 @@ export async function bootPatchedGame({ hack, getApi }) {
     document.querySelector('#boot[data-cha-cover="1"]')?.remove();
     setTimeout(() => {
       URL.revokeObjectURL(blobUrl);
-      if (initHelper?.url?.startsWith('blob:')) URL.revokeObjectURL(initHelper.url);
     }, 8000);
   }
 

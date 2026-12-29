@@ -1,9 +1,14 @@
-import tips from './tips.json' with { type: 'json' };
+import { msg, plural } from '../lang/index.js';
 import art from './pick-art.json' with { type: 'json' };
 
 export function pickers(root, aux) {
   const host = root.host;
-  const labels = { 'relic-sel': '遗物', 'boss-sel': '首领', target: '战斗目标', saveKey: '本机存档' };
+  const labels = {
+    'relic-sel': 'ui.relics',
+    'boss-sel': 'ui.boss',
+    target: 'ui.target',
+    saveKey: 'ui.local_saves',
+  };
   const create = (tag, cls, text) => {
     const x = document.createElement(tag);
     x.className = cls;
@@ -44,7 +49,7 @@ export function pickers(root, aux) {
           : '<svg viewBox="0 0 24 24"><path d="M4 3h12l5 5v13H3V3z M7 3v6h9V3 M7 21v-8h10v8"/></svg>';
       node.append(symbol);
     }
-    const label = option?.textContent || '暂无可选项';
+    const label = option?.textContent || msg('ui.no_options');
     const parts = type === 'boss-sel' ? label.split(' · ') : [label];
     if (parts.length > 1 && node.tagName === 'BUTTON')
       node.append(create('small', 'pickBadge', parts.slice(0, -1).join(' · ')));
@@ -78,7 +83,7 @@ export function pickers(root, aux) {
     }
     r.classList.add('lit');
     for (const n of [find, list]) n.setAttribute('aria-activedescendant', r.id);
-    if (active.select.id === 'relic-sel') desc.textContent = tips.relics[r.dataset.value]?.[1] || '';
+    if (active.select.id === 'relic-sel') desc.textContent = r.dataset.description || '';
     if (scroll) {
       const b = r.getBoundingClientRect(),
         v = list.getBoundingClientRect();
@@ -109,6 +114,7 @@ export function pickers(root, aux) {
         idx = rows.length;
       node.id = 'pick-opt-' + idx;
       node.dataset.value = o.value;
+      if (o.dataset.description) node.dataset.description = o.dataset.description;
       node.setAttribute('role', 'option');
       node.setAttribute('aria-selected', String(o.selected));
       paint(node, select, o);
@@ -121,8 +127,8 @@ export function pickers(root, aux) {
       rows.push(node);
       list.append(node);
     }
-    count.textContent = rows.length + ' 项';
-    if (!rows.length) list.append(create('div', 'noMatch', '没有匹配项'));
+    count.textContent = plural('ui.picker.count', rows.length);
+    if (!rows.length) list.append(create('div', 'noMatch', msg('ui.no_matches_found')));
     list.scrollTop = 0;
     const idx = rows.findIndex(r => r.dataset.value === select.value);
     highlight(idx < 0 ? 0 : idx, true);
@@ -177,11 +183,11 @@ export function pickers(root, aux) {
     pop.hidden = false;
     pop.inert = false;
     button.setAttribute('aria-expanded', 'true');
-    title.textContent = '选择' + labels[select.id];
+    title.textContent = msg('ui.picker.select', { label: msg(labels[select.id]) });
     list.setAttribute('aria-label', title.textContent);
     desc.hidden = select.id !== 'relic-sel';
     find.hidden = select.options.length < 9;
-    find.placeholder = '搜索' + labels[select.id];
+    find.placeholder = msg('ui.picker.search', { label: msg(labels[select.id]) });
     find.setAttribute('aria-label', find.placeholder);
     find.value = '';
     position();
@@ -211,7 +217,7 @@ export function pickers(root, aux) {
     const refresh = () => {
       const option = select.options[select.selectedIndex];
       button.disabled = select.disabled || !option || !option.value;
-      button.setAttribute('aria-label', label + ' ' + (option?.textContent || ''));
+      button.setAttribute('aria-label', msg(label) + ' ' + (option?.textContent || ''));
       paint(button, select, option);
       button.append(create('span', 'arrow'));
       if (active?.select === select) close(false, true);
@@ -223,6 +229,7 @@ export function pickers(root, aux) {
       subtree: true,
       attributeFilter: ['disabled', 'selected', 'label'],
     });
+    root.addEventListener('localechange', refresh);
     select.addEventListener('change', refresh);
     button.onclick = e => {
       e.stopPropagation();

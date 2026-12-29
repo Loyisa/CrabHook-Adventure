@@ -1,37 +1,39 @@
+import { format, msg } from '../lang/index.js';
+import { bindTemplate, mountLanguagePicker } from './language.js';
 import { bindTouch } from './gestures.js';
 import { pickers } from './pickers.js';
 import { controls } from './controls.js';
 const schools = {
-  adb: '调试',
-  filt: '拦截',
-  rev: '逆向',
-  nat: '原生',
-  soft: '流氓软件',
-  own: '所有权',
-  riir: '圣战',
-  unsafe: '堕落',
-  neutral: '通用',
-  junk: '废牌',
-  dirty: '脏代码',
-  ai: 'AI生成',
-  hand: '手写',
-  fork: '开源',
-  inject: '注入',
-  tab: '补全',
-  short: '做空',
-  sense: '常识',
-  deepseek: '深度求索',
-  lever: '杠杆',
-  stake: '质押',
-  pool: '流动性',
-  check: '事实核查',
-  fake: '假新闻',
-  trade: '交易',
-  blood: '鲜血',
-  shade: '潜行',
-  kill: '击杀',
-  tank: '坦克',
-  priest: '治疗',
+  adb: 'ui.debugging',
+  filt: 'ui.filtering',
+  rev: 'ui.reverse_engineering',
+  nat: 'ui.native',
+  soft: 'ui.bloatware',
+  own: 'ui.ownership',
+  riir: 'ui.crusade',
+  unsafe: 'ui.corruption',
+  neutral: 'ui.neutral',
+  junk: 'ui.junk',
+  dirty: 'ui.dirty_code',
+  ai: 'ui.ai_slop',
+  hand: 'ui.handwritten',
+  fork: 'ui.open_source',
+  inject: 'ui.injection',
+  tab: 'ui.autocomplete',
+  short: 'ui.short',
+  sense: 'ui.common_sense',
+  deepseek: 'ui.deepseek',
+  lever: 'ui.leverage',
+  stake: 'ui.staking',
+  pool: 'ui.liquidity',
+  check: 'ui.fact_check',
+  fake: 'ui.fake_news',
+  trade: 'ui.trade',
+  blood: 'ui.blood',
+  shade: 'ui.stealth',
+  kill: 'ui.kill',
+  tank: 'ui.tank',
+  priest: 'ui.heal',
 };
 // Shadow DOM ImGui overlay controller: platform layout, drag, tabs, controls, watermark, hotkey.
 
@@ -58,7 +60,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
   document.body.appendChild(host);
   const shadow = host.attachShadow({ mode: 'open' });
-  shadow.innerHTML = renderOverlayHtml(styleCss, version);
+  bindTemplate(shadow, key => renderOverlayHtml(styleCss, version, key), getApi());
 
   const $s = q => shadow.querySelector(q);
   const $$s = q => [...shadow.querySelectorAll(q)];
@@ -82,7 +84,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     isMac = !isMobile && detectMac();
     menuWin.classList.toggle('mobile', isMobile);
     wmEl.classList.toggle('mobile', isMobile);
-    titleEl.textContent = '钓蟹大冒险 · 冒险助手' + verTag;
+    titleEl.textContent = msg('ui.crab_fishing_adventure_assistant') + verTag;
   };
   applyPlatformLayout();
   window.addEventListener('resize', applyPlatformLayout);
@@ -188,22 +190,22 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     const stat = (title, val, low = false) =>
       '<span>' + title + ' <b' + (low ? ' class="hp-low"' : '') + '>' + val + '</b></span>';
     if (st.inRun) {
-      row1.push(stat('生命', st.hp + '/' + st.maxHp, st.hp <= st.maxHp * 0.25), stat('金币', st.gold));
-      row2.push(stat('牌组', st.deckCount), stat('遗物', st.relicCount));
-      if (st.darkLight != null) row2.push(stat('电量', st.darkLight + '%', st.darkLight <= 15));
-      if (st.round) row2.push(stat('轮次', st.round));
-      if (st.depth) row2.push(stat('层数', st.depth));
+      row1.push(stat(msg('ui.hp'), st.hp + '/' + st.maxHp, st.hp <= st.maxHp * 0.25), stat(msg('ui.gold'), st.gold));
+      row2.push(stat(msg('ui.deck'), st.deckCount), stat(msg('ui.relics'), st.relicCount));
+      if (st.darkLight != null) row2.push(stat(msg('ui.charge'), st.darkLight + '%', st.darkLight <= 15));
+      if (st.round) row2.push(stat(msg('ui.round'), st.round));
+      if (st.depth) row2.push(stat(msg('ui.stacks'), st.depth));
       if (st.inBattle) {
-        row1.push(stat('算力', st.energy + '/' + st.maxEnergy), stat('护盾', st.block));
-        row2.push(stat('回合', st.turn));
-        if (cfg.autoBattle || cfg.agiBattle) row2.push('<b>' + (cfg.autoBattle ? '自动战斗' : '出牌建议') + '</b>');
+        row1.push(stat(msg('ui.compute_label'), st.energy + '/' + st.maxEnergy), stat(msg('ui.block'), st.block));
+        row2.push(stat(msg('ui.turn'), st.turn));
+        if (cfg.autoBattle || cfg.agiBattle) row2.push('<b>' + (cfg.autoBattle ? msg('ui.auto_battle') : msg('ui.play_hints')) + '</b>');
       }
     } else {
-      row1.push(stat('图鉴', st.codexCount + '/' + st.codexTotal));
-      row2.push(stat('成就', st.achCount + '/' + st.achTotal));
+      row1.push(stat(msg('ui.codex'), st.codexCount + '/' + st.codexTotal));
+      row2.push(stat(msg('ui.achievements'), st.achCount + '/' + st.achTotal));
     }
-    if (st.isOnline) row1.push('<b>联机</b>');
-    row2.push(stat('帧率', st.fps));
+    if (st.isOnline) row1.push('<b>' + msg('ui.multiplayer') + '</b>');
+    row2.push(stat(msg('ui.fps'), st.fps));
     const html = '<div>' + row1.join('') + '</div><div>' + row2.join('') + '</div>';
     if (lastBar !== html) {
       wmEl.innerHTML = html;
@@ -262,10 +264,10 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   const sDmg = $s('#s-dmg');
   const vDmg = $s('#v-dmg');
   sDmg.value = String(cfg.dmgMult);
-  vDmg.textContent = cfg.dmgMult + ' 倍';
+  vDmg.textContent = format('ui.multiplier', cfg.dmgMult);
   sDmg.addEventListener('input', () => {
     cfg.dmgMult = Number(sDmg.value) || 1;
-    vDmg.textContent = cfg.dmgMult + ' 倍';
+    vDmg.textContent = format('ui.multiplier', cfg.dmgMult);
     saveCfg();
     getApi()?.syncCombat();
   });
@@ -273,10 +275,10 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   const sSpd = $s('#s-spd');
   const vSpd = $s('#v-spd');
   sSpd.value = String(cfg.speedMult);
-  vSpd.textContent = Number(cfg.speedMult).toFixed(2) + ' 倍';
+  vSpd.textContent = format('ui.multiplier', Number(cfg.speedMult).toFixed(2));
   sSpd.addEventListener('input', () => {
     cfg.speedMult = Number(sSpd.value) || 1;
-    vSpd.textContent = cfg.speedMult.toFixed(2) + ' 倍';
+    vSpd.textContent = format('ui.multiplier', cfg.speedMult.toFixed(2));
     saveCfg();
     getApi()?.applySpeed(cfg.speedMult);
   });
@@ -311,7 +313,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
       'px';
   };
   const closePicker = pickers(shadow, aux);
-  window.crabText?.mountHook?.(shadow);
+
   const resetTouch = bindTouch({
     root: shadow,
     aux,
@@ -344,7 +346,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     foldAnim?.cancel();
     cfg.menuCollapsed = next;
     menuWin.classList.toggle('collapsed', next);
-    foldButton.title = next ? '展开' : '折叠';
+    foldButton.title = next ? msg('ui.expand') : msg('ui.collapse');
     foldButton.setAttribute('aria-label', foldButton.title);
     foldButton.setAttribute('aria-expanded', String(!next));
     foldWrap.inert = next;
@@ -515,14 +517,13 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     const prev = cardSelEl.value;
     cardSelEl.innerHTML = '';
     for (const c of allCards) {
-      const lbl =
-        (c.id.startsWith('prod_') ? '生产 · ' : '') +
-        c.name +
-        ' · ' +
-        (c.cost ?? '—') +
-        ' 费 · ' +
-        (schools[c.school] || '通用');
-      if (q && !(lbl + c.id + (window.crabText?.ui(lbl) || '')).toLowerCase().includes(q)) continue;
+      const name = c.name;
+      const lbl = msg('ui.card.option', {
+        name: c.id.startsWith('prod_') ? msg('ui.card.production', { name }) : name,
+        cost: c.cost ?? '—',
+        school: msg(schools[c.school] || 'ui.neutral'),
+      });
+      if (q && !(lbl + c.id).toLowerCase().includes(q)) continue;
       const opt = document.createElement('option');
       opt.value = c.id;
       opt.textContent = lbl;
@@ -543,6 +544,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
       const opt = document.createElement('option');
       opt.value = r.id;
       opt.textContent = r.name;
+      opt.dataset.description = r.text || '';
       relicSelEl.appendChild(opt);
     }
   };
@@ -558,22 +560,22 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   $s('#b-card-hand').addEventListener('click', () => {
     const info = $s('#cardMsg');
     if ('hand' === 'hand' && getApi()?.extended.scene().b?.hand?.length >= 10) {
-      info.textContent = '手牌已满';
+      info.textContent = msg('ui.hand_full');
       return;
     }
     info.textContent = getApi()?.addCardToHand(cardSelEl.value, cfg.cardUpgraded)
-      ? '已加入手牌'
-      : '请在对应的单人冒险或战斗中操作';
+      ? msg('ui.added_to_hand')
+      : msg('ui.error.solo_required');
   });
   $s('#b-card-deck').addEventListener('click', () => {
     const info = $s('#cardMsg');
     if ('deck' === 'hand' && getApi()?.extended.scene().b?.hand?.length >= 10) {
-      info.textContent = '手牌已满';
+      info.textContent = msg('ui.hand_full');
       return;
     }
     info.textContent = getApi()?.addCardToDeck(cardSelEl.value, cfg.cardUpgraded)
-      ? '已加入牌组'
-      : '请在对应的单人冒险或战斗中操作';
+      ? msg('ui.added_to_deck')
+      : msg('ui.error.solo_required');
   });
 
   $s('#b-purge').addEventListener('click', () => getApi()?.purgeJunk());
@@ -599,31 +601,48 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
 
   const bindConfirm = (btn, origLabel, fn) => {
     let armed = false;
+    shadow.addEventListener('localechange', () => {
+      btn.textContent = msg(armed ? 'ui.erase_now' : origLabel);
+    });
     let timer = 0;
     btn.addEventListener('click', () => {
       if (!armed) {
         armed = true;
-        btn.textContent = '确认清空？';
+        btn.textContent = msg('ui.erase_now');
         timer = setTimeout(() => {
           armed = false;
-          btn.textContent = origLabel;
+          btn.textContent = msg(origLabel);
         }, 3000);
       } else {
         clearTimeout(timer);
         armed = false;
-        btn.textContent = origLabel;
+        btn.textContent = msg(origLabel);
         fn();
       }
     });
   };
-  bindConfirm($s('#b-reset-run'), '清空全部冒险存档', () => getApi()?.resetRunSave());
-  bindConfirm($s('#b-reset-meta'), '清空永久进度', () => getApi()?.resetMetaSave());
+  bindConfirm($s('#b-reset-run'), 'ui.erase_all_runs', () => getApi()?.resetRunSave());
+  bindConfirm($s('#b-reset-meta'), 'ui.erase_permanent_progress', () => getApi()?.resetMetaSave());
 
   const sync = full => {
     if (full) populateLists();
     updateWatermark();
   };
 
+  shadow.addEventListener('localechange', () => {
+    const relic = relicSelEl.value;
+    closePicker();
+    applyPlatformLayout();
+    foldButton.title = msg(cfg.menuCollapsed ? 'ui.expand' : 'ui.collapse');
+    foldButton.setAttribute('aria-label', foldButton.title);
+    advisorHud.clear();
+    sync(true);
+    relicSelEl.value = relic;
+    vDmg.textContent = format('ui.multiplier', cfg.dmgMult);
+    vSpd.textContent = format('ui.multiplier', Number(cfg.speedMult).toFixed(2));
+    advisorHud.update();
+  });
+  mountLanguagePicker(shadow);
   if (getApi()) populateLists();
   updateWatermark();
   advisorHud.update();

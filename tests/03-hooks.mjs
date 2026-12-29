@@ -259,8 +259,24 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     _bind(api) { boundApi = api; },
   };
 
+  const nativeCard = { name: 'Live card', cost: 2, text: 'Live description' };
+  mockSymbols.LOCALE_TR = value => 'native:' + value;
+  mockSymbols.statusDefs = {
+    native_power: { name: 'Live power', text: count => 'Power ' + count },
+  };
+  mockSymbols.describeCard = card => ({ ...nativeCard, up: card.up });
+  mockSymbols.renderFace = card => card;
+  RELIC_TEXT4.r4_keycap[1] = 'Live relic description';
   attachCrabHookBridge(mockH, mockSymbols, env);
   assert.ok(boundApi, 'bridge bound cleanly');
+  assert.equal(boundApi.getLocaleTranslator()('test'), 'native:test');
+  assert.deepEqual(boundApi.extended.statusKeys(), ['native_power']);
+  assert.equal(boundApi.extended.statusName('native_power'), 'Live power');
+  assert.deepEqual(boundApi.extended.statusInfo('native_power', 7), ['Live power', 'Power 7']);
+  const original = Object.freeze({ id: 'println', up: true, slop: 1 });
+  assert.equal(boundApi.extended.describeCard(original).text, nativeCard.text);
+  assert.equal(boundApi.extended.previewFace(original).name, nativeCard.name);
+  assert.equal(boundApi.getRelics().find(r => r.id === 'r4_keycap').text, 'Live relic description');
 
   // Check battle hooks
   assert.equal(battle.cost({ id: 'println' }), 0, 'infEnergy makes card cost 0');

@@ -289,3 +289,19 @@ label.chk input:checked::after{border-color:white}
 #current button{padding:3px 10px 3px 4px}
 #fxPreview .fxIcon,#help .fxIcon{margin-right:6px}
 #help b .fxIcon{vertical-align:-5px}
+
+
+/* Language picker and English layout */
+.langPick{margin-bottom:10px;text-align:left}
+.langPick summary,.langPick button{list-style:none;cursor:pointer;display:block;border:1px solid #b6bdc9;background:#fff;border-radius:7px;color:#283752;width:100%;padding:7px 11px;text-align:left;font:inherit}
+.langPick summary:after{content:"▾";float:right}
+.langPick[open] summary:after{content:"▴"}
+.langPick summary::-webkit-details-marker{display:none}
+.langPick div{padding:4px;background:#eef2fa;border-radius:7px}
+.langPick button{border:none;background:none}
+.langPick button:hover,.langPick button.on{background:#d8e8ff;color:#1b57af}
+:host([lang=en]) .tab{padding-inline:4px;font-size:14px}
+:host([lang=en]) .btn{white-space:normal;line-height:1.15;min-height:32px;height:auto;padding:5px}
+:host([lang=en]) .row{font-size:14px}
+:host([lang=en]) .tt{font-size:17px}
+:host([lang=en]) .wm{font-size:13px}

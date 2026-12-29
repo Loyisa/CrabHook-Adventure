@@ -39,6 +39,14 @@ Multilingual browser trainer for **Fishing Crab Adventure** ([https://cubk.cn/ru
   - `Unlock Codex` (all four chapters), `Unlock Ach` (all four chapters), `Unlock All Modes` (chapters and alternate modes)
   - 2-click confirmed `Reset Run` / `Reset Meta`
 
+## Language
+
+Choose **Settings → CrabHook language** to follow the game or select a language for the panel. The selection is stored under `crab-hook-locale`. It never changes the game's settings. Card faces, relics and stack-dependent effects use the running game's data and language.
+
+The four [Hook catalogs](src/lang) share stable message IDs. For example, `ui.no_ads` labels a checkbox and `choice.boon_fund.cash` identifies a reward. Keep one string per key and preserve all placeholders. Use `msg(key, params)` for named substitutions, `format(key, ...args)` for numbered arguments and `messages(tree)` for nested structures. The advisor checks the game's active translator before using localized aliases to recognize text-only options.
+
+Run `npm run build` followed by `npm test -- i18n` to verify the catalogs and localized options.
+
 ## Build & Test
 
 ```bash

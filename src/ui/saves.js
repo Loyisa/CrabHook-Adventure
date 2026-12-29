@@ -1,6 +1,5 @@
-import tips from './tips.json' with { type: 'json' };
+import { msg, plural, hookLocale, msgAt } from '../lang/index.js';
 export function mountSaves({ root, el, hack, enabled, api }) {
-  const definitions = new Set(Object.keys(tips.cards));
   const localRun = r =>
     r &&
     [1, 2, 3, 4].includes(r.ch) &&
@@ -14,51 +13,51 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     if (r.net) {
       const label = r.side
         ? r.side === 'rush'
-          ? '挑战'
-          : '支线'
+          ? msg('save.boss_rush')
+          : msg('save.side_story')
         : r.loop
-          ? '循环'
+          ? msg('save.loop')
           : r.hard
-            ? '困难'
+            ? msg('save.hard')
             : r.dark
               ? r.dark.ng
-                ? '黑暗 NG'
+                ? msg('save.dark_ng')
                 : r.dark.raw
-                  ? '黑暗 0'
-                  : '黑暗'
+                  ? msg('save.dark_0')
+                  : msg('save.dark')
               : r.ops
-                ? '行动'
-                : '第 ' + r.ch + ' 章';
-      return ['联机 · ' + label, null];
+                ? msg('save.operation')
+                : msg('save.chapter', { chapter: r.ch });
+      return [msg('save.online', { mode: label }), null];
     }
-    if (r.side) return r.side === 'rush' ? ['挑战', 'crab-rush'] : ['支线', null];
-    if (r.loop) return ['循环', 'crab-loop'];
-    if (r.hard) return ['困难', 'crab-hard'];
+    if (r.side) return r.side === 'rush' ? [msg('save.boss_rush'), 'crab-rush'] : [msg('save.side_story'), null];
+    if (r.loop) return [msg('save.loop'), 'crab-loop'];
+    if (r.hard) return [msg('save.hard'), 'crab-hard'];
     if (r.dark)
-      return r.dark.ng ? ['黑暗 NG', 'crab-dark-ng'] : r.dark.raw ? ['黑暗 0', 'crab-dark-0'] : ['黑暗', 'crab-dark'];
-    if (r.ops) return ['行动', 'crab-ops'];
-    return ['第 ' + r.ch + ' 章', 'crab-save' + (r.ch === 1 ? '' : '-' + r.ch)];
+      return r.dark.ng ? [msg('save.dark_ng'), 'crab-dark-ng'] : r.dark.raw ? [msg('save.dark_0'), 'crab-dark-0'] : [msg('save.dark'), 'crab-dark'];
+    if (r.ops) return [msg('save.operation'), 'crab-ops'];
+    return [msg('save.chapter', { chapter: r.ch }), 'crab-save' + (r.ch === 1 ? '' : '-' + r.ch)];
   }
   const slots = new Map([
-    ['crab-save', '第一章'],
-    ['crab-save-2', '第二章'],
-    ['crab-save-3', '第三章'],
-    ['crab-save-4', '第四章'],
-    ['crab-hard', '困难'],
-    ['crab-loop', '循环'],
-    ['crab-dark', '第二章 · 黑暗'],
-    ['crab-dark-ng', '黑暗 NG'],
-    ['crab-dark-0', '黑暗 0'],
-    ['crab-ops', 'FTX 大厦'],
-    ['crab-rush', '挑战'],
-    ['crab-meta', '图鉴与成就'],
-    ['fishing-crab-master-v1', '钓蟹小游戏'],
+    ['crab-save', 'save.chapter_1'],
+    ['crab-save-2', 'save.chapter_2'],
+    ['crab-save-3', 'save.chapter_3'],
+    ['crab-save-4', 'save.chapter_4'],
+    ['crab-hard', 'save.hard'],
+    ['crab-loop', 'save.loop'],
+    ['crab-dark', 'save.chapter_2_dark'],
+    ['crab-dark-ng', 'save.dark_ng'],
+    ['crab-dark-0', 'save.dark_0'],
+    ['crab-ops', 'save.ftx_tower'],
+    ['crab-rush', 'save.boss_rush'],
+    ['crab-meta', 'save.codex_achievements'],
+    ['fishing-crab-master-v1', 'save.crab_fishing_minigame'],
   ]);
   const format = 'crab-adventure-saves',
     copiesKey = 'crab-panel-copies-v1';
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
   const read = k => localStorage.getItem(k);
-  const dateText = at => (Number.isFinite(at) ? new Date(at).toLocaleString('zh-CN', { hour12: false }) : '未记录时间');
+  const dateText = at => (Number.isFinite(at) ? new Date(at).toLocaleString(hookLocale().replace('_', '-'), { hour12: false }) : msg('save.time_not_recorded'));
   const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
   const onTitle = () =>
     enabled() && !!document.querySelector('#ide.layer') && !document.querySelector('#battle,#map') && root.isConnected;
@@ -80,10 +79,10 @@ export function mountSaves({ root, el, hack, enabled, api }) {
       } catch (e) {
         message(
           e.name === 'SyntaxError'
-            ? 'JSON 格式无效，请检查存档文件。'
+            ? msg('save.error.invalid_json')
             : e.name === 'QuotaExceededError'
-              ? '本机空间不足，未能保存备份。请先导出文件。'
-              : e.message || '操作失败',
+              ? msg('save.error.storage_full')
+              : e.message || msg('save.operation_failed'),
           true,
         );
       } finally {
@@ -99,13 +98,13 @@ export function mountSaves({ root, el, hack, enabled, api }) {
         (typeof v === 'number' && !Number.isFinite(v)) ||
         (typeof v === 'string' && /<\s*\/?[a-z][^>]*>/i.test(v))
       )
-        throw Error('文件含不支持的数据');
+        throw Error(msg('save.file_contains_unsupported_data'));
       return v;
     });
   }
   function checkSlot(k, d) {
     const bad = () => {
-      throw Error((slots.get(k) || '未知存档') + ' 的格式或版本不匹配');
+      throw Error(msg('save.mismatch', { slot: msg(slots.get(k) || 'save.unknown_save') }));
     };
     if (!slots.has(k) || !isObj(d)) bad();
     if (k === 'crab-meta') {
@@ -136,7 +135,7 @@ export function mountSaves({ root, el, hack, enabled, api }) {
           isObj(c) &&
           typeof c.id === 'string' &&
           /^[a-zA-Z0-9_-]+$/.test(c.id) &&
-          (definitions.has(c.id) || typeof api()?.extended?.info(c.id)?.name === 'string') &&
+          typeof api()?.extended?.info(c.id)?.name === 'string' &&
           (c.up == null || typeof c.up === 'boolean'),
       )
     )
@@ -167,24 +166,27 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     if (r.hard && !isObj(r.hard.known)) bad();
   }
   function summary(raw) {
-    if (raw === null) return '空槽';
+    if (raw === null) return msg('save.empty_slot');
     try {
       const d = JSON.parse(raw);
       if (d.run) {
         const r = d.run;
         return (
-          '生命 ' + r.hp + '/' + r.maxHp + ' · 金币 ' + r.gold + ' · ' + r.deck.length + ' 张牌\n' + dateText(d.at)
+          msg('save.summary.run', { hp: r.hp, max: r.maxHp, gold: r.gold, cards: r.deck.length }) + '\n' + dateText(d.at)
         );
       }
-      if (Array.isArray(d.seen)) return '图鉴 ' + d.seen.length + ' · 成就 ' + d.achieved.length + ' · 通关 ' + d.wins;
-      return '已钓 ' + d.caught + ' · 金币 ' + d.coins;
+      if (Array.isArray(d.seen)) return msg('save.summary.meta', { seen: d.seen.length, achievements: d.achieved.length, wins: d.wins });
+      return msg('save.summary.fishing', { caught: d.caught, coins: d.coins });
     } catch {
-      return '无法读取此存档';
+      return msg('save.unreadable_save');
     }
   }
+  // Earlier backups used a translated label as their identifier.
+  const beforeImport = copy => isObj(copy?.data) &&
+    (copy.label === 'pre-import' || copy.label === msgAt('save.before_import', 'zh_CN'));
   function getCopies() {
     const entries = JSON.parse(read(copiesKey) || '[]');
-    if (!Array.isArray(entries)) throw Error('本地备份列表无法读取');
+    if (!Array.isArray(entries)) throw Error(msg('save.local_backup_list_cannot_be_read'));
     return entries;
   }
   function archive(data, label) {
@@ -192,10 +194,10 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     localStorage.setItem(copiesKey, JSON.stringify(next));
   }
   function exportData(data, name) {
-    if (!Object.keys(data).length) throw Error('没有可导出的存档');
+    if (!Object.keys(data).length) throw Error(msg('save.no_saves_to_export'));
     const entries = {};
     for (const [k, v] of Object.entries(data)) {
-      if (!slots.has(k)) throw Error('未知存档项');
+      if (!slots.has(k)) throw Error(msg('save.unknown_save_entry'));
       entries[k] = v === null ? null : JSON.parse(v);
     }
     const contents = JSON.stringify({ format, version: 1, createdAt: Date.now(), entries }, null, 2);
@@ -207,7 +209,7 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
-    message('已发起下载，共 ' + Object.keys(entries).length + ' 项。');
+    message(plural('save.downloading', Object.keys(entries).length));
   }
   function cancelReview() {
     review = null;
@@ -215,12 +217,12 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     el('review').hidden = true;
     el('saveItems').replaceChildren();
   }
-  function preview(data, name) {
+  function preview(data, file) {
     cancelReview();
     const items = Object.entries(data);
-    if (!items.length) throw Error('文件内没有存档');
+    if (!items.length) throw Error(msg('save.no_save_found_in_file'));
     const rows = items.map(([k, raw]) => {
-      if (!slots.has(k) || (raw !== null && typeof raw !== 'string')) throw Error('含未知存档项');
+      if (!slots.has(k) || (raw !== null && typeof raw !== 'string')) throw Error(msg('save.contains_unknown_save_entry'));
       if (raw !== null) checkSlot(k, safeParse(raw));
       const old = read(k);
       const label = document.createElement('label'),
@@ -231,40 +233,48 @@ export function mountSaves({ root, el, hack, enabled, api }) {
       box.type = 'checkbox';
       box.checked = raw !== old && raw !== null;
       box.disabled = raw === old;
-      const change = raw === old ? '相同' : raw === null ? '清空' : old === null ? '新增' : '覆盖';
-      desc.textContent =
-        slots.get(k) +
-        ' · ' +
-        change +
-        '\n' +
-        summary(raw) +
-        (raw !== old && old !== null ? '\n本机 ' + summary(old) : '');
+      const render = () => {
+        const change = raw === old ? 'save.identical' : raw === null ? 'save.clear' : old === null ? 'save.new' : 'save.overwrite';
+        desc.textContent =
+          msg(slots.get(k)) +
+          ' · ' +
+          msg(change) +
+          '\n' +
+          summary(raw) +
+          (raw !== old && old !== null ? '\n' + msg('save.local', { summary: summary(old) }) : '');
+      };
       label.append(box, desc);
-      return { k, raw, old, box, label };
+      return { k, raw, old, box, label, render };
     });
     review = rows;
-    el('reviewName').textContent = name;
+    reviewFile = file;
+    renderReview();
     el('selectActions').hidden = rows.filter(r => !r.box.disabled).length < 2;
-    countSelected();
     el('saveItems').replaceChildren(...rows.map(r => r.label));
     el('saveHome').hidden = true;
     el('review').hidden = false;
     root.querySelector('.content').scrollTop = 0;
-    message(rows.every(r => r.raw === r.old) ? '与本机一致，无需导入。' : '仅覆盖勾选项，自动备份后刷新游戏。');
+  }
+  let reviewFile;
+  function renderReview() {
+    el('reviewName').textContent = msg('save.preview', { file: reviewFile });
+    for (const row of review) row.render();
+    countSelected();
+    message(review.every(r => r.raw === r.old) ? msg('save.review.unchanged') : msg('save.review.overwrite'));
   }
   function countSelected() {
     if (!review) return;
     const selected = review.filter(r => r.box.checked && !r.box.disabled);
     const cleared = selected.filter(r => r.raw === null).length;
     el('saveCount').textContent =
-      '已选 ' + selected.length + '/' + review.length + (cleared ? '，清空 ' + cleared + ' 项' : '');
+      msg('save.selected', { count: selected.length, total: review.length }) + (cleared ? msg('save.cleared', { count: cleared }) : '');
   }
   function parseFile(text) {
     const file = safeParse(text.replace(/^\uFEFF/, ''));
-    if (!isObj(file)) throw Error('请选择有效的 JSON 存档');
+    if (!isObj(file)) throw Error(msg('save.please_select_a_valid_json_save'));
     let entries = file;
     if (Object.hasOwn(file, 'format')) {
-      if (file.format !== format || file.version !== 1 || !isObj(file.entries)) throw Error('不支持此备份版本');
+      if (file.format !== format || file.version !== 1 || !isObj(file.entries)) throw Error(msg('save.unsupported_backup_version'));
       entries = file.entries;
     } else if (isObj(file.run)) {
       const key = mode(file.run)[1];
@@ -272,18 +282,18 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     }
     const data = Object.create(null);
     for (const [k, item] of Object.entries(entries)) {
-      if (!slots.has(k)) throw Error('文件含未知项目，已取消导入');
+      if (!slots.has(k)) throw Error(msg('save.error.unknown_entries'));
       data[k] = item === null && file.format === format ? null : typeof item === 'string' ? item : JSON.stringify(item);
     }
     return data;
   }
   function applyReview() {
-    if (!onTitle()) throw Error('请回到游戏标题页再导入');
+    if (!onTitle()) throw Error(msg('save.error.title_required'));
     const selected = review?.filter(r => r.box.checked && !r.box.disabled) || [];
-    if (!selected.length) throw Error('请勾选要覆盖的存档');
-    if (selected.some(r => read(r.k) !== r.old)) throw Error('本机进度已变化，请取消后重新选择文件');
+    if (!selected.length) throw Error(msg('save.error.empty_selection'));
+    if (selected.some(r => read(r.k) !== r.old)) throw Error(msg('save.error.stale'));
     const previous = read(copiesKey);
-    archive(Object.fromEntries(selected.map(r => [r.k, r.old])), '导入覆盖前');
+    archive(Object.fromEntries(selected.map(r => [r.k, r.old])), 'pre-import');
     const write = (k, raw) =>
       raw === null
         ? hack._removeItem
@@ -294,7 +304,7 @@ export function mountSaves({ root, el, hack, enabled, api }) {
           : localStorage.setItem(k, raw);
     try {
       for (const r of selected) write(r.k, r.raw);
-      if (selected.some(r => read(r.k) !== r.raw)) throw Error('写入结果不一致');
+      if (selected.some(r => read(r.k) !== r.raw)) throw Error(msg('save.saved_data_failed_verification'));
     } catch (err) {
       try {
         // 先回退使占用增加的项目，确保其余项目也有空间恢复。
@@ -305,12 +315,12 @@ export function mountSaves({ root, el, hack, enabled, api }) {
         if (selected.some(r => read(r.k) !== r.old)) throw Error();
         write(copiesKey, previous);
       } catch {
-        throw Error('部分写入未能回退，请下载覆盖前的备份。');
+        throw Error(msg('save.error.rollback'));
       }
-      throw Error('写入失败，已回退 · ' + err.message);
+      throw Error(msg('save.rollback', { error: err.message }));
     }
     cancelReview();
-    message('已导入，正在刷新游戏…');
+    message(msg('save.imported_reloading'));
     location.reload();
   }
   let last = -Infinity;
@@ -326,22 +336,22 @@ export function mountSaves({ root, el, hack, enabled, api }) {
       const count = present().length;
       el('exportAll').disabled = saving || !count;
       const text = !available
-        ? '联机中仅可导出本机存档。'
+        ? msg('save.context.coop')
         : !here
-          ? '可导出最近存档点。回到游戏标题页后可导入。'
+          ? msg('save.context.in_game')
           : count
-            ? '本机共 ' + count + ' 项。导入时可选择要覆盖的项目。'
-            : '本机还没有存档，可直接选择 JSON 文件导入。';
+            ? plural('save.count', count)
+            : msg('save.context.empty');
       if (el('saveContext').textContent !== text) el('saveContext').textContent = text;
-      el('priorCopy').hidden = !getCopies().some(c => c?.label === '导入覆盖前' && isObj(c.data));
+      el('priorCopy').hidden = !getCopies().some(beforeImport);
     } catch (e) {
-      message('无法读取本机存档或备份列表。', true);
+      message(msg('save.error.unreadable'), true);
     }
   }
   el('exportAll').onclick = guard(() => exportData(snapshot(present()), 'crab-all'));
   el('priorCopy').onclick = guard(() => {
-    const copy = getCopies().find(c => c?.label === '导入覆盖前' && isObj(c.data));
-    if (!copy) throw Error('未找到上次覆盖前的备份');
+    const copy = getCopies().find(beforeImport);
+    if (!copy) throw Error(msg('save.no_pre_overwrite_backup_found'));
     exportData(copy.data, 'crab-before-import');
   });
   el('openSave').onclick = () => {
@@ -355,10 +365,10 @@ export function mountSaves({ root, el, hack, enabled, api }) {
     const file = el('saveFile').files?.[0];
     if (!file) return;
     cancelReview();
-    if (file.size > 16 * 1024 * 1024) throw Error('文件超过 16 MB');
+    if (file.size > 16 * 1024 * 1024) throw Error(msg('save.file_exceeds_16_mb'));
     const data = parseFile(await file.text());
-    if (!onTitle()) throw Error('请返回游戏标题页重新选择存档。');
-    preview(data, '导入预览 · ' + file.name);
+    if (!onTitle()) throw Error(msg('save.error.reselect'));
+    preview(data, file.name);
   });
   el('saveItems').onchange = () => {
     countSelected();
@@ -373,9 +383,13 @@ export function mountSaves({ root, el, hack, enabled, api }) {
   el('pickNone').onclick = () => checkAll(false);
   el('cancelSave').onclick = () => {
     cancelReview();
-    message('已取消，本机进度未变。');
+    message(msg('save.canceled_local_progress_unchanged'));
     root.querySelector('.content').scrollTop = 0;
   };
   el('importSave').onclick = guard(applyReview);
+  root.addEventListener('localechange', () => {
+    if (review) renderReview();
+    syncSaves(true);
+  });
   return syncSaves;
 }

@@ -1,6 +1,6 @@
+import { msg, hookLocale, messages, optionalMsg } from '../lang/index.js';
 import { createFacePreview } from './face.js';
 import { mountSaves } from './saves.js';
-import tips from './tips.json' with { type: 'json' };
 export function controls({ root, host, api, cfg, win, orb, hack }) {
   const el = id => root.getElementById(id);
   const tip = el('help');
@@ -14,6 +14,11 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
   const ex = () => api()?.extended;
   const face = createFacePreview(tip, win);
   const icons = new Map();
+  const statusName = key => ex()?.statusName?.(key) || key;
+  const relicInfo = () => {
+    const option = el('relic-sel').selectedOptions[0];
+    return option ? [option.textContent, option.dataset.description] : [];
+  };
   function iconFor(key) {
     if (!icons.has(key)) {
       const data = ex()?.effectBadge(key);
@@ -24,7 +29,7 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
         mark.style.setProperty('--c', data.color);
         mark.innerHTML = data.icon;
       }
-      if (!mark.querySelector('svg > *')) mark.textContent = (tips.fx[key]?.[0] || key)[0];
+      if (!mark.querySelector('svg > *')) mark.textContent = statusName(key)[0];
       icons.set(key, mark);
     }
     return icons.get(key).cloneNode(true);
@@ -38,30 +43,27 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
       .replace(/&gt;/g, '>')
       .replace(/&amp;/g, '&');
   const cardInfo = (id, up, live, bugs) => {
-    const d = ex()?.info(id),
-      v = tips.cards[id] || tips.cards[id?.replace(/^prod_/, '')];
+    const d = ex()?.info(id);
     if (!d) return [];
-    const variant = u => {
-      const n = { ...d.n, ...(u ? d.up : {}) };
-      return (
-        v?.[+!!u] || [n.cost ?? d.cost ?? '—', plain(d.plain || d.text).replace(/\{(\w+)\}/g, (m, k) => n[k] ?? m)]
-      );
+    const variant = upgraded => {
+      const face = ex().describeCard?.({ id, up: upgraded });
+      const values = { ...d.n, ...(upgraded ? d.up : {}) };
+      const text = face?.plain || face?.text || d.plain || d.text;
+      return [face?.cost ?? values.cost ?? d.cost ?? '—',
+        plain(text).replace(/\{(\w+)\}/g, (token, key) => values[key] ?? token)];
     };
     up = !!(up && d.up);
-    let [cost, text, keys] = variant(up),
-      [cost2, text2] = variant(!up);
+    const [cost, text] = variant(up);
+    const [otherCost, otherText] = d.up ? variant(!up) : [];
     return [
       (live?.name || d.name || id) + (up && !live?.name?.endsWith('+') ? ' +' : ''),
-      [tips.types[d.type], d.kw?.includes('unplayable') ? '不能打出' : '算力 ' + (live?.cost ?? cost)]
-        .filter(Boolean)
-        .join(' · '),
+      [d.type && (optionalMsg('card_type.' + d.type) || d.type),
+        d.kw?.includes('unplayable') ? msg('ui.unplayable') : msg('ui.compute', { cost: live?.cost ?? cost })]
+        .filter(Boolean).join(' · '),
       plain(live?.plain || live?.text) || text,
-      d.up ? (up ? '未升级' : '升级后') + ' · 算力 ' + cost2 + '\n' + text2 : '',
-      keys,
-      (bugs || [])
-        .map(k => tips.bugs[k?.id || k])
-        .filter(Boolean)
-        .join('\n'),
+      d.up ? msg('ui.card.variant', { state: up ? msg('ui.base') : msg('ui.upgraded'), cost: otherCost }) +
+        '\\n' + otherText : '',
+      (bugs || []).map(k => optionalMsg('bug.' + (k?.id || k) + '.description')).filter(Boolean).join('\\n'),
     ];
   };
   let fx = 'pride',
@@ -76,8 +78,8 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     shieldDirty = false;
   const effectInfo = k => {
     const n = unit?.st?.[k] || 0,
-      [name, desc] = ex()?.statusInfo(k, n) || tips.fx[k] || [k, ''];
-    return [name, n ? '当前 ' + n + ' 层' : '未生效 · 预览 1 层', desc];
+      [name, desc] = ex()?.statusInfo(k, n) || [statusName(k), ''];
+    return [name, n ? msg('ui.effect.stacks', { count: n }) : msg('ui.inactive_1_stack_shown'), plain(desc)];
   };
   const hide = () => {
     tip.hidden = true;
@@ -103,17 +105,17 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     let lines =
       k === 'shield'
         ? [
-            '护盾',
-            '当前 ' + (unit?.block || 0) + ' 点',
-            '受到攻击时先消耗护盾，再扣除生命。通常会在自己的回合开始时清零。',
-            '无视护盾的伤害会直接扣血。',
+            msg('ui.block'),
+            msg('ui.effect.block', { count: unit?.block || 0 }),
+            msg('ui.block.description'),
+            msg('ui.block.piercing'),
           ]
         : k === 'fx'
           ? effectInfo(node.dataset.key || fx)
           : k === 'owned' && row
             ? cardInfo(row.card.id, row.card.up, row.live, row.card.bugs)
             : k === 'relic'
-              ? tips.relics[el('relic-sel').value]
+              ? relicInfo()
               : cardInfo(node.dataset.card || el('card-sel').value, cfg.cardUpgraded);
     if (!lines?.length) return hide();
     anchor = node;
@@ -177,14 +179,14 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     },
     true,
   );
-  const note = (id, fn, msg = '') => {
+  const note = (id, fn, success = '') => {
     try {
-      if (!enabled()) throw Error('仅限单人冒险');
+      if (!enabled()) throw Error(msg('ui.solo_runs_only'));
       fn();
-      el(id).textContent = msg;
+      el(id).textContent = success;
       tick();
     } catch (e) {
-      el(id).textContent = e.message || '操作失败';
+      el(id).textContent = e.message || msg('ui.operation_failed');
     }
   };
   const val = (id, n) => {
@@ -214,7 +216,7 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     const select = el('card-sel'),
       id = select.value;
     el('cardPreview').textContent =
-      cardInfo(id, cfg.cardUpgraded).filter(Boolean).slice(0, 3).join(' · ') || '没有匹配的卡牌';
+      cardInfo(id, cfg.cardUpgraded).filter(Boolean).slice(0, 3).join(' · ') || msg('ui.no_matching_cards');
     for (const a of el('cardList').children) a.classList.toggle('chosen', a.dataset.card === id);
     el('b-card-hand').disabled = el('b-card-deck').disabled = !id || !enabled();
   }
@@ -234,15 +236,13 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
   }
   function renderFx() {
     const q = el('fxQuery').value.trim().toLowerCase();
-    const keys = [
-      ...new Set([...Object.keys(tips.fx), ...Object.keys(unit?.st || {}).filter(k => Number.isFinite(unit.st[k]))]),
-    ].filter(k =>
-      ((tips.fx[k]?.[0] || '') + (window.crabText?.ui(tips.fx[k]?.[0] || '') || '') + k).toLowerCase().includes(q),
-    );
-    if (!keys.includes(fx)) fx = keys[0];
+    const active = Object.keys(unit?.st || {}).filter(k => Number.isFinite(unit.st[k]));
+    const available = new Set([...(ex()?.statusKeys?.() || []), ...active]);
+    const keys = [...available].filter(k => (statusName(k) + k).toLowerCase().includes(q));
+    const selected = keys.includes(fx) ? fx : keys[0];
     el('fxList').replaceChildren(
       ...keys.map(k => {
-        const node = btn(tips.fx[k]?.[0] || k, () => choose(k));
+        const node = btn(statusName(k), () => choose(k));
         const label = document.createElement('span');
         label.textContent = node.textContent;
         node.replaceChildren(iconFor(k), label);
@@ -250,11 +250,11 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
         return node;
       }),
     );
-    choose(fx);
+    choose(selected);
   }
   function choose(k) {
+    if (fx !== k) clean('layers');
     fx = k;
-    clean('layers');
     for (const a of el('fxList').children) a.classList.toggle('chosen', a.dataset.key === fx);
     syncFx();
   }
@@ -263,7 +263,7 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     val('layers', count);
     val('shield', unit?.block || 0);
     el('layers').min = ['pride', 'liq'].includes(fx) ? -999 : 0;
-    const info = fx ? effectInfo(fx).join(' · ') : '没有匹配的效果';
+    const info = fx ? effectInfo(fx).join(' · ') : msg('ui.no_matching_effects');
     const preview = el('fxPreview');
     if (preview.dataset.summary !== info || preview.dataset.key !== (fx || '')) {
       preview.dataset.summary = info;
@@ -298,7 +298,7 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
           clean(input);
           syncFx();
         },
-        '已生效',
+        msg('ui.applied'),
       );
     el(id).onclick = edit;
     if (id.endsWith('Set')) watch(id === 'shieldSet' ? 'shield' : 'layers', edit);
@@ -319,42 +319,44 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     rows.forEach((r, i) => {
       const c = r.card,
         d = ex().info(c.id);
-      if (!d || !(d.name + (window.crabText?.ui(d.name) || '') + c.id).toLowerCase().includes(q)) return;
+      if (!d || !(d.name + c.id).toLowerCase().includes(q)) return;
       const item = document.createElement('div');
       item.className = 'ownedRow';
       Object.assign(item.dataset, { help: 'owned', idx: i });
-      const title = btn((r.permanent ? '' : '临时 · ') + r.zone + '  ' + d.name + (c.up ? ' +' : ''), () => {});
-      const up = btn(c.up ? '还原' : '升级', () => note('ownedMsg', () => ex().deckChange(c, !c.up)));
+      const zone = msg('zone.' + r.zone);
+      const prefix = r.permanent ? zone : msg('ui.temp_zone', { zone });
+      const title = btn(prefix + '  ' + d.name + (c.up ? ' +' : ''), () => {});
+      const up = btn(c.up ? msg('ui.downgrade') : msg('ui.upgrade'), () => note('ownedMsg', () => ex().deckChange(c, !c.up)));
       up.disabled = !d.up;
       up.className = 'act';
-      const del = btn('删除', () => {
+      const del = btn(msg('ui.remove'), () => {
         if (armed !== item) {
-          if (armed) armed.lastChild.textContent = '删除';
+          if (armed) armed.lastChild.textContent = msg('ui.remove');
           armed = item;
-          del.textContent = '确认';
+          del.textContent = msg('ui.confirm');
           setTimeout(() => {
             if (armed === item) {
               armed = null;
-              del.textContent = '删除';
+              del.textContent = msg('ui.remove');
             }
           }, 3000);
           return;
         }
-        note('ownedMsg', () => ex().deckChange(c, null), '已删除');
+        note('ownedMsg', () => ex().deckChange(c, null), msg('ui.removed'));
       });
       del.className = 'act danger';
       item.append(title, up, del);
       nodes.push(item);
     });
-    el('owned').replaceChildren(...(nodes.length ? nodes : [rows.length ? '无匹配卡牌' : '请先进入冒险']));
+    el('owned').replaceChildren(...(nodes.length ? nodes : [rows.length ? msg('ui.deck.no_matches') : msg('ui.start_a_run_first')]));
   }
   el('ownedQuery').oninput = owned;
   for (const [id, up] of [
     ['b-up-all', true],
     ['b-down-all', false],
   ])
-    el(id).onclick = () => note('ownedMsg', () => ex().deckChange(null, up), up ? '已全部升级' : '已全部还原');
-  el('redeal').onclick = () => note('cardMsg', () => ex().redeal(), '已换牌');
+    el(id).onclick = () => note('ownedMsg', () => ex().deckChange(null, up), up ? msg('ui.all_cards_upgraded') : msg('ui.all_upgrades_reverted'));
+  el('redeal').onclick = () => note('cardMsg', () => ex().redeal(), msg('ui.hand_redrawn'));
   for (const k of ['energy', 'maxEnergy', 'tabs', 'light', 'tickets', 'levers']) {
     const set = () =>
       note(
@@ -363,24 +365,24 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
           ex()[['light', 'tickets'].includes(k) ? 'runValue' : 'combatValue'](k, el('val-' + k).valueAsNumber);
           clean('val-' + k);
         },
-        '已设定',
+        msg('ui.updated'),
       );
     el('set-' + k).onclick = set;
     watch('val-' + k, set);
   }
   const saves = mountSaves({ root, el, hack, enabled, api });
   const saveKeys = {
-    'crab-save': '第一章',
-    'crab-save-2': '第二章',
-    'crab-save-3': '第三章',
-    'crab-save-4': '第四章',
-    'crab-hard': '困难',
-    'crab-loop': '循环',
-    'crab-dark': '第二章 · 黑暗',
-    'crab-dark-0': '黑暗 0',
-    'crab-dark-ng': '黑暗二周目',
-    'crab-ops': 'FTX 大厦',
-    'crab-rush': '挑战',
+    'crab-save': 'ui.chapter_1',
+    'crab-save-2': 'ui.chapter_2',
+    'crab-save-3': 'ui.chapter_3',
+    'crab-save-4': 'ui.chapter_4',
+    'crab-hard': 'ui.hard',
+    'crab-loop': 'ui.loop',
+    'crab-dark': 'ui.chapter_2_dark',
+    'crab-dark-0': 'ui.dark_0',
+    'crab-dark-ng': 'ui.dark_ng_plus',
+    'crab-ops': 'ui.ftx_tower',
+    'crab-rush': 'ui.boss_rush',
   };
   let stamp = null,
     editing = null;
@@ -394,13 +396,13 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
         d = JSON.parse(raw),
         r = d.run,
         items = [];
-      if (!r || r.net || !Number.isFinite(r.gold)) throw Error('无可用的本地存档');
+      if (!r || r.net || !Number.isFinite(r.gold)) throw Error(msg('ui.no_local_save_found'));
       for (const [id, title, max] of [
-        ['gold', '金币', 99999999],
-        ['maxHp', '生命上限', 999999],
-        ['hp', '生命', 999999],
-        ['light', '手电筒电量', 100],
-        ['tickets', '兑换券', 999999],
+        ['gold', 'ui.gold', 99999999],
+        ['maxHp', 'ui.max_hp', 999999],
+        ['hp', 'ui.hp', 999999],
+        ['light', 'ui.flashlight_charge', 100],
+        ['tickets', 'ui.vouchers', 999999],
       ]) {
         const obj = id === 'light' ? r.dark : r;
         if (!Number.isFinite(obj?.[id]) || (id === 'tickets' && r.side !== 'rush')) continue;
@@ -411,14 +413,14 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
         n.max = max;
         n.value = obj[id];
         line.className = 'row';
-        line.append(title, n);
+        line.append(msg(title), n);
         el('saveFields').append(line);
         items.push({ id, title, obj, n });
       }
       editing = { k, raw, d, items };
-      el('saveNote').textContent = '仅修改所选存档，写入前自动备份。';
+      el('saveNote').textContent = msg('ui.save.auto_backup');
     } catch (e) {
-      el('saveNote').textContent = '存档无法读取';
+      el('saveNote').textContent = msg('ui.unable_to_read_save');
     }
   };
   el('saveKey').onchange = readSlot;
@@ -437,67 +439,68 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
       const { k, raw, d, items } = editing;
       if (localStorage.getItem(k) !== raw || el('saveKey').value !== k) {
         readSlot();
-        throw Error('进度已变化，请重新核对数值');
+        throw Error(msg('ui.save.stale'));
       }
       for (const { n, title } of items)
         if (!Number.isSafeInteger(n.valueAsNumber) || !n.validity.valid)
-          throw Error(title + '须为 ' + n.min + ' 至 ' + n.max + ' 的整数');
+          throw Error(msg('ui.range', { name: msg(title), min: n.min, max: n.max }));
       const max = items.find(a => a.id === 'maxHp')?.n.valueAsNumber,
         hp = items.find(a => a.id === 'hp')?.n.valueAsNumber;
-      if (hp > max) throw Error('生命不能超过生命上限');
-      if (!items.some(({ n, obj, id }) => obj[id] !== n.valueAsNumber)) throw Error('请先修改数值');
+      if (hp > max) throw Error(msg('ui.hp_cannot_exceed_max_hp'));
+      if (!items.some(({ n, obj, id }) => obj[id] !== n.valueAsNumber)) throw Error(msg('ui.change_a_value_first'));
       localStorage.setItem(k + '-before-panel', raw);
       for (const { n, obj, id } of items) obj[id] = n.valueAsNumber;
       const next = JSON.stringify(d);
       if (hack._setItem) hack._setItem(k, next);
       else localStorage.setItem(k, next);
-      if (localStorage.getItem(k) !== next) throw Error('写入未成功，请重新读取');
+      if (localStorage.getItem(k) !== next) throw Error(msg('ui.write_failed_please_reload'));
       location.reload();
     } catch (e) {
       el('saveNote').textContent = e.message;
     }
   };
-  for (const id of ['renewPass', 'clearMobile']) el(id).onclick = () => note('valueMsg', () => ex()[id](), '已完成');
+  for (const id of ['renewPass', 'clearMobile']) el(id).onclick = () => note('valueMsg', () => ex()[id](), msg('ui.done'));
   const labels = {
-    cage: '竖屏',
-    gyro: '摇一摇',
-    fold: '折叠',
-    perm: '权限申请',
-    g_same: '不可连打同类牌',
-    g_many: '每回合最多打出 4 张牌',
-    g_pay: '禁止打出 2 费以上的牌',
-    bp: '本回合断点牌序',
-    captcha: '滑块验证阻止攻击',
-    build: '构建进度',
-    slip: '待审批伤害',
-    due: '剩余回合',
-    order: '接下来依次审批',
-    manager: '直属上级',
-    finance: '财务',
-    legal: '法务',
-    groupA: '当前开放 A 组',
-    groupB: '当前开放 B 组',
+    cage: 'ui.portrait_mode',
+    gyro: 'ui.shake',
+    fold: 'ui.interference.fold',
+    perm: 'ui.permission_request',
+    g_same: 'ui.no_consecutive_cards_of_the_same_type',
+    g_many: 'ui.play_at_most_4_cards_per_turn',
+    g_pay: 'ui.no_cards_costing_2_or_more',
+    bp: 'ui.breakpoint_at_card',
+    captcha: 'ui.slider_captcha_blocks_attacks',
+    build: 'ui.build_progress',
+    slip: 'ui.damage_under_review',
+    due: 'ui.turns_left',
+    order: 'ui.next_approvals',
+    manager: 'ui.direct_manager',
+    finance: 'ui.finance',
+    legal: 'ui.legal',
+    groupA: 'ui.access_open_to_group_a',
+    groupB: 'ui.access_open_to_group_b',
   };
   let chapterStamp;
   function chapterPanel() {
     const info = ex().chapterInfo(),
-      key = JSON.stringify(info);
+      key = hookLocale() + JSON.stringify(info);
     if (key === chapterStamp) return;
     chapterStamp = key;
     const { ch4, hints = [], known, battle, clear, steps } = info;
     el('chapterExtra').hidden = known == null && !battle && steps == null && !hints.length;
-    el('chapterName').textContent = ch4 ? '第四章' : '第一章 · 困难';
+    el('chapterName').textContent = ch4 ? msg('ui.chapter_4') : msg('ui.chapter_1_hard');
     el('clearMobile').hidden = !battle;
     el('clearMobile').disabled = !clear;
     el('renewPass').hidden = steps == null;
     el('renewPass').disabled = steps === 30;
+    const names = messages(labels);
     const lines = hints.map(v =>
       typeof v === 'string'
-        ? [labels[v]]
-        : [labels[v[0]], Array.isArray(v[1]) ? v[1].map(i => labels[i]).join(' → ') : v[1]],
+        ? [names[v]]
+        : [names[v[0]], Array.isArray(v[1]) ? v[1].map(i => names[i]).join(' → ') : v[1]],
     );
-    if (known != null) lines.push(['已识别词条', known]);
-    if (steps != null) lines.push(['访客码剩余步数', steps]);
+    if (known != null) lines.push([msg('ui.terms_learned'), known]);
+    if (steps != null) lines.push([msg('ui.steps_left_on_pass'), steps]);
     const target = el('chapterHint');
     target.replaceChildren();
     for (const line of lines) {
@@ -523,7 +526,7 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
       el('saveEdit').hidden = !keys.length;
       if (stamp !== keys.join()) {
         stamp = keys.join();
-        el('saveKey').replaceChildren(...keys.map(k => new Option(saveKeys[k], k)));
+        el('saveKey').replaceChildren(...keys.map(k => new Option(msg(saveKeys[k]), k)));
         readSlot();
       }
     }
@@ -554,8 +557,8 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
       units = next;
       el('target').replaceChildren(
         ...(units.length
-          ? units.map((u, i) => new Option(i ? (u.def?.name || '敌人') + ' · ' + i : '自己', i))
-          : [new Option('战斗中可修改', '')]),
+          ? units.map((u, i) => new Option(i ? (u.def?.name || msg('ui.enemy')) + ' · ' + i : msg('ui.self'), i))
+          : [new Option(msg('ui.editable_in_combat'), '')]),
       );
       if (!units.includes(unit)) target(units[0]);
       el('target').selectedIndex = Math.max(0, units.indexOf(unit));
@@ -568,7 +571,7 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
       sig = key;
       el('current').replaceChildren(
         ...stacks.map(([k, n]) => {
-          const a = btn((tips.fx[k]?.[0] || k) + ' × ' + n, () => {
+          const a = btn(statusName(k) + ' × ' + n, () => {
             el('fxQuery').value = '';
             fx = k;
             renderFx();
@@ -581,9 +584,23 @@ export function controls({ root, host, api, cfg, win, orb, hack }) {
     }
     syncFx();
   }
-  el('target').add(new Option('战斗中可修改', ''));
+  el('target').add(new Option(msg('ui.editable_in_combat'), ''));
   renderFx();
   root.addEventListener('click', () => queueMicrotask(tick));
   setInterval(tick, 220);
+  root.addEventListener('localechange', () => {
+    hide();
+    sig = deckSig = '';
+    icons.clear();
+    for (const option of el('saveKey').options) option.textContent = msg(saveKeys[option.value]);
+    for (const { title, n } of editing?.items || []) n.previousSibling.data = msg(title);
+    if (editing) el('saveNote').textContent = msg('ui.save.auto_backup');
+    for (const [i, option] of Array.from(el('target').options).entries()) {
+      option.textContent = !units.length ? msg('ui.editable_in_combat')
+        : i ? (units[i]?.def?.name || msg('ui.enemy')) + ' · ' + i : msg('ui.self');
+    }
+    renderFx();
+    tick();
+  });
   return { rebuild, hide, show, tick };
 }

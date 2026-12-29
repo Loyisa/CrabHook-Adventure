@@ -4,12 +4,35 @@ import zlib from 'node:zlib';
 import { build, transform } from 'esbuild';
 
 const pkg = JSON.parse(fs.readFileSync('./package.json', 'utf8'));
-const languageCss = fs.readFileSync('./src/locales/en.css', 'utf8');
 const styleSrc = fs.readFileSync('./src/style.css', 'utf8');
 const { code: minCss } = await transform(styleSrc, { loader: 'css', minify: true });
 
 const distDir = path.resolve('./dist');
 fs.mkdirSync(distDir, { recursive: true });
+
+const compactLanguages = {
+  name: 'compact-languages',
+  setup(b) {
+    const read = file => JSON.parse(fs.readFileSync(path.join('src/lang', file), 'utf8'));
+    const keys = Object.keys(read('zh_CN.json'));
+    b.onLoad({ filter: /[\\/]lang[\\/](?:zh_TW|zh_HK|en_US)\.json$/ }, ({ path: file }) => {
+      const name = path.basename(file);
+      const dict = read(name);
+      const parent = name === 'zh_HK.json' ? 'zh_TW.json' : 'zh_CN.json';
+      const base = read(parent);
+      if (Object.keys(dict).length !== keys.length || keys.some(k => typeof dict[k] !== 'string')) {
+        throw new Error('Mismatched locale keys in ' + name);
+      }
+      const values = keys.map(k => dict[k] === base[k] ? null : dict[k]);
+      return {
+        loader: 'js',
+        contents: `import base from './${parent}' with { type: 'json' };
+          const values = ${JSON.stringify(values)};
+          export default Object.fromEntries(Object.keys(base).map((key, i) => [key, values[i] ?? base[key]]));`,
+      };
+    });
+  },
+};
 
 const compactTemplatePlugin = {
   name: 'compact-template',
@@ -38,11 +61,11 @@ const readableRes = await build({
   format: 'iife',
   target: 'es2020',
   minify: false,
+  charset: 'utf8',
   write: false,
   banner: { js: readableBanner },
   footer: { js: '})();' },
   define: {
-    __LANG_CSS__: JSON.stringify(languageCss),
     __STYLE_CSS__: JSON.stringify(styleSrc.trim()),
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
@@ -58,11 +81,11 @@ const minRes = await build({
   target: 'es2020',
   minify: true,
   write: false,
-  plugins: [compactTemplatePlugin],
+  plugins: [compactTemplatePlugin, compactLanguages],
+  charset: 'utf8',
   banner: { js: '(function __CHA_ENTRY__(){' },
   footer: { js: '})();' },
   define: {
-    __LANG_CSS__: JSON.stringify(languageCss),
     __STYLE_CSS__: JSON.stringify(minCss.trim()),
     __APP_VERSION__: JSON.stringify(pkg.version),
   },

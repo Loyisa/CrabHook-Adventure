@@ -4,7 +4,7 @@ import { patchGameCode } from '../src/loader/patcher.js';
 import { DEFAULT_CFG, loadCfg, saveCfg, PROTECT_KEYS } from '../src/config.js';
 import { installHooks } from '../src/runtime/hooks.js';
 import { renderOverlayHtml } from '../src/ui/template.js';
-import words from '../src/locales/en.json' with { type: 'json' };
+import { msgAt } from '../src/lang/index.js';
 
 function testSettings() {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -164,11 +164,7 @@ export async function run() {
   assert.ok(PROTECT_KEYS.has('crab-save-4'));
   assert.equal(html.match(/data-c="noAds"/g)?.length, 1);
   assert.match(html, /data-p="combat" data-solo="1"[^]*?data-c="noAds"><span>屏蔽广告<\/span>/);
-  assert.equal(words['屏蔽广告'], 'No Ads');
-  for (const [key, value] of Object.entries(words)) {
-    const tokens = text => (text.match(/\{\w+\}/g) || []).sort();
-    assert.deepEqual(tokens(value), tokens(key), key);
-  }
+  assert.equal(msgAt('ui.no_ads', 'en_US'), 'No Ads');
   testSettings();
   await testAdRules();
   await testVendingAds();

@@ -1,242 +1,11 @@
-import {zh} from './zh.js';
+import { msg, optionalMsg } from '../lang/index.js';
+import { formatAdvice } from './advice.js';
+import { getMatchers, extractCardBugs, extractBugsFromText, matchChoiceId, matchForgePromptId, matchByPrefix } from './matchers.js';
 // Non-intrusive Shadow DOM floating recommendation pills over live card/relic choice & shop modals.
 
 function parsePriceText(text) {
   const m = String(text || '').match(/(\d{1,5})/);
   return m ? Number(m[1]) : 0;
-}
-
-const BUG_MATCHERS = [
-  ['halt', /死循环|立刻结束回合|门禁熔断/],
-  ['rm', /清理冗余|删掉抽牌堆|永久清退候选队列/],
-  ['blood', /你失去 4 点生命|4 单位单次代价/],
-  ['forget', /上下文遗忘|护盾清空|边界契约即告失效/],
-  ['slow', /全世界停顿|下回合少抽|少拉起 2 份夹具/],
-  ['json', /写进硬盘|下回合开始时才生效|结果先行落盘/],
-  ['owe', /算力超支|下回合少 1 点算力|算力预算预先扣减 1/],
-  ['bloat', /代码膨胀|本场费用加 1|本产物准入门槛上调 1/],
-  ['n2', /平方复杂度|每打过一张牌，费用加 1|每已交付 1 份产物，准入门槛上调 1/],
-  ['praise', /情绪价值|敌人获得 1 点傲慢|单次负载基线同步上调 1/],
-  ['patch', /敌人获得 7 点护盾|7 单位边界契约/],
-  ['patch2', /敌人获得 2 点护盾|2 单位边界契约/],
-  ['customs', /过海关|手里每有一张别的牌|每存在 1 份其他夹具，上述数值核减 1/],
-  ['vuln', /给自己 2 层弃用|本侧入口负载口径放大/],
-  ['limit', /给自己 2 层限流|本侧出口吞吐下调/],
-  ['sorry', /非常抱歉|致歉声明/],
-  ['api', /不存在的 API|尚未存在的接口/],
-  ['deps', /未导入的依赖|待确认依赖/],
-  ['smoke', /冒烟测试|冒烟产物/],
-  ['token', /按量计费|花 3 金币|3 单位外部计费/],
-];
-
-// Hard Mode Chapter 1 AI Forge prompt text -> [cardId, needle, compactEffect]
-const FORGE_PROMPTS = [
-  ['x_burst', '写一个一下就能打死人的算法', '2E 32 Dmg'],
-  ['x_jab', '给我一个普通的攻击函数', '1E 16 Dmg'],
-  ['x_loop', '把这段攻击复制四遍', '1E 5x4 Dmg'],
-  ['x_all', '我要一次打所有人', '1E 14 AoE'],
-  ['x_free', '网上说零成本很厉害', '0E 9 Dmg'],
-  ['x_leech', '能不能一边打一边回血', '2E 22D+7H'],
-  ['x_idle', '跑个分，要比别人快二十倍', '1E 10/30D'],
-  ['x_rewrite', '把整个后端用 Rust 重写一遍', '3E 60 Dmg'],
-  ['x_wall', '写一个绝对不会被打穿的防御', '2E 28 Blk'],
-  ['x_guard', '防御也要，跟上面那个一样就行', '1E 14 Blk'],
-  ['x_dump', '把代码全部发出来', '1E Draw 4'],
-  ['x_token', '算力不够，想想办法', '0E +2E'],
-  ['x_mock', '帮我写一封很有礼貌的信', '1E AoE Wk+Vu'],
-  ['x_same', '照着他的防御抄一份', '1E 9+Foe Blk'],
-  ['x_heal', '我身上都是报错，帮我修一下', '1E Heal 9'],
-  ['x_readme', 'README 写夸张一点', '1E +3 Pride'],
-  ['x_scale', '每回合自动给我加防御', '2E +7 Blk/T'],
-  ['x_jit', '我想要越跑越快的那种', '2E +Pride/Atk'],
-  ['x_ship', '编译不过，但是明天要上线', '1E 8xJunk'],
-  ['x_fool', '甲方问进度，怎么回', '1E Junk Blk'],
-  ['x_blame', '出了事故，帮我写复盘', '0E Reflect+D1'],
-  ['x_runs', '全是警告，但是能跑', '1E -1E Atk'],
-  ['x_reset', '你已经听不懂我说话了', '1E Reset Hand'],
-  ['x_short', '只看我最后一句话', '1E 2x Dmg'],
-  ['x_paste', '这段代码太贵了', '1E Echo Atk'],
-];
-
-const FORGE_SUMMARY_BY_ID = new Map(FORGE_PROMPTS.map(([id, , summary]) => [id, summary]));
-
-const ROUTE_RULES = [
-  ['none', '没有附加规则'],
-  ['friday', '周五下午上线'],
-  ['nolog', '没有日志'],
-  ['micro', '微服务'],
-  ['oom', '内存不足'],
-  ['leak', '内存泄漏'],
-  ['boost', '超频'],
-  ['warm', '缓存预热'],
-  ['dark', '深色模式'],
-  ['gray', '灰度发布'],
-  ['funded', '刚拿到融资'],
-];
-
-const ROUTE_PERKS = [
-  ['heal', '回复四成生命'],
-  ['relic', '一件依赖包'],
-  ['card', '一张史诗以上的牌'],
-  ['up', '升级两张牌'],
-  ['trim', '删掉两张牌'],
-  ['gold', '110 金币'],
-  ['body', '最大生命增加'],
-];
-
-// Gameplay `.modal .choices` option matchers (strict whitelist so overwrite/mode/NG+ prompts never trigger!)
-const CHOICE_MATCHERS = [
-  ['boon_book', /从入门到放弃|形式化验证入门|UNIX\s*编程环境|升级\s*2\s*张初始牌/],
-  ['boon_fund', /众筹款|一枚没卖的币|未锁定的钱包|获得\s*90\s*金币/],
-  ['boon_pack', /神秘的史诗卡包|一包没拆的卡|一张刻录光盘|三张史诗或传说牌/],
-  ['boon_bless', /村民的祝福|通宵泡面|自带干粮|最大生命增加\s*12\s*点/],
-  ['boon_random', /随机依赖包|不看源码就装上|离线安装/],
-  ['camp_purge', /清理技术债|删掉所有隐性\s*Bug/],
-  ['camp_remove', /删一张牌|扔掉累赘|从牌库里删掉一张牌|移除一张牌/],
-  ['camp_heal', /VACUUM|睡一觉|包扎|回复\s*50%\s*的最大生命|回复一半生命/],
-  ['camp_max', /ALTER TABLE|扩容.*最大生命增加/],
-  ['camp_skip', /ROLLBACK|先不用，等会儿再来/],
-  ['ops_bluff_pass', /^糊弄过去$/],
-  ['ops_bluff_fight', /^动手$/],
-  ['atm_pay', /恢复\s*Pro/],
-  ['atm_early', /提前续费|打八折，从头开始计时/],
-  ['ev_script_risk', /一半概率随机升级三张牌/],
-  ['ev_script_safe', /先看源码.*随机升级一张牌/],
-  ['ev_sudo_yes', /最大生命减少\s*7\s*点.*获得一件依赖包/],
-  ['ev_stable_rm', /删掉一张牌，获得\s*45\s*金币/],
-  ['ev_crash_yes', /失去一半当前生命.*史诗或传说牌/],
-  ['ev_crash_heal', /再撑一会儿.*回复\s*8\s*点生命/],
-  ['ev_any_copy', /as any|挑一张牌，复制一份/],
-  ['ev_any_up', /写清楚类型.*升级一张牌/],
-  ['ev_oneline_mut', /两张最普通的牌变成两张随机/],
-  ['ev_oneline_gold', /让它解释一下.*30\s*金币/],
-  ['ev_wait_max', /失去\s*9\s*点生命.*最大生命增加\s*9\s*点/],
-  ['ev_wait_heal', /回复\s*12\s*点生命/],
-  ['ev_compile_up', /失去\s*16\s*点生命.*两张牌升级/],
-  ['ev_compile_gold', /搬机箱.*40\s*金币/],
-  ['ev_fund_buy', /出\s*60\s*金币.*紫色以上/],
-  ['ev_fund_gold', /让他们出钱.*25\s*金币/],
-  ['ev_backup_risk', /四成概率多一张随机的史诗牌/],
-  ['ev_backup_safe', /自己存.*随机升级一张牌/],
-  ['ev_clone_gold', /失去\s*12\s*点生命.*80\s*金币/],
-  ['ev_clone_heal', /它很感动.*回复\s*10\s*点生命/],
-  ['ev_paper_max', /坐一会儿.*最大生命增加\s*5\s*点/],
-  ['ev_paper_gold', /赶时间.*35\s*金币/],
-  ['ev_nop', /什么都不发生/],
-  ['camp_up', /CREATE INDEX|磨刀|升级一张牌/],
-];
-
-const SHOP_REMOVE_RE = /git rm|碎纸机删掉一张牌|删掉一张牌|删牌/;
-const SHOP_UPGRADE_RE = /Code Review|压印机升级一张牌|升级一张牌|升级/;
-const SHREDDER_HEADER_RE = /删掉|删牌|碎纸|移除|粉碎/;
-const COPY_HEADER_RE = /复制|多出来/;
-const ATM_LEAVE_RE = /^离开/;
-
-const DEFAULT_MATCHERS = {
-  bugs: BUG_MATCHERS,
-  forge: FORGE_PROMPTS,
-  routeRules: ROUTE_RULES,
-  routePerks: ROUTE_PERKS,
-  choices: CHOICE_MATCHERS,
-  shopRemove: SHOP_REMOVE_RE,
-  shopUpgrade: SHOP_UPGRADE_RE,
-  shredder: SHREDDER_HEADER_RE,
-  copy: COPY_HEADER_RE,
-  atmLeave: ATM_LEAVE_RE,
-};
-
-let cachedLocaleTr = null;
-let cachedMatchers = DEFAULT_MATCHERS;
-
-function localizeRe(re, tr) {
-  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const src = re.source.replace(/[\u2e80-\u9fff\uf900-\ufaff]+/g, m => esc(tr(m)));
-  if (src === re.source) return re;
-  return new RegExp(`(?:${re.source})|(?:${src})`, re.flags);
-}
-
-function getLocalizedMatchers(localeTr) {
-  if (typeof localeTr !== 'function') return DEFAULT_MATCHERS;
-  if (localeTr === cachedLocaleTr) return cachedMatchers;
-  // Probe whether localeTr actually translates (zh-CN returns identical strings -> zero overhead!)
-  try {
-    if (localeTr('升级一张牌') === '升级一张牌' && localeTr('内存不足') === '内存不足') {
-      cachedLocaleTr = localeTr;
-      cachedMatchers = DEFAULT_MATCHERS;
-      return DEFAULT_MATCHERS;
-    }
-  } catch {
-    return DEFAULT_MATCHERS;
-  }
-  const safeTr = s => {
-    try { return String(localeTr(s) ?? s); } catch { return s; }
-  };
-  const locList = list =>
-    list.map(([k, needle, extra]) => {
-      const loc = safeTr(needle);
-      return extra !== undefined ? [k, needle, extra, loc] : [k, needle, loc];
-    });
-  cachedLocaleTr = localeTr;
-  cachedMatchers = {
-    bugs: BUG_MATCHERS.map(([k, re]) => [k, localizeRe(re, safeTr)]),
-    forge: locList(FORGE_PROMPTS),
-    routeRules: locList(ROUTE_RULES),
-    routePerks: locList(ROUTE_PERKS),
-    choices: CHOICE_MATCHERS.map(([k, re]) => [k, localizeRe(re, safeTr)]),
-    shopRemove: localizeRe(SHOP_REMOVE_RE, safeTr),
-    shopUpgrade: localizeRe(SHOP_UPGRADE_RE, safeTr),
-    shredder: localizeRe(SHREDDER_HEADER_RE, safeTr),
-    copy: localizeRe(COPY_HEADER_RE, safeTr),
-    atmLeave: localizeRe(ATM_LEAVE_RE, safeTr),
-  };
-  return cachedMatchers;
-}
-
-function matchChoiceId(text, m = DEFAULT_MATCHERS) {
-  const s = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!s) return null;
-  for (const [id, re] of m.choices) {
-    if (re.test(s)) return id;
-  }
-  return null;
-}
-
-function matchByPrefix(text, list) {
-  const s = String(text || '').trim();
-  for (const row of list) {
-    const key = row[0];
-    const needle = row[1];
-    const loc = row[2];
-    if (s.includes(needle) || (loc && loc !== needle && s.includes(loc))) return key;
-  }
-  return '';
-}
-
-function extractBugsFromText(text, m = DEFAULT_MATCHERS) {
-  if (!text) return [];
-  const bugs = [];
-  for (const [key, re] of m.bugs) {
-    if (re.test(text)) bugs.push(key);
-  }
-  return bugs;
-}
-
-function extractCardBugs(el, m = DEFAULT_MATCHERS) {
-  const tip = el.getAttribute?.('data-tip-html') || '';
-  if (!tip || !tip.includes('class="ai')) return [];
-  return extractBugsFromText(tip, m);
-}
-
-function matchForgePromptId(text, m = DEFAULT_MATCHERS) {
-  const s = String(text || '').trim();
-  if (!s) return null;
-  for (const row of m.forge) {
-    const id = row[0];
-    const needle = row[1];
-    const loc = row[3];
-    if (s.includes(needle) || (loc && loc !== needle && s.includes(loc))) return id;
-  }
-  return null;
 }
 
 function extractRelicId(el, nameToId) {
@@ -282,7 +51,7 @@ function detectShopCardPrice(cardEl) {
   return { price: bestPrice, poor: bestPoor };
 }
 
-function matchShopServiceId(el, m = DEFAULT_MATCHERS) {
+function matchShopServiceId(el, m = getMatchers()) {
   const txt = String(el?.textContent || '');
   if (m.shopRemove.test(txt)) return 'shop_remove';
   if (m.shopUpgrade.test(txt)) return 'shop_upgrade';
@@ -301,7 +70,7 @@ function hasBlockingOverlay(doc) {
 export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = null) {
   if (!doc) return null;
   if (hasBlockingOverlay(doc)) return null;
-  const m = getLocalizedMatchers(localeTr);
+  const m = getMatchers(localeTr);
   // Scope strictly to the topmost visible `.modal` in the Vue modal stack (`qf`),
   // so stacked modals (e.g. Shop -> Shredder/Press/Peek/Settings/Deck) NEVER bleed background pills through!
   const modals = [...doc.querySelectorAll('.modal')].filter(
@@ -513,7 +282,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       let adBtn = null;
       for (const btn of hotBtns) {
         const label = String(btn.getAttribute('aria-label') || '').trim();
-        if (!shopStock?.off && /看广告|看廣告|\bwatch\s*ad\b/i.test(label)) {
+        if (!shopStock?.off && m.watchAd.test(label)) {
           adBtn = btn;
           continue;
         }
@@ -664,8 +433,8 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
     const entries = routeBtns.map(el => {
       const ruleText = el.querySelector('.law i, .law')?.textContent || '';
       const perkText = el.querySelector('.perk')?.textContent || '';
-      const rule = matchByPrefix(ruleText, m.routeRules) || 'none';
-      const perk = matchByPrefix(perkText, m.routePerks);
+      const rule = matchByPrefix(ruleText, m.rule) || 'none';
+      const perk = matchByPrefix(perkText, m.perk);
       return {
         el,
         kind: 'route',
@@ -687,13 +456,11 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
       disabled: !!el.disabled,
     }));
-    const hasAtm = raw.some(x => {
-      const id = matchChoiceId(x.text, m);
-      return id === 'atm_pay' || id === 'atm_early';
-    });
+    for (const item of raw) item.id = matchChoiceId(item.text, m);
+    const hasAtm = raw.some(({ id }) => id === 'atm_pay' || id === 'atm_early');
     const entries = [];
     for (const item of raw) {
-      let id = matchChoiceId(item.text, m);
+      let id = item.id;
       if (!id && hasAtm && m.atmLeave.test(item.text)) id = 'atm_leave';
       if (!id) continue;
       const priced = id === 'atm_pay' || id === 'atm_early' || id === 'ev_fund_buy';
@@ -978,12 +745,12 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       pill.style.top = p.top + 'px';
       pill.style.maxWidth = p.maxW + 'px';
       const bEl = document.createElement('b');
-      bEl.textContent = zh(p.title);
+      bEl.textContent = formatAdvice(p.title);
       pill.appendChild(bEl);
       if (p.sub) {
         const subEl = document.createElement('span');
         subEl.className = 'adv-sub';
-        subEl.textContent = zh(p.sub);
+        subEl.textContent = formatAdvice(p.sub);
         pill.appendChild(subEl);
       }
       frag.appendChild(pill);
@@ -1082,12 +849,12 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         pill.style.top = p.top + 'px';
         pill.style.maxWidth = p.maxW + 'px';
         const bEl = document.createElement('b');
-        bEl.textContent = zh(p.title);
+        bEl.textContent = formatAdvice(p.title);
         pill.appendChild(bEl);
         if (p.sub) {
           const subEl = document.createElement('span');
           subEl.className = 'adv-sub';
-          subEl.textContent = zh(p.sub);
+          subEl.textContent = formatAdvice(p.sub);
           pill.appendChild(subEl);
         }
         frag.appendChild(pill);
@@ -1215,11 +982,11 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       adPill.style.top = Math.round(dockInside ? adRect.top + 4 : adRect.top - 5) + 'px';
       adPill.style.maxWidth = Math.max(120, Math.round(adRect.width + 32)) + 'px';
       const bEl = document.createElement('b');
-      bEl.textContent = 'FREE AD';
+      bEl.textContent = msg('advisor.ad.free');
       adPill.appendChild(bEl);
       const subEl = document.createElement('span');
       subEl.className = 'adv-sub';
-      subEl.textContent = '-10~50% OFF';
+      subEl.textContent = msg('advisor.ad.discount');
       adPill.appendChild(subEl);
       frag.appendChild(adPill);
     }
@@ -1237,12 +1004,12 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         pill.style.top = Math.round(dockInside ? skipRect.top + 4 : skipRect.top - 5) + 'px';
         pill.style.maxWidth = Math.max(130, Math.round(skipRect.width + 44)) + 'px';
         const bEl = document.createElement('b');
-        bEl.textContent = zh(skipTitle);
+        bEl.textContent = formatAdvice(skipTitle);
         pill.appendChild(bEl);
         if (skipSub) {
           const subEl = document.createElement('span');
           subEl.className = 'adv-sub';
-          subEl.textContent = zh(skipSub);
+          subEl.textContent = formatAdvice(skipSub);
           pill.appendChild(subEl);
         }
         frag.appendChild(pill);
@@ -1254,7 +1021,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         banner.className = 'adv-pill adv-skip' + (mob ? ' mobile' : '');
         banner.style.left = Math.round((minLeft + maxRight) / 2) + 'px';
         banner.style.top = Math.max(28, Math.round(minTop - 42)) + 'px';
-        banner.textContent = zh(`建议 · ${zh(skipTitle)} · ${zh(skipSub)}`);
+        banner.textContent = [msg('advisor.advice'), formatAdvice(skipTitle), formatAdvice(skipSub)].filter(Boolean).join(' · ');
         frag.appendChild(banner);
       }
     }
@@ -1267,7 +1034,9 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         hint.className = 'adv-pill ' + (detected.kind === 'remove' ? 'del' : 'best') + (mob ? ' mobile' : '');
         hint.style.left = Math.round(nRect.left + nRect.width / 2) + 'px';
         hint.style.top = Math.max(26, Math.round(nRect.top - 6)) + 'px';
-        hint.textContent = zh(`最佳${zh(actionLbl)}在第 ${bestPageHint} 页 (${evalRes.best.score})`);
+        hint.textContent = msg('advisor.page', {
+          action: msg('advisor.action.' + actionLbl), page: bestPageHint, score: evalRes.best.score,
+        });
         frag.appendChild(hint);
       }
     }
@@ -1278,7 +1047,9 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       hint.className = 'adv-pill ' + (detected.kind === 'remove' ? 'del' : 'best') + (bestScrollDir === 'ABOVE' ? ' inside' : '') + (mob ? ' mobile' : '');
       hint.style.left = Math.round(scrollRect.left + scrollRect.width / 2) + 'px';
       hint.style.top = Math.round(bestScrollDir === 'ABOVE' ? viewTop + 4 : viewBot - 6) + 'px';
-      hint.textContent = zh(`最佳${zh(actionLbl)}在${zh(bestScrollDir)} (${evalRes.best.score})`);
+      hint.textContent = msg('advisor.direction', {
+        action: msg('advisor.action.' + actionLbl), direction: formatAdvice(bestScrollDir), score: evalRes.best.score,
+      });
       frag.appendChild(hint);
     }
 
@@ -1329,19 +1100,19 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
               ? `UP #${r.rank} ${r.score}`
               : `#${r.rank} ${r.score}`;
       const bEl = document.createElement('b');
-      bEl.textContent = zh(prefix);
+      bEl.textContent = formatAdvice(prefix);
       pill.appendChild(bEl);
       if (r.tag && !narrow) {
         const sub = document.createElement('span');
         sub.className = 'adv-sub';
         if (detected.forgePrompt) {
-          const brief = FORGE_SUMMARY_BY_ID.get(visibleEntries[i].id) || '';
+          const brief = optionalMsg('summary.' + visibleEntries[i].id);
           const reasonShort = r.reasons?.length ? r.reasons[0] : '';
-          sub.textContent = zh(brief
+          sub.textContent = formatAdvice(brief
             ? (reasonShort && rect.width >= 360 ? `${brief} · ${reasonShort}` : brief)
             : (reasonShort || r.tag));
         } else {
-          sub.textContent = zh(r.reasons?.length && rect.width < 150 ? r.reasons[0] : r.tag);
+          sub.textContent = formatAdvice(r.reasons?.length && rect.width < 150 ? r.reasons[0] : r.tag);
         }
         pill.appendChild(sub);
       }

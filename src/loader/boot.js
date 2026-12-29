@@ -1,6 +1,7 @@
 // Module discovery, mobile `?in` shell forwarding, early (`document-start`) & late hot-reload boot.
 
 import { patchGameCode, resolveSplitEntry } from './patcher.js';
+import { prepareLocales } from './locales.js';
 import { installIsolation } from './isolation.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -10,45 +11,74 @@ export async function waitBody() {
   await new Promise(resolve => {
     if (document.body) return resolve();
     const mo = new MutationObserver(() => {
-      if (document.body) { mo.disconnect(); resolve(); }
+      if (document.body) {
+        mo.disconnect();
+        resolve();
+      }
     });
     mo.observe(document.documentElement || document, { childList: true, subtree: true });
-    document.addEventListener('DOMContentLoaded', () => { mo.disconnect(); resolve(); }, { once: true });
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        mo.disconnect();
+        resolve();
+      },
+      { once: true },
+    );
   });
   return document.body;
 }
 
-// On mobile, the site wraps the real game in a landscape-rotated same-origin `?in` iframe.
-// Returns true if we forwarded into (or yielded to) that iframe and the outer shell should exit.
+// Some mobile userscript managers only execute at top level. Wait for the
+// real game document, and keep the same listener for iframe reloads.
 export async function handleMobileOuterShell(getEntrySource) {
-  const isPhoneOuter =
-    typeof matchMedia === 'function' &&
-    matchMedia('(pointer: coarse)').matches &&
-    !new URLSearchParams(location.search).has('in');
-
-  if (!isPhoneOuter) return false;
-
-  const existingFrame = document.querySelector('iframe[src*="?in"], iframe[src*="&in"]');
-  if (existingFrame?.contentWindow) {
-    // Console / Bookmarklet invoked in outer phone shell -> transparently run inside game iframe
-    try {
-      const src = getEntrySource?.();
-      if (src) {
-        existingFrame.contentWindow.Function(src)();
-        return true;
+  if (window !== top || !matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('in'))
+    return false;
+  const find = () =>
+    [...document.querySelectorAll('iframe[src]')].find(frame => {
+      try {
+        const u = new URL(frame.src);
+        return u.origin === location.origin && u.pathname === location.pathname && u.searchParams.has('in');
+      } catch {
+        return false;
       }
-    } catch {}
-  } else if (document.readyState === 'loading' || !document.getElementById('ui')) {
-    // Userscript @run-at document-start in outer phone shell -> let site create the `?in` iframe
+    });
+  let frame = find();
+  if (!frame) {
     await waitBody();
-    for (let i = 0; i < 40; i++) {
-      if (document.querySelector('iframe[src*="?in"], iframe[src*="&in"]')) return true;
+    for (let i = 0; i < 45 && !(frame = find()); i++) {
       if (document.getElementById('ui')) break;
       await sleep(50);
     }
-    if (document.querySelector('iframe[src*="?in"], iframe[src*="&in"]')) return true;
   }
-  return false;
+  if (!frame) return false;
+  const ready = () => {
+    if (!frame.isConnected) return true;
+    try {
+      const doc = frame.contentDocument,
+        child = frame.contentWindow;
+      if (
+        !doc?.documentElement ||
+        doc.location.origin !== location.origin ||
+        doc.location.pathname !== location.pathname ||
+        !new URLSearchParams(doc.location.search).has('in')
+      )
+        return false;
+      if (child.__CHA__?._loading || child.__CHA__?._mounted || doc.getElementById('crabhook-adv-root')) return true;
+      const source = getEntrySource?.();
+      if (source) child.Function(source)();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const mount = () => setTimeout(ready, 0);
+  frame.addEventListener('load', mount);
+  for (let i = 0; i < 100; i++) {
+    await sleep(30);
+    if (ready()) break;
+  }
+  return true;
 }
 
 async function waitScript() {
@@ -89,12 +119,15 @@ function flushActiveRunSave() {
         else if (k === 'crab-ops') mode = 'ops';
         else if (k === 'crab-rush') mode = 'rush';
         else if (k === 'crab-save-3') mode = 'ch3';
+        else if (k === 'crab-save-4') mode = 'ch4';
         else if (k === 'crab-save-2') mode = 'ch2';
         else if (k === 'crab-save') mode = 'normal';
       }
       return probeSet.call(this, k, v);
     };
-    try { window.dispatchEvent(new Event('beforeunload')); } catch {}
+    try {
+      window.dispatchEvent(new Event('beforeunload'));
+    } catch {}
     Storage.prototype.setItem = probeSet;
   }
   return mode;
@@ -193,7 +226,7 @@ export async function bootPatchedGame({ hack, getApi }) {
     return false;
   }
 
-  const { code: patchedCode, symbols } = patchGameCode(gameCode, moduleBaseUrl);
+  let { code: patchedCode, symbols } = patchGameCode(gameCode, moduleBaseUrl);
   const missingCritical = ['BattleEngine', 'STATE', 'CARDS'].filter(k => !symbols[k]);
   if (missingCritical.length) {
     console.warn('[CrabHook-Adv] Some game symbols were not matched:', missingCritical.join(', '));
@@ -202,6 +235,11 @@ export async function bootPatchedGame({ hack, getApi }) {
   await waitBody();
   await waitOrigBootPromise;
   ensureStylesheets(extraCssUrls);
+  try {
+    patchedCode = await prepareLocales(patchedCode, initHelper, moduleBaseUrl);
+  } catch (err) {
+    console.warn('[CrabHook] Language adapter unavailable', err);
+  }
   iso.cleanupOldDom(origStillBooting);
 
   const blobUrl = URL.createObjectURL(new Blob([patchedCode], { type: 'text/javascript' }));
@@ -232,7 +270,10 @@ export async function bootPatchedGame({ hack, getApi }) {
     return false;
   } finally {
     document.querySelector('#boot[data-cha-cover="1"]')?.remove();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+    setTimeout(() => {
+      URL.revokeObjectURL(blobUrl);
+      if (initHelper?.url?.startsWith('blob:')) URL.revokeObjectURL(initHelper.url);
+    }, 8000);
   }
 
   return true;

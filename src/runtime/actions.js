@@ -5,19 +5,27 @@ import { isJunkCard } from './cards/meta.js';
 import { isOnlineMode } from './online.js';
 import { evaluateChoices, evaluateForgeResult } from './advisor/index.js';
 
-export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, stepAutoQte, getBattleHint }, env = {}) {
+export function createActions(
+  H,
+  S,
+  { applySpeed, syncDarkMode, stepAutoBattle, stepAutoQte, getBattleHint },
+  env = {},
+) {
   const {
     CARDS,
     RELICS,
     RELIC_TEXT,
     RELIC_TEXT2,
     RELIC_TEXT3,
+    RELIC_TEXT4,
     CODEX_LIST,
     CODEX_LIST2,
     CODEX_LIST3,
+    CODEX_LIST4,
     ACH_MAP,
     ACH_MAP2,
     ACH_MAP3,
+    ACH_MAP4,
     ACH_MAP_OPS,
     GATES,
     STATE,
@@ -27,6 +35,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     KEY_SAVE,
     KEY_SAVE2,
     KEY_SAVE3,
+    KEY_SAVE4,
     KEY_LOOP,
     KEY_HARD,
     KEY_DARK,
@@ -51,15 +60,16 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     fightFinalBoss,
     CH2,
     CH3,
+    CH4,
     OPS,
     SIDE,
     DARK,
     LOCALE_TR,
   } = S;
 
-  const doc = env.doc !== undefined ? env.doc : (typeof document !== 'undefined' ? document : null);
-  const store = env.storage !== undefined ? env.storage : (typeof localStorage !== 'undefined' ? localStorage : null);
-  const loc = env.loc !== undefined ? env.loc : (typeof location !== 'undefined' ? location : null);
+  const doc = env.doc !== undefined ? env.doc : typeof document !== 'undefined' ? document : null;
+  const store = env.storage !== undefined ? env.storage : typeof localStorage !== 'undefined' ? localStorage : null;
+  const loc = env.loc !== undefined ? env.loc : typeof location !== 'undefined' ? location : null;
   const removeProtectedKey = k => {
     if (typeof H._removeItem === 'function') H._removeItem(k);
     else store?.removeItem?.(k);
@@ -67,14 +77,319 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
 
   const refreshBattleUI = () => {
     if (STATE?.bv?.b) {
-      try { STATE.bv.render(STATE.bv.b.snap()); } catch {}
+      try {
+        STATE.bv.render(STATE.bv.b.snap());
+      } catch {}
     }
     if (STATE?.run && hud) {
-      try { hud(STATE.bv?.b); } catch {}
+      try {
+        hud(STATE.bv?.b);
+      } catch {}
     }
   };
 
+  // 仅处理本机单人冒险。临时效果随战斗结束。
+  const local = () => !isOnlineMode(S);
+  function scene() {
+    const view = STATE?.bv,
+      b = view?.b;
+    if (!local() || !b || b.over || b.far) return {};
+    const units = [b.player, ...(b.enemies || []).filter(e => e.alive && !e.def?.screen && e.st)];
+    return {
+      view,
+      b,
+      units,
+      busy:
+        view.locked ||
+        view.pumping ||
+        view.drag ||
+        b.paused ||
+        b.inspector ||
+        b.flags?.compile ||
+        b.log?.length ||
+        b.player.hp <= 0,
+    };
+  }
+  function repaint() {
+    const { view, b } = scene();
+    if (b) {
+      const snap = b.snap();
+      if (view.live?.on) view.fresh = snap;
+      view.render(snap);
+    }
+    if (STATE?.run) hud?.(b);
+  }
+  function checkedBattle() {
+    const state = scene();
+    if (!state.b || state.busy) throw Error('请在单人战斗可出牌时操作');
+    return state;
+  }
+  function statusInfo(key, n) {
+    const { view } = scene();
+    if (!view?.statuses) return;
+    const tmp = { sts: document.createElement('div') };
+    try {
+      view.statuses(tmp, { [key]: n || 1 });
+      const tip = tmp.sts.firstElementChild?.dataset.tipHtml;
+      if (!tip) return;
+      const doc = new DOMParser().parseFromString(tip, 'text/html'),
+        title = doc.querySelector('b');
+      const name = title?.textContent;
+      title?.remove();
+      return [name, doc.body.textContent.trim()];
+    } catch {}
+  }
+  function changeValue(unit, key, n) {
+    const { units, b } = checkedBattle();
+    if (!units.includes(unit)) throw Error('目标已改变，请重新选择');
+    const shield = key === ':shield',
+      target = shield ? unit : unit.st,
+      k = shield ? 'block' : key;
+    if (
+      !/^[a-zA-Z][a-zA-Z0-9_]*$/.test(k) ||
+      k in Object.prototype ||
+      (!shield && !statusInfo(k, 1) && !Object.hasOwn(target, k))
+    )
+      throw Error('该效果不可修改');
+    const had = Object.hasOwn(target, k),
+      before = target[k],
+      fresh = unit.fresh?.[k];
+    if (had && !Number.isFinite(before)) throw Error('此项没有数值层数');
+    if (!Number.isSafeInteger(n) || n < (['pride', 'liq'].includes(k) ? -999 : 0) || n > (shield ? 999999 : 999))
+      throw Error('请检查输入范围');
+    try {
+      if (!shield && n === 0) {
+        delete target[k];
+        if (unit.fresh) delete unit.fresh[k];
+      } else target[k] = n;
+      repaint();
+    } catch (e) {
+      if (had) target[k] = before;
+      else delete target[k];
+      if (fresh !== undefined) unit.fresh[k] = fresh;
+      throw e;
+    }
+  }
+  function deckRows() {
+    const run = STATE?.run;
+    if (!local() || !run) return [];
+    const { b } = scene();
+    const rows = run.deck.map(c => ({ card: c, instances: [], permanent: true, zone: '牌组' }));
+    const map = new Map(rows.map(x => [x.card, x])),
+      seen = new Set();
+    if (b)
+      for (const [zone, pile] of [
+        ['手牌', b.hand],
+        ['抽牌堆', b.draw_],
+        ['弃牌堆', b.discard],
+        ['已消耗', b.exhaust],
+        ['暂存', b.trash],
+        ['延迟', b.later?.map(t => t.card)],
+      ]) {
+        for (const c of pile || []) {
+          if (!c?.id || seen.has(c)) continue;
+          seen.add(c);
+          let row = map.get(b.home?.get(c.uid));
+          if (!row || row.card.id !== c.id) {
+            row = { card: c, instances: [], zone, permanent: false };
+            rows.push(row);
+          }
+          row.instances.push(c);
+          row.zone = zone;
+          if (zone === '手牌') row.live = STATE.bv.snap?.hand?.find(h => h.uid === c.uid);
+        }
+      }
+    return rows.sort((a, b) => Number(b.zone === '手牌') - Number(a.zone === '手牌'));
+  }
+  function deckChange(card, up) {
+    const { b, busy } = scene(),
+      run = STATE.run;
+    if (!local() || !run || busy) throw Error('请在单人冒险空闲时操作');
+    const rows = deckRows().filter(x => !card || x.card === card);
+    if (!rows.length) throw Error('牌组已变化，请重新选择');
+    if (up === null && (!card || (rows[0].permanent && run.deck.length < 2))) throw Error('至少保留一张牌');
+    const undo = [];
+    function cut(a, fn) {
+      if (!Array.isArray(a)) return;
+      for (let i = a.length - 1; i >= 0; i--)
+        if (fn(a[i])) {
+          const [item] = a.splice(i, 1);
+          undo.push(() => a.splice(i, 0, item));
+        }
+    }
+    try {
+      for (const r of rows) {
+        if (up === null) {
+          if (r.permanent) cut(run.deck, c => c === card);
+          if (b) {
+            const match = c => r.instances.includes(c) || (r.permanent && c && b.home?.get(c.uid) === card);
+            for (const pile of [b.hand, b.draw_, b.discard, b.exhaust, b.trash]) cut(pile, match);
+            cut(b.later, t => match(t.card));
+            if (r.permanent && b.home)
+              for (const [uid, source] of b.home)
+                if (source === card) {
+                  b.home.delete(uid);
+                  undo.push(() => b.home.set(uid, source));
+                }
+          }
+        } else if (CARDS[r.card.id]?.up)
+          for (const c of new Set([r.card, ...r.instances])) {
+            const prev = c.up;
+            undo.push(() => (c.up = prev));
+            c.up = up;
+          }
+      }
+      repaint();
+      if (rows.some(r => r.permanent)) saveRun?.();
+    } catch (err) {
+      for (const restore of undo.reverse()) restore();
+      repaint();
+      throw err;
+    }
+  }
+  function redeal() {
+    const { b } = checkedBattle(),
+      n = Math.min(b.hand.length || 5, 10, b.draw_.length + b.discard.length);
+    if (!n) throw Error('没有可抽取的牌');
+    const silent = b.silent,
+      old = [b.hand, b.draw_, b.discard].map(p => p.slice());
+    try {
+      b.silent = true;
+      const out = b.hand.splice(0, n);
+      b.draw(n);
+      if (b.hand.length !== Math.max(n, old[0].length)) throw Error('换牌失败');
+      b.discard.push(...out);
+      repaint();
+    } catch (e) {
+      [b.hand, b.draw_, b.discard].forEach((a, i) => a.splice(0, a.length, ...old[i]));
+      throw e;
+    } finally {
+      b.silent = silent;
+    }
+  }
+  function combatValue(key, n) {
+    const { b } = checkedBattle();
+    if (
+      (key === 'tabs' && !b.ch2) ||
+      (key === 'levers' && !b.ch3) ||
+      !['energy', 'maxEnergy', 'tabs', 'levers'].includes(key) ||
+      !Number.isInteger(n) ||
+      n < (key === 'maxEnergy' ? 1 : 0) ||
+      n > 999 ||
+      !Number.isFinite(b[key])
+    )
+      throw Error('请检查当前模式和数值');
+    b[key] = n;
+    repaint();
+  }
+  function runValue(key, n) {
+    if (!local() || !STATE.run || !Number.isSafeInteger(n) || n < 0) throw Error('请检查当前冒险和数值');
+    const r = STATE.run;
+    if (key === 'tickets' && r.side === 'rush' && n <= 999999) r.tickets = n;
+    else if (key === 'light' && r.dark && n <= 100) {
+      r.dark.light = n;
+      const v = STATE.wv;
+      if (v?.w && !r.dark.slay) {
+        v.w.lit = n > 0;
+        v.w.reach = n ? 5 : 2;
+        v.w.look?.();
+        v.sync?.();
+      }
+    } else throw Error('此模式不可修改该项');
+    repaint();
+    saveRun?.();
+  }
+  function effectBadge(key) {
+    const color = key === ':shield' ? '#2f7fd6' : S.statusDefs?.[key]?.color;
+    const icon = S.iconSvg?.(key === ':shield' ? 'defend' : key);
+    if (color && icon) return { color, icon };
+    const tmp = { sts: document.createElement('div') };
+    try {
+      S.BattleView?.prototype.statuses?.(tmp, { [key]: 1 });
+      const st = tmp.sts.firstElementChild;
+      if (st) return { color: st.style.getPropertyValue('--c'), icon: st.querySelector('svg')?.outerHTML };
+    } catch {}
+  }
+  function previewFace(card, live) {
+    if (!CARDS?.[card.id] || !S.describeCard || !S.renderFace) return;
+    // Never change the game's card, battle snapshot or the hard mode glossary.
+    const src = live?.id === card.id && !live.mask ? live : S.describeCard({ ...card, mask: null, slop: 0 });
+    if (!src) return;
+    return S.renderFace({ ...src, playable: true, slop: 0, pad: [], text: src.plain || src.text });
+  }
+  function chapterInfo() {
+    const r = STATE?.run;
+    if (!r || !local()) return {};
+    const { b, busy } = scene();
+    if (r.ch === 1 && r.hard) return { known: Object.keys(r.hard.known || {}).filter(k => r.hard.known[k]).length };
+    if (r.ch !== 4) return {};
+    const w = STATE.world?.s,
+      s = b?.player?.st || {},
+      hints = [];
+    const ui = ['cage', 'gyro', 'fold', 'perm'].filter(k => s[k]);
+    for (const k of [...ui, 'g_same', 'g_many', 'g_pay']) if (s[k]) hints.push(k);
+    if (b?.hand?.some(c => c.id === 'dirty_verify')) hints.push('captcha');
+    for (const e of b?.enemies || []) {
+      if (!e.alive) continue;
+      if (e.st?.bp && !e.hitBp) hints.push(['bp', e.st.bp]);
+      if (e.st?.build) hints.push(['build', e.st.build + '%']);
+      if (e.st?.slip) hints.push(['slip', e.pend ?? e.st.slip], ['due', Math.max(0, e.due - b.turn)]);
+    }
+    const map = !STATE.bv && STATE.wv && w?.map?.ch === 4;
+    if (map && r.area === 4 && !w.oaDone && Array.isArray(w.map.order)) {
+      const order = w.map.order.map(i => ['manager', 'finance', 'legal'][i]);
+      hints.push(['order', order.slice(w.oa?.length || 0)]);
+    }
+    if (map && r.area === 5) hints.push(w.gray ? 'groupB' : 'groupA');
+    const pass = map && r.area === 3 && !w.gates?.qr && Number.isInteger(w.code) && Number.isInteger(w.turn);
+    return {
+      ch4: true,
+      hints,
+      battle: !!b,
+      clear: !!(b?.ch4 && ui.length && !busy && !b.acting && b.freeUi && STATE.bv.pump),
+      steps: pass ? Math.max(0, 30 - w.turn + w.code) : null,
+    };
+  }
+  function clearMobile() {
+    const { view, b } = checkedBattle();
+    if (!chapterInfo().clear) throw Error('当前无法清除干扰');
+    b.freeUi();
+    view.pump();
+  }
+  function renewPass() {
+    if (chapterInfo().steps == null) throw Error('请先领取访客码');
+    const w = STATE.world.s,
+      old = w.code;
+    try {
+      w.code = w.turn;
+      STATE.wv.sync?.();
+      hud?.();
+      saveRun?.();
+    } catch (e) {
+      w.code = old;
+      throw e;
+    }
+  }
+  const extended = {
+    chapterInfo,
+    clearMobile,
+    renewPass,
+    scene,
+    statusInfo,
+    effectBadge,
+    previewFace,
+    changeValue,
+    deckRows,
+    deckChange,
+    redeal,
+    combatValue,
+    runValue,
+    info: id => CARDS?.[id],
+    tickets: () => (STATE.run?.side === 'rush' ? STATE.run.tickets : null),
+  };
+
   return {
+    extended,
     applySpeed,
     syncDarkMode,
     stepAutoBattle,
@@ -95,40 +410,49 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     async resumeRun(mode) {
       const key =
         mode === 'loop'
-          ? (KEY_LOOP || 'crab-loop')
+          ? KEY_LOOP || 'crab-loop'
           : mode === 'hard'
-            ? (KEY_HARD || 'crab-hard')
+            ? KEY_HARD || 'crab-hard'
             : mode === 'dark-ng'
-              ? (KEY_DARK_NG || 'crab-dark-ng')
+              ? KEY_DARK_NG || 'crab-dark-ng'
               : mode === 'dark-raw'
-                ? (KEY_DARK_RAW || 'crab-dark-0')
+                ? KEY_DARK_RAW || 'crab-dark-0'
                 : mode === 'dark'
-                  ? (KEY_DARK || 'crab-dark')
+                  ? KEY_DARK || 'crab-dark'
                   : mode === 'ops'
-                    ? (KEY_OPS || 'crab-ops')
+                    ? KEY_OPS || 'crab-ops'
                     : mode === 'rush'
-                      ? (KEY_RUSH || 'crab-rush')
-                      : mode === 'ch3'
-                        ? (KEY_SAVE3 || 'crab-save-3')
-                        : mode === 'ch2'
-                          ? (KEY_SAVE2 || 'crab-save-2')
-                          : (KEY_SAVE || 'crab-save');
+                      ? KEY_RUSH || 'crab-rush'
+                      : mode === 'ch4'
+                        ? KEY_SAVE4 || 'crab-save-4'
+                        : mode === 'ch3'
+                          ? KEY_SAVE3 || 'crab-save-3'
+                          : mode === 'ch2'
+                            ? KEY_SAVE2 || 'crab-save-2'
+                            : KEY_SAVE || 'crab-save';
       let saved = null;
-      try { saved = JSON.parse(store?.getItem(key) || 'null'); } catch {}
+      try {
+        saved = JSON.parse(store?.getItem(key) || 'null');
+      } catch {}
       if (mode === 'rush' && saved?.run && SIDE?.rush?.resume) {
-        try { audioUnlock?.(); } catch {}
+        try {
+          audioUnlock?.();
+        } catch {}
         return SIDE.rush.resume(saved);
       }
       if (!saved?.run || !saved?.world || !adopt || !openMap) {
         return title ? title(true) : undefined;
       }
-      try { audioUnlock?.(); } catch {}
+      try {
+        audioUnlock?.();
+      } catch {}
       if ((mode === 'dark' || mode === 'dark-ng' || mode === 'dark-raw') && DARK?.resume) {
         return DARK.resume(saved);
       }
       if (mode === 'ops' && OPS?.resume) {
         return OPS.resume(saved);
       }
+      if (mode === 'ch4') return CH4?.resume ? CH4.resume(saved) : title?.(true);
       if (mode === 'ch3' && CH3?.resume) {
         return CH3.resume(saved);
       }
@@ -173,32 +497,46 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         relicCount: r?.relics?.length ?? 0,
         turn: inBattle ? (snap ? (snap.turn ?? b.turn ?? 0) : b.turn) : 0,
         energy: inBattle ? (snap ? (snap.energy ?? 0) : b.energy) : 0,
-        maxEnergy: inBattle ? (snap ? (snap.maxEnergy ?? 3) : b.maxEnergy) : 0,
+        maxEnergy: inBattle ? (snap ? (snap.maxEnergy ?? 3) : b.maxEnergy) + (STATE.bv?.live?.spare || 0) : 0,
         block: inBattle ? (bPlayer?.block ?? 0) : 0,
         depth: r?.loop?.depth ?? 0,
-        round: r?.side === 'rush' ? (r.round || 0) : 0,
+        round: r?.side === 'rush' ? r.round || 0 : 0,
         darkLight: r?.dark && !r.dark.slay ? Math.round(r.dark.light ?? 0) : null,
         codexCount: META?.seen?.length ?? 0,
-        codexTotal: (CODEX_LIST?.length ?? 0) + (CODEX_LIST2?.length ?? 0) + (CODEX_LIST3?.length ?? 0),
+        codexTotal:
+          (CODEX_LIST?.length ?? 0) +
+          (CODEX_LIST2?.length ?? 0) +
+          (CODEX_LIST3?.length ?? 0) +
+          (CODEX_LIST4?.length ?? 0),
         achCount: META?.achieved?.length ?? 0,
         achTotal:
           (ACH_MAP ? Object.keys(ACH_MAP).length : 0) +
           (ACH_MAP2 ? Object.keys(ACH_MAP2).length : 0) +
           (ACH_MAP3 ? Object.keys(ACH_MAP3).length : 0) +
+          (ACH_MAP4 ? Object.keys(ACH_MAP4).length : 0) +
           (ACH_MAP_OPS ? Object.keys(ACH_MAP_OPS).length : 0),
       };
     },
 
     getCards: () =>
       CARDS
-        ? Object.entries(CARDS).map(([id, def]) => ({
-            id,
-            name: def.name || id,
-            cost: def.cost,
-            rarity: def.rarity || 'common',
-            school: def.school || 'neutral',
-            canUp: !!def.up,
-          }))
+        ? // Include non-enumerable production variants. Older definitions may not carry an id.
+          Object.getOwnPropertyNames(CARDS)
+            .filter(id => {
+              const def = CARDS[id];
+              return def && typeof def === 'object' && (def.id === id || (def.id == null && def.name));
+            })
+            .map(id => {
+              const def = CARDS[id];
+              return {
+                id,
+                name: def.name || id,
+                cost: def.cost,
+                rarity: def.rarity || 'common',
+                school: def.school || 'neutral',
+                canUp: !!def.up,
+              };
+            })
         : [],
 
     getRelics: () =>
@@ -210,6 +548,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
               (RELIC_TEXT?.[id] && RELIC_TEXT[id][0]) ||
               (RELIC_TEXT2?.[id] && RELIC_TEXT2[id][0]) ||
               (RELIC_TEXT3?.[id] && RELIC_TEXT3[id][0]) ||
+              (RELIC_TEXT4?.[id] && RELIC_TEXT4[id][0]) ||
               id,
             rarity: RELICS[id].rarity || 'common',
           }))
@@ -220,13 +559,12 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       const modalStock = Array.isArray(MODALS)
         ? [...MODALS].reverse().find(m => m?.props?.stock)?.props?.stock || null
         : null;
-      const hookStock =
-        typeof STATE?.wv?.hooks?.stock === 'function' ? STATE.wv.hooks.stock() : null;
+      const hookStock = typeof STATE?.wv?.hooks?.stock === 'function' ? STATE.wv.hooks.stock() : null;
       const stock =
         modalStock ||
         (!STATE?.wv && (r?.lab || r?.stock)
-          ? (r.lab || r.stock)
-          : (STATE?.world?.s?.stock || hookStock || r?.lab || r?.stock || null));
+          ? r.lab || r.stock
+          : STATE?.world?.s?.stock || hookStock || r?.lab || r?.stock || null);
       if (!stock) return null;
       const rate = stock.rate || 1;
       const gold = r?.gold ?? 0;
@@ -293,7 +631,10 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         b.flags.val.v = 0;
         if (typeof b.valCheck === 'function') b.valCheck();
         if (!b.over) {
-          for (const e of b.enemies) { e.hp = 0; e.alive = false; }
+          for (const e of b.enemies) {
+            e.hp = 0;
+            e.alive = false;
+          }
           b.win();
         }
         bv.pump();
@@ -344,8 +685,23 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       if (isOnlineMode(S)) return false;
       if (!STATE?.bv?.b) return false;
       const b = STATE.bv.b;
+      if (b.ch4 && chapterInfo().clear) clearMobile();
       b.popupCount = 0;
-      for (const k of ['weak', 'vuln', 'forget', 'owe', 'slow', 'rule_atk', 'rule_skill', 'rule_many', 'rule_save', 'notab', 'margin', 'sunburn', 'flash']) {
+      for (const k of [
+        'weak',
+        'vuln',
+        'forget',
+        'owe',
+        'slow',
+        'rule_atk',
+        'rule_skill',
+        'rule_many',
+        'rule_save',
+        'notab',
+        'margin',
+        'sunburn',
+        'flash',
+      ]) {
         delete b.player.st[k];
       }
       if ((b.player.st.liq || 0) < 0) b.player.st.liq = 0;
@@ -396,7 +752,10 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       if (!STATE?.run || !CARDS) return 0;
       let cnt = 0;
       for (const c of STATE.run.deck) {
-        if (!c.up && CARDS[c.id]?.up) { c.up = true; cnt++; }
+        if (!c.up && CARDS[c.id]?.up) {
+          c.up = true;
+          cnt++;
+        }
       }
       if (STATE.bv?.b) {
         for (const pile of [STATE.bv.b.hand, STATE.bv.b.draw_, STATE.bv.b.discard, STATE.bv.b.exhaust]) {
@@ -551,6 +910,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     unlockGates() {
       if (isOnlineMode(S)) return false;
       if (!STATE?.world) return false;
+      if (STATE.run?.ch === 4) return false;
       if (GATES) {
         for (const g of GATES) STATE.world.s.gates[g.id] = 1;
       }
@@ -599,16 +959,21 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         const controller = useDark ? DARK : CH2;
         if (!controller?.hooks) return false;
         const defaultIds =
-          !useDark && bossId === 'painter'
-            ? ['painter', 'fan_sign', 'fan_torch', 'fan_sign', 'fan_torch']
-            : [bossId];
+          !useDark && bossId === 'painter' ? ['painter', 'fan_sign', 'fan_torch', 'fan_sign', 'fan_torch'] : [bossId];
         let foe = STATE.world?.s?.foes?.find(f => f.id === bossId);
         if (foe) {
           foe.dead = false;
           if (!foe.ids) foe.ids = defaultIds;
           foe.ai = 'boss';
         } else {
-          foe = { id: bossId, ids: defaultIds, ai: 'boss', x: STATE.world?.s?.x ?? 20, z: STATE.world?.s?.z ?? 20, dead: false };
+          foe = {
+            id: bossId,
+            ids: defaultIds,
+            ai: 'boss',
+            x: STATE.world?.s?.x ?? 20,
+            z: STATE.world?.s?.z ?? 20,
+            dead: false,
+          };
         }
         controller.hooks({}).battle({ foe, opening: 'normal' });
         return true;
@@ -664,7 +1029,14 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
           if (!foe.ids) foe.ids = defaultIds;
           foe.ai = 'boss';
         } else {
-          foe = { id: bossId, ids: defaultIds, ai: 'boss', x: STATE.world?.s?.x ?? 20, z: STATE.world?.s?.z ?? 20, dead: false };
+          foe = {
+            id: bossId,
+            ids: defaultIds,
+            ai: 'boss',
+            x: STATE.world?.s?.x ?? 20,
+            z: STATE.world?.s?.z ?? 20,
+            dead: false,
+          };
         }
         CH3.hooks({}).battle({ foe, opening: 'normal' });
         return true;
@@ -677,7 +1049,14 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
           if (!foe.ids) foe.ids = [bossId];
           foe.ai = 'boss';
         } else {
-          foe = { id: bossId, ids: [bossId], ai: 'boss', x: STATE.world?.s?.x ?? 20, z: STATE.world?.s?.z ?? 20, dead: false };
+          foe = {
+            id: bossId,
+            ids: [bossId],
+            ai: 'boss',
+            x: STATE.world?.s?.x ?? 20,
+            z: STATE.world?.s?.z ?? 20,
+            dead: false,
+          };
         }
         CH2.hooks({}).battle({ foe, opening: 'normal' });
         return true;
@@ -697,7 +1076,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     unlockCodex() {
       if (isOnlineMode(S)) return 0;
       if (!META || !CODEX_LIST) return 0;
-      for (const id of [...CODEX_LIST, ...(CODEX_LIST2 || []), ...(CODEX_LIST3 || [])]) {
+      for (const id of [...CODEX_LIST, ...(CODEX_LIST2 || []), ...(CODEX_LIST3 || []), ...(CODEX_LIST4 || [])]) {
         if (!META.seen.includes(id)) META.seen.push(id);
       }
       saveMeta?.();
@@ -712,6 +1091,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         ...Object.keys(ACH_MAP),
         ...(ACH_MAP2 ? Object.keys(ACH_MAP2) : []),
         ...(ACH_MAP3 ? Object.keys(ACH_MAP3) : []),
+        ...(ACH_MAP4 ? Object.keys(ACH_MAP4) : []),
         ...(ACH_MAP_OPS ? Object.keys(ACH_MAP_OPS) : []),
       ]) {
         if (!META.achieved.includes(id)) META.achieved.push(id);
@@ -728,7 +1108,12 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       META.ch2 = { ...(META.ch2 || {}), wins: Math.max(1, META.ch2?.wins || 0) };
       META.ch3 = { ...(META.ch3 || {}), wins: Math.max(1, META.ch3?.wins || 0) };
       META.ops = { ...(META.ops || {}), wins: Math.max(1, META.ops?.wins || 0) };
-      META.dark = { ...(META.dark || {}), wins: Math.max(1, META.dark?.wins || 0), raw: Math.max(1, META.dark?.raw || 0), harness: true };
+      META.dark = {
+        ...(META.dark || {}),
+        wins: Math.max(1, META.dark?.wins || 0),
+        raw: Math.max(1, META.dark?.raw || 0),
+        harness: true,
+      };
       saveMeta?.();
     },
 
@@ -738,6 +1123,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         removeProtectedKey(KEY_SAVE || 'crab-save');
         removeProtectedKey(KEY_SAVE2 || 'crab-save-2');
         removeProtectedKey(KEY_SAVE3 || 'crab-save-3');
+        removeProtectedKey(KEY_SAVE4 || 'crab-save-4');
         removeProtectedKey(KEY_LOOP || 'crab-loop');
         removeProtectedKey(KEY_HARD || 'crab-hard');
         removeProtectedKey(KEY_DARK || 'crab-dark');
@@ -759,12 +1145,15 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         delete META.hard;
         delete META.ch2;
         delete META.ch3;
+        delete META.ch4;
         delete META.ops;
         delete META.rush;
         delete META.alameda;
         delete META.dark;
       }
-      try { removeProtectedKey(KEY_META || 'crab-meta'); } catch {}
+      try {
+        removeProtectedKey(KEY_META || 'crab-meta');
+      } catch {}
       saveMeta?.();
     },
   };

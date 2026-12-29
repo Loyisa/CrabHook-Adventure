@@ -1,3 +1,38 @@
+import { bindTouch } from './gestures.js';
+import { pickers } from './pickers.js';
+import { controls } from './controls.js';
+const schools = {
+  adb: '调试',
+  filt: '拦截',
+  rev: '逆向',
+  nat: '原生',
+  soft: '流氓软件',
+  own: '所有权',
+  riir: '圣战',
+  unsafe: '堕落',
+  neutral: '通用',
+  junk: '废牌',
+  dirty: '脏代码',
+  ai: 'AI生成',
+  hand: '手写',
+  fork: '开源',
+  inject: '注入',
+  tab: '补全',
+  short: '做空',
+  sense: '常识',
+  deepseek: '深度求索',
+  lever: '杠杆',
+  stake: '质押',
+  pool: '流动性',
+  check: '事实核查',
+  fake: '假新闻',
+  trade: '交易',
+  blood: '鲜血',
+  shade: '潜行',
+  kill: '击杀',
+  tank: '坦克',
+  priest: '治疗',
+};
 // Shadow DOM ImGui overlay controller: platform layout, drag, tabs, controls, watermark, hotkey.
 
 import { detectMac, detectMobile } from '../config.js';
@@ -47,12 +82,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     isMac = !isMobile && detectMac();
     menuWin.classList.toggle('mobile', isMobile);
     wmEl.classList.toggle('mobile', isMobile);
-    mobBtn.style.display = isMobile ? 'block' : 'none';
-    titleEl.textContent = isMobile
-      ? `CrabHook Adventure${verTag}`
-      : isMac
-        ? `CrabHook Adventure${verTag} [R-Shift]`
-        : `CrabHook Adventure${verTag} [INS]`;
+    titleEl.textContent = '钓蟹大冒险 · 冒险助手' + verTag;
   };
   applyPlatformLayout();
   window.addEventListener('resize', applyPlatformLayout);
@@ -70,12 +100,6 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   menuWin.style.display = cfg.menuOpen ? 'block' : 'none';
   menuWin.classList.toggle('collapsed', !!cfg.menuCollapsed);
 
-  $s('#col').addEventListener('click', e => {
-    e.stopPropagation();
-    cfg.menuCollapsed = !cfg.menuCollapsed;
-    menuWin.classList.toggle('collapsed', cfg.menuCollapsed);
-    saveCfg();
-  });
   $s('#cls').addEventListener('click', e => {
     e.stopPropagation();
     hack.toggleUI(false);
@@ -84,19 +108,21 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   // Draggable title bar (desktop + touch)
   let drag = null;
   $s('#tb').addEventListener('pointerdown', e => {
-    if (e.target.closest('button')) return;
+    if (e.pointerType !== 'mouse' || e.target.closest('button')) return;
     const r = menuWin.getBoundingClientRect();
     drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId };
     $s('#tb').setPointerCapture?.(e.pointerId);
   });
   $s('#tb').addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id) return;
-    const x = Math.max(4, Math.min(window.innerWidth - 60, e.clientX - drag.dx));
-    const y = Math.max(4, Math.min(window.innerHeight - 28, e.clientY - drag.dy));
+    const x = Math.max(4, Math.min(window.innerWidth - menuWin.offsetWidth - 4, e.clientX - drag.dx));
+    const y = Math.max(4, Math.min(window.innerHeight - menuWin.offsetHeight - 4, e.clientY - drag.dy));
     menuWin.style.left = x + 'px';
     menuWin.style.top = y + 'px';
   });
-  const endDrag = () => { drag = null; };
+  const endDrag = () => {
+    drag = null;
+  };
   $s('#tb').addEventListener('pointerup', endDrag);
   $s('#tb').addEventListener('pointercancel', endDrag);
 
@@ -108,7 +134,9 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     menuWin.classList.toggle('online', on);
     $$s('[data-solo]').forEach(container => {
       if (container.matches('input, select, button')) container.disabled = on;
-      container.querySelectorAll('input, select, button').forEach(el => { el.disabled = on; });
+      container.querySelectorAll('input, select, button').forEach(el => {
+        el.disabled = on;
+      });
     });
     const api = getApi();
     api?.applySpeed?.(cfg.speedMult);
@@ -116,42 +144,83 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   };
 
   // Watermark updater
+  let lastBar = '';
   const updateWatermark = () => {
-    const api = getApi();
-    const st = api ? api.getState() : null;
+    const st = getApi()?.getState();
     if (st) syncOnlineLock(st.isOnline);
-    wmEl.style.display = cfg.watermark ? 'block' : 'none';
-    if (!cfg.watermark) return;
-    if (!st) {
-      wmEl.innerHTML = `<b>CrabHook Adv${verTag}</b><span class="dim">|</span>Loading...`;
-      return;
-    }
-    const parts = [`<b>CrabHook Adv${verTag}</b>`];
-    if (st.isOnline) parts.push('<span class="coop-tag">CO-OP</span>');
-    parts.push(`${st.fps} fps`);
+    const hud = document.querySelector('#hud');
+    const buttons = hud ? [...hud.querySelectorAll('.hudbtn')].filter(el => el.offsetWidth) : [];
+    const anchor = buttons[0];
+    const hide = () => {
+      wmEl.style.display = 'none';
+    };
+    if (
+      !cfg.watermark ||
+      !st ||
+      !anchor ||
+      host.hidden ||
+      document.body.classList.contains('film') ||
+      getComputedStyle(anchor).visibility !== 'visible' ||
+      getComputedStyle(hud).opacity < 0.1
+    )
+      return hide();
+    const box = anchor.getBoundingClientRect();
+    const left = Math.max(
+      0,
+      ...Array.from(hud.children)
+        .filter(
+          el =>
+            el.offsetWidth &&
+            !el.matches('.hudbtn') &&
+            el.getBoundingClientRect().right <= box.left &&
+            getComputedStyle(el).visibility !== 'hidden' &&
+            el.getBoundingClientRect().width < innerWidth * 0.45 &&
+            !el.matches('.gap,.spacer,.space') &&
+            (el.children.length || el.textContent.trim()),
+        )
+        .map(el => el.getBoundingClientRect().right),
+    );
+    const gap = Math.round(box.height * 0.31),
+      room = box.left - left - gap * 2;
+    if (box.width === 0 || room < 100) return hide();
+    const row1 = [],
+      row2 = [];
+    const stat = (title, val, low = false) =>
+      '<span>' + title + ' <b' + (low ? ' class="hp-low"' : '') + '>' + val + '</b></span>';
     if (st.inRun) {
-      const hpCls = st.hp <= Math.max(1, st.maxHp * 0.25) ? ' class="hp-low"' : '';
-      parts.push(`HP: <span${hpCls}>${st.hp}/${st.maxHp}</span>`);
-      parts.push(`Gold: ${st.gold}`);
-      parts.push(`Deck: ${st.deckCount}`);
-      parts.push(`Relics: ${st.relicCount}`);
-      if (st.darkLight != null) parts.push(`Light: ${st.darkLight}%`);
+      row1.push(stat('生命', st.hp + '/' + st.maxHp, st.hp <= st.maxHp * 0.25), stat('金币', st.gold));
+      row2.push(stat('牌组', st.deckCount), stat('遗物', st.relicCount));
+      if (st.darkLight != null) row2.push(stat('电量', st.darkLight + '%', st.darkLight <= 15));
+      if (st.round) row2.push(stat('轮次', st.round));
+      if (st.depth) row2.push(stat('层数', st.depth));
       if (st.inBattle) {
-        if (st.round) parts.push(`Round: ${st.round}`);
-        parts.push(`Turn: ${st.turn} (${st.energy}/${st.maxEnergy}E)`);
-        if (cfg.autoBattle) parts.push('AUTO');
-        else if (cfg.agiBattle) parts.push('HINTS');
-      } else if (st.round) {
-        parts.push(`Round: ${st.round}`);
-      } else if (st.depth) {
-        parts.push(`Depth: ${st.depth}`);
+        row1.push(stat('算力', st.energy + '/' + st.maxEnergy), stat('护盾', st.block));
+        row2.push(stat('回合', st.turn));
+        if (cfg.autoBattle || cfg.agiBattle) row2.push('<b>' + (cfg.autoBattle ? '自动战斗' : '出牌建议') + '</b>');
       }
     } else {
-      parts.push(`Codex: ${st.codexCount}/${st.codexTotal}`);
-      parts.push(`Ach: ${st.achCount}/${st.achTotal}`);
+      row1.push(stat('图鉴', st.codexCount + '/' + st.codexTotal));
+      row2.push(stat('成就', st.achCount + '/' + st.achTotal));
     }
-    wmEl.innerHTML = parts.join('<span class="dim">|</span>');
+    if (st.isOnline) row1.push('<b>联机</b>');
+    row2.push(stat('帧率', st.fps));
+    const html = '<div>' + row1.join('') + '</div><div>' + row2.join('') + '</div>';
+    if (lastBar !== html) {
+      wmEl.innerHTML = html;
+      lastBar = html;
+    }
+    Object.assign(wmEl.style, {
+      display: 'grid',
+      right: innerWidth - box.left + gap + 'px',
+      top: box.top + 'px',
+      height: box.height + 'px',
+      fontSize: box.height * 0.36 + 'px',
+    });
+    const scale = Math.min(1, room / wmEl.offsetWidth);
+    wmEl.style.transform = 'scale(' + scale + ')';
+    if (scale < 0.62) hide();
   };
+  window.addEventListener('resize', updateWatermark);
 
   // Tabs
   const activateTab = t => {
@@ -162,7 +231,9 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   };
   $$s('.tab').forEach(b => b.addEventListener('click', () => activateTab(b.dataset.t)));
   const initialTab = cfg.activeTab === 'world' ? 'run' : cfg.activeTab;
-  activateTab(['combat', 'deck', 'run', 'agi', 'misc'].includes(initialTab) ? initialTab : 'combat');
+  activateTab(
+    ['combat', 'effect', 'deck', 'library', 'run', 'agi', 'misc'].includes(initialTab) ? initialTab : 'combat',
+  );
 
   const agiSubEl = $s('#agi-sub');
   const syncSubGroups = () => {
@@ -180,7 +251,8 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
       if (k === 'infEnergy' || k === 'oneShot') getApi()?.syncCombat();
       if (k === 'infLight' || k === 'noDarkness') getApi()?.syncDarkMode?.();
       if (k === 'agi') syncSubGroups();
-      if (k === 'agi' || k === 'agiBattle' || k === 'agiPick' || k === 'agiUpgrade' || k === 'agiRemove') advisorHud.update();
+      if (k === 'agi' || k === 'agiBattle' || k === 'agiPick' || k === 'agiUpgrade' || k === 'agiRemove')
+        advisorHud.update();
       if (k === 'autoBattle' && cfg.autoBattle) getApi()?.stepAutoBattle?.();
       if (k === 'watermark' || k === 'autoBattle' || k === 'agiBattle' || k === 'infLight') updateWatermark();
     });
@@ -190,10 +262,10 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   const sDmg = $s('#s-dmg');
   const vDmg = $s('#v-dmg');
   sDmg.value = String(cfg.dmgMult);
-  vDmg.textContent = cfg.dmgMult + 'x';
+  vDmg.textContent = cfg.dmgMult + ' 倍';
   sDmg.addEventListener('input', () => {
     cfg.dmgMult = Number(sDmg.value) || 1;
-    vDmg.textContent = cfg.dmgMult + 'x';
+    vDmg.textContent = cfg.dmgMult + ' 倍';
     saveCfg();
     getApi()?.syncCombat();
   });
@@ -201,29 +273,263 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   const sSpd = $s('#s-spd');
   const vSpd = $s('#v-spd');
   sSpd.value = String(cfg.speedMult);
-  vSpd.textContent = Number(cfg.speedMult).toFixed(2) + 'x';
+  vSpd.textContent = Number(cfg.speedMult).toFixed(2) + ' 倍';
   sSpd.addEventListener('input', () => {
     cfg.speedMult = Number(sSpd.value) || 1;
-    vSpd.textContent = cfg.speedMult.toFixed(2) + 'x';
+    vSpd.textContent = cfg.speedMult.toFixed(2) + ' 倍';
     saveCfg();
     getApi()?.applySpeed(cfg.speedMult);
   });
 
   // Card & relic dropdowns
+  const aux = controls({ root: shadow, host, api: getApi, cfg, win: menuWin, orb: mobBtn, hack });
+  let userOrb = false,
+    userPanel = false,
+    moving,
+    raised = false;
+  const bound = (x, l, h) => Math.max(l, Math.min(x, h));
+  const place = () => {
+    if (!userOrb) {
+      mobBtn.style.left = '16px';
+      mobBtn.style.top = Math.round(innerHeight * 0.43) + 'px';
+    }
+    mobBtn.style.left = bound(parseFloat(mobBtn.style.left), 6, innerWidth - mobBtn.offsetWidth - 6) + 'px';
+    mobBtn.style.top = bound(parseFloat(mobBtn.style.top), 6, innerHeight - mobBtn.offsetHeight - 6) + 'px';
+    if (!userPanel) {
+      menuWin.style.left =
+        bound(mobBtn.offsetLeft + mobBtn.offsetWidth + 10, 10, innerWidth - menuWin.offsetWidth - 10) + 'px';
+      menuWin.style.top = Math.max(10, Math.min(70, innerHeight - menuWin.offsetHeight - 10)) + 'px';
+    }
+    menuWin.style.left = bound(parseFloat(menuWin.style.left), 6, innerWidth - menuWin.offsetWidth - 6) + 'px';
+    menuWin.style.top = bound(parseFloat(menuWin.style.top), 6, innerHeight - menuWin.offsetHeight - 6) + 'px';
+    menuWin.style.transformOrigin =
+      mobBtn.offsetLeft +
+      mobBtn.offsetWidth / 2 -
+      menuWin.offsetLeft +
+      'px ' +
+      (mobBtn.offsetTop + mobBtn.offsetHeight / 2 - menuWin.offsetTop) +
+      'px';
+  };
+  const closePicker = pickers(shadow, aux);
+  window.crabText?.mountHook?.(shadow);
+  const resetTouch = bindTouch({
+    root: shadow,
+    aux,
+    hack,
+    win: menuWin,
+    orb: mobBtn,
+    place,
+    move: (node, x, y) => {
+      if (node === mobBtn) userOrb = true;
+      else userPanel = true;
+      node.style.left = x + 'px';
+      node.style.top = y + 'px';
+    },
+  });
+  const foldButton = $s('#col'),
+    content = $s('.content');
+  const foldWrap = document.createElement('div');
+  foldWrap.className = 'drawerBody';
+  content.before(foldWrap);
+  foldWrap.appendChild(content);
+  let foldAnim, winAnim, ballAnim;
+  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const ease = 'cubic-bezier(.22,.8,.2,1)';
+  function fold(next, animate = true) {
+    resetTouch();
+    aux.hide();
+    closePicker();
+    const h = foldWrap.offsetHeight,
+      opacity = getComputedStyle(foldWrap).opacity;
+    foldAnim?.cancel();
+    cfg.menuCollapsed = next;
+    menuWin.classList.toggle('collapsed', next);
+    foldButton.title = next ? '展开' : '折叠';
+    foldButton.setAttribute('aria-label', foldButton.title);
+    foldButton.setAttribute('aria-expanded', String(!next));
+    foldWrap.inert = next;
+    if (animate) {
+      const end = next ? 0 : content.offsetHeight;
+      foldAnim = foldWrap.animate(
+        [
+          { height: h + 'px', opacity, transform: 'translateY(' + (h ? 0 : -9) + 'px)' },
+          { height: end + 'px', opacity: next ? 0 : 1, transform: 'translateY(' + (next ? -9 : 0) + 'px)' },
+        ],
+        {
+          duration: reduce() ? 135 : next ? 295 : 350,
+          easing: next ? 'cubic-bezier(.42,0,.24,1)' : 'cubic-bezier(.26,.25,.24,1)',
+        },
+      );
+      foldAnim.onfinish = () => {
+        foldAnim = null;
+        place();
+      };
+      saveCfg();
+    }
+  }
+  foldButton.onclick = e => {
+    e.stopPropagation();
+    fold(!cfg.menuCollapsed);
+  };
+  fold(cfg.menuCollapsed, false);
+  const display = (open, animate = true) => {
+    resetTouch();
+    aux.hide();
+    closePicker();
+    const hadAnim = winAnim?.playState === 'running';
+    const current = hadAnim
+      ? { transform: getComputedStyle(menuWin).transform, opacity: getComputedStyle(menuWin).opacity }
+      : null;
+    winAnim?.cancel();
+    ballAnim?.cancel();
+    if (open && animate && cfg.menuCollapsed) fold(false, false);
+    menuWin.style.display = 'block';
+    menuWin.classList.toggle('shut', !open);
+    menuWin.inert = !open;
+    mobBtn.classList.toggle('rest', open);
+    mobBtn.inert = open;
+    if (open) aux.tick();
+    place();
+    if (!animate) return;
+    const reduceMotion = reduce();
+    const t = reduceMotion ? 150 : open ? 390 : 340;
+    const small = { opacity: 0, transform: reduceMotion ? 'scale(.99)' : 'scale(.075)' };
+    const big = { opacity: 1, transform: 'scale(1)' };
+    const middle = reduceMotion
+      ? []
+      : [
+          open
+            ? { offset: 0.82, transform: 'scale(1.012)', opacity: 1 }
+            : { offset: 0.46, transform: 'scale(.73)', opacity: 0.87 },
+        ];
+    winAnim = menuWin.animate(
+      [current || (open ? small : big), ...middle, open ? big : small].map(f => ({ ...f, visibility: 'visible' })),
+      { duration: t, easing: open ? 'cubic-bezier(.26,.26,.30,1)' : 'cubic-bezier(.45,.06,.65,.94)' },
+    );
+    const orbFrames = reduceMotion
+      ? [{ opacity: 0 }, { opacity: 1 }]
+      : [
+          { opacity: 0, transform: 'scale(.45) rotate(-17deg)' },
+          { opacity: 1, transform: 'scale(1.13) rotate(6deg)', offset: 0.72 },
+          { opacity: 1, transform: 'none' },
+        ];
+    ballAnim = mobBtn.animate(
+      orbFrames.map(f => ({ ...f, visibility: 'visible' })),
+      {
+        duration: reduceMotion ? 145 : open ? 165 : 235,
+        delay: open ? 0 : t * 0.37,
+        direction: open ? 'reverse' : 'normal',
+        easing: 'ease-out',
+        fill: 'backwards',
+      },
+    );
+    if (open) mobBtn.inert = true;
+  };
+  hack.toggleUI = force => {
+    const open = typeof force === 'boolean' ? force : !cfg.menuOpen;
+    if (open === cfg.menuOpen) return;
+    cfg.menuOpen = open;
+    display(open);
+    saveCfg();
+  };
+  for (const tab of $$s('.tab'))
+    tab.addEventListener('click', () => {
+      resetTouch();
+      closePicker();
+      aux.hide();
+      content.scrollTop = 0;
+      const pane = $s('.pane.active');
+      pane?.animate(
+        [
+          { opacity: 0.42, transform: reduce() ? 'none' : 'translateY(6px)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 180, easing: ease },
+      );
+    });
+  const vanish = e => {
+    if (e.key !== 'F8' && e.code !== 'F8') return;
+    if (e.repeat) return;
+    e.preventDefault();
+    resetTouch();
+    closePicker();
+    aux.hide();
+    host.hidden = !host.hidden;
+    if (!host.hidden) {
+      place();
+      updateWatermark();
+    }
+  };
+  window.addEventListener('keydown', vanish, true);
+  try {
+    if (parent !== window && parent.location.origin === location.origin)
+      parent.addEventListener('keydown', vanish, true);
+  } catch {}
+  mobBtn.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    raised = false;
+    moving = { x: e.clientX, y: e.clientY, l: mobBtn.offsetLeft, t: mobBtn.offsetTop };
+    mobBtn.setPointerCapture(e.pointerId);
+  });
+  mobBtn.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || !moving) return;
+    const dx = e.clientX - moving.x,
+      dy = e.clientY - moving.y;
+    if (!raised && Math.hypot(dx, dy) < 5) return;
+    userOrb = raised = true;
+    mobBtn.style.left = bound(moving.l + dx, 4, innerWidth - mobBtn.offsetWidth - 4) + 'px';
+    mobBtn.style.top = bound(moving.t + dy, 4, innerHeight - mobBtn.offsetHeight - 4) + 'px';
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    mobBtn.addEventListener(name, e => {
+      if (e.pointerType === 'mouse') {
+        moving = null;
+        place();
+      }
+    });
+  mobBtn.addEventListener(
+    'click',
+    e => {
+      if (raised && e.detail && e.pointerType !== 'touch') {
+        e.stopImmediatePropagation();
+        raised = false;
+      }
+    },
+    true,
+  );
+  shadow.getElementById('tb').addEventListener('pointermove', () => {
+    if (drag) userPanel = true;
+  });
+  new ResizeObserver(() => {
+    if (!host.hidden && !foldAnim) place();
+  }).observe(menuWin);
+  window.addEventListener('resize', () => {
+    if (!host.hidden) place();
+  });
+  display(cfg.menuOpen, false);
+  place();
+
   let allCards = [];
   const renderCardOptions = () => {
     const q = (cardFilterEl.value || '').trim().toLowerCase();
     const prev = cardSelEl.value;
     cardSelEl.innerHTML = '';
     for (const c of allCards) {
-      const lbl = `${c.name} [${c.id} | ${c.cost}E | ${c.school}]`;
-      if (q && !lbl.toLowerCase().includes(q)) continue;
+      const lbl =
+        (c.id.startsWith('prod_') ? '生产 · ' : '') +
+        c.name +
+        ' · ' +
+        (c.cost ?? '—') +
+        ' 费 · ' +
+        (schools[c.school] || '通用');
+      if (q && !(lbl + c.id + (window.crabText?.ui(lbl) || '')).toLowerCase().includes(q)) continue;
       const opt = document.createElement('option');
       opt.value = c.id;
       opt.textContent = lbl;
       cardSelEl.appendChild(opt);
     }
     if (prev && [...cardSelEl.options].some(o => o.value === prev)) cardSelEl.value = prev;
+    aux.rebuild();
   };
   cardFilterEl.addEventListener('input', renderCardOptions);
 
@@ -236,7 +542,7 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     for (const r of api.getRelics()) {
       const opt = document.createElement('option');
       opt.value = r.id;
-      opt.textContent = `${r.name} [${r.id}]`;
+      opt.textContent = r.name;
       relicSelEl.appendChild(opt);
     }
   };
@@ -249,9 +555,27 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   $s('#b-en').addEventListener('click', () => getApi()?.refillEnergy());
 
   // Deck & Relic buttons
-  $s('#b-card-hand').addEventListener('click', () => getApi()?.addCardToHand(cardSelEl.value, cfg.cardUpgraded));
-  $s('#b-card-deck').addEventListener('click', () => getApi()?.addCardToDeck(cardSelEl.value, cfg.cardUpgraded));
-  $s('#b-up-all').addEventListener('click', () => getApi()?.upgradeAllDeck());
+  $s('#b-card-hand').addEventListener('click', () => {
+    const info = $s('#cardMsg');
+    if ('hand' === 'hand' && getApi()?.extended.scene().b?.hand?.length >= 10) {
+      info.textContent = '手牌已满';
+      return;
+    }
+    info.textContent = getApi()?.addCardToHand(cardSelEl.value, cfg.cardUpgraded)
+      ? '已加入手牌'
+      : '请在对应的单人冒险或战斗中操作';
+  });
+  $s('#b-card-deck').addEventListener('click', () => {
+    const info = $s('#cardMsg');
+    if ('deck' === 'hand' && getApi()?.extended.scene().b?.hand?.length >= 10) {
+      info.textContent = '手牌已满';
+      return;
+    }
+    info.textContent = getApi()?.addCardToDeck(cardSelEl.value, cfg.cardUpgraded)
+      ? '已加入牌组'
+      : '请在对应的单人冒险或战斗中操作';
+  });
+
   $s('#b-purge').addEventListener('click', () => getApi()?.purgeJunk());
   $s('#b-add-relic').addEventListener('click', () => getApi()?.addRelic(relicSelEl.value));
   $s('#b-all-relics').addEventListener('click', () => getApi()?.unlockAllRelics());
@@ -279,8 +603,11 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     btn.addEventListener('click', () => {
       if (!armed) {
         armed = true;
-        btn.textContent = 'Confirm?';
-        timer = setTimeout(() => { armed = false; btn.textContent = origLabel; }, 3000);
+        btn.textContent = '确认清空？';
+        timer = setTimeout(() => {
+          armed = false;
+          btn.textContent = origLabel;
+        }, 3000);
       } else {
         clearTimeout(timer);
         armed = false;
@@ -289,8 +616,8 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
       }
     });
   };
-  bindConfirm($s('#b-reset-run'), 'Reset Run', () => getApi()?.resetRunSave());
-  bindConfirm($s('#b-reset-meta'), 'Reset Meta', () => getApi()?.resetMetaSave());
+  bindConfirm($s('#b-reset-run'), '清空全部冒险存档', () => getApi()?.resetRunSave());
+  bindConfirm($s('#b-reset-meta'), '清空永久进度', () => getApi()?.resetMetaSave());
 
   const sync = full => {
     if (full) populateLists();
@@ -327,13 +654,17 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   window.addEventListener('keyup', () => scheduleAdvisorRefresh(60), true);
 
   // Global toggle hotkey (INS / macOS Right Shift)
-  window.addEventListener('keydown', e => {
-    if (isToggleKey(e)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      hack.toggleUI();
-    }
-  }, true);
+  window.addEventListener(
+    'keydown',
+    e => {
+      if (isToggleKey(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        hack.toggleUI();
+      }
+    },
+    true,
+  );
 
   return { menuWin, sync };
 }

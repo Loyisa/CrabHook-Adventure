@@ -4,6 +4,7 @@ import zlib from 'node:zlib';
 import { build, transform } from 'esbuild';
 
 const pkg = JSON.parse(fs.readFileSync('./package.json', 'utf8'));
+const languageCss = fs.readFileSync('./src/locales/en.css', 'utf8');
 const styleSrc = fs.readFileSync('./src/style.css', 'utf8');
 const { code: minCss } = await transform(styleSrc, { loader: 'css', minify: true });
 
@@ -25,8 +26,8 @@ const compactTemplatePlugin = {
 };
 
 const readableBanner = `/*
- * CrabHook Adventure v${pkg.version} - ImGui trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
- * Desktop: press INS to toggle menu (macOS: Right Shift) | Mobile: tap "Menu" button
+ * CrabHook Adventure v${pkg.version} - Multilingual trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
+ * Desktop: press INS to toggle menu (macOS: Right Shift) | Mobile: tap the crab button
  */
 (function __CHA_ENTRY__() {`;
 
@@ -41,6 +42,7 @@ const readableRes = await build({
   banner: { js: readableBanner },
   footer: { js: '})();' },
   define: {
+    __LANG_CSS__: JSON.stringify(languageCss),
     __STYLE_CSS__: JSON.stringify(styleSrc.trim()),
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
@@ -60,6 +62,7 @@ const minRes = await build({
   banner: { js: '(function __CHA_ENTRY__(){' },
   footer: { js: '})();' },
   define: {
+    __LANG_CSS__: JSON.stringify(languageCss),
     __STYLE_CSS__: JSON.stringify(minCss.trim()),
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
@@ -72,9 +75,10 @@ fs.writeFileSync(path.join(distDir, 'CrabHook-Adventure.min.js'), minBundle + '\
 // with zero restart and zero overlapping background music.
 const userscriptHeader = `// ==UserScript==
 // @name         CrabHook Adventure
+// @name:zh-CN   钓蟹大冒险 · 冒险助手
 // @namespace    https://github.com/Loyisa/CrabHook-Adventure
 // @version      ${pkg.version}
-// @description  ImGui trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
+// @description  Multilingual trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
 // @homepageURL  https://github.com/Loyisa/CrabHook-Adventure
 // @downloadURL  https://github.com/Loyisa/CrabHook-Adventure/releases/latest/download/CrabHook-Adventure.user.js
 // @updateURL    https://github.com/Loyisa/CrabHook-Adventure/releases/latest/download/CrabHook-Adventure.user.js

@@ -13,24 +13,38 @@ function testSyntax(name, code) {
   console.log(`  [PASS] syntax valid: ${name} (${code.length} chars)`);
 }
 
-function testMobileIframeForwarding(name, code) {
+async function testMobileIframeForwarding(name, code) {
   let forwarded = null;
+  const location = new URL('https://cubk.cn/rust-adventure/');
+  const child = {
+    src: new URL('?in', location).href,
+    isConnected: true,
+    contentDocument: {
+      location: new URL('?in', location),
+      documentElement: {},
+      getElementById: () => null,
+    },
+    contentWindow: { Function: src => () => { forwarded = src; } },
+    addEventListener() {},
+  };
+  const win = {};
   const ctx = {
-    window: {},
+    window: win,
+    top: win,
     console: { log() {}, warn() {}, error() {} },
     matchMedia: () => ({ matches: true }),
-    location: { search: '' },
+    location,
+    URL,
     URLSearchParams,
+    setTimeout,
     document: {
       readyState: 'complete',
-      querySelector: sel =>
-        sel.includes('iframe')
-          ? { contentWindow: { Function: src => () => { forwarded = src; } } }
-          : null,
+      querySelectorAll: sel => sel === 'iframe[src]' ? [child] : [],
       getElementById: () => null,
     },
   };
-  vm.runInNewContext(code, ctx);
+  await vm.runInNewContext(code, ctx);
+  for (let i = 0; i < 20 && !forwarded; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(typeof forwarded === 'string' && forwarded.length > 1000, `${name} forwards full entry into ?in iframe`);
   assert.ok(forwarded.startsWith('(function __CHA_ENTRY__'), `${name} forwarded payload keeps __CHA_ENTRY__ wrapper`);
   new vm.Script(forwarded, { filename: `${name}-forwarded` });
@@ -50,8 +64,8 @@ const bookmarklet = fs.readFileSync(path.join(distDir, 'CrabHook-Adventure.bookm
 testSyntax('CrabHook-Adventure.js', readable);
 testSyntax('CrabHook-Adventure.min.js', minified);
 testSyntax('CrabHook-Adventure.user.js', userscript);
-testMobileIframeForwarding('CrabHook-Adventure.js', readable);
-testMobileIframeForwarding('CrabHook-Adventure.min.js', minified);
+await testMobileIframeForwarding('CrabHook-Adventure.js', readable);
+await testMobileIframeForwarding('CrabHook-Adventure.min.js', minified);
 
 assert.ok(userscript.includes('@match        https://cubk.cn/rust-adventure/*'), 'userscript @match');
 assert.ok(userscript.includes('@run-at       document-start'), 'userscript @run-at document-start');
@@ -60,7 +74,7 @@ assert.ok(readable.includes(`version: "${pkg.version}"`), 'readable bundle injec
 assert.ok(minified.includes(`version:"${pkg.version}"`), 'minified bundle injects package.json version');
 const overlayHtml = renderOverlayHtml('', pkg.version);
 assert.ok(
-  overlayHtml.includes(`CrabHook Adventure v${pkg.version} [INS]`),
+  overlayHtml.includes(`钓蟹大冒险 · 冒险助手 v${pkg.version}`),
   'overlay template header displays version'
 );
 for (const opsBoss of ['faith', 'captain', 'lawyer', 'purge']) {
@@ -74,7 +88,7 @@ assert.ok(
   'overlay skips background-tab refresh ticks and refreshes on visibilitychange'
 );
 assert.ok(
-  readable.includes('<b>CrabHook Adv${verTag}</b>'),
+  overlayHtml.includes(`id="wm" title="CrabHook Adventure v${pkg.version}"`),
   'watermark renders version tag from package.json'
 );
 assert.ok(bookmarklet.startsWith('javascript:void('), 'bookmarklet prefix');

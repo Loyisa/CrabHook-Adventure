@@ -1,6 +1,6 @@
 /*
- * CrabHook Adventure - ImGui trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
- * Desktop: press INS to toggle menu (macOS: Right Shift) | Mobile: tap "Menu" button
+ * CrabHook Adventure - Multilingual trainer for Fishing Crab Adventure (https://cubk.cn/rust-adventure/)
+ * Desktop: press INS to toggle menu (macOS: Right Shift) | Mobile: tap the crab button
  */
 /* global __CHA_ENTRY__, __STYLE_CSS__, __APP_VERSION__ */
 
@@ -14,7 +14,7 @@ import { mountOverlay } from './ui/overlay.js';
 
   if (window.__CHA__?._mounted) {
     window.__CHA__.toggleUI(true);
-    console.log('[CrabHook-Adv] Already injected. Menu opened.');
+    console.log('[CrabHook-Adv] 已打开冒险助手。');
     return;
   }
   if (window.__CHA__?._loading) return;
@@ -24,6 +24,7 @@ import { mountOverlay } from './ui/overlay.js';
 
   if (await handleMobileOuterShell(getEntrySource)) return;
 
+  if (window.__CHA__?._mounted || window.__CHA__?._loading) return;
   const cfg = loadCfg();
   const persistCfg = () => saveCfg(cfg);
 
@@ -65,5 +66,5 @@ import { mountOverlay } from './ui/overlay.js';
 
   hack._loading = false;
   hack._mounted = true;
-  console.log(`[CrabHook-Adv] v${__APP_VERSION__} loaded successfully. Press INS to toggle menu.`);
+  console.log(`[CrabHook-Adv] v${__APP_VERSION__} loaded.`);
 })();

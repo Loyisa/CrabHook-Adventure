@@ -1,3 +1,4 @@
+import {zh} from './zh.js';
 // Non-intrusive Shadow DOM floating recommendation pills over live card/relic choice & shop modals.
 
 function parsePriceText(text) {
@@ -932,12 +933,12 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       pill.style.top = p.top + 'px';
       pill.style.maxWidth = p.maxW + 'px';
       const bEl = document.createElement('b');
-      bEl.textContent = p.title;
+      bEl.textContent = zh(p.title);
       pill.appendChild(bEl);
       if (p.sub) {
         const subEl = document.createElement('span');
         subEl.className = 'adv-sub';
-        subEl.textContent = p.sub;
+        subEl.textContent = zh(p.sub);
         pill.appendChild(subEl);
       }
       frag.appendChild(pill);
@@ -1036,12 +1037,12 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         pill.style.top = p.top + 'px';
         pill.style.maxWidth = p.maxW + 'px';
         const bEl = document.createElement('b');
-        bEl.textContent = p.title;
+        bEl.textContent = zh(p.title);
         pill.appendChild(bEl);
         if (p.sub) {
           const subEl = document.createElement('span');
           subEl.className = 'adv-sub';
-          subEl.textContent = p.sub;
+          subEl.textContent = zh(p.sub);
           pill.appendChild(subEl);
         }
         frag.appendChild(pill);
@@ -1171,12 +1172,12 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         pill.style.top = Math.round(dockInside ? skipRect.top + 4 : skipRect.top - 5) + 'px';
         pill.style.maxWidth = Math.max(130, Math.round(skipRect.width + 44)) + 'px';
         const bEl = document.createElement('b');
-        bEl.textContent = skipTitle;
+        bEl.textContent = zh(skipTitle);
         pill.appendChild(bEl);
         if (skipSub) {
           const subEl = document.createElement('span');
           subEl.className = 'adv-sub';
-          subEl.textContent = skipSub;
+          subEl.textContent = zh(skipSub);
           pill.appendChild(subEl);
         }
         frag.appendChild(pill);
@@ -1188,7 +1189,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         banner.className = 'adv-pill adv-skip' + (mob ? ' mobile' : '');
         banner.style.left = Math.round((minLeft + maxRight) / 2) + 'px';
         banner.style.top = Math.max(28, Math.round(minTop - 42)) + 'px';
-        banner.textContent = `AGI: ${skipTitle} | ${skipSub}`;
+        banner.textContent = zh(`建议 · ${zh(skipTitle)} · ${zh(skipSub)}`);
         frag.appendChild(banner);
       }
     }
@@ -1201,7 +1202,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         hint.className = 'adv-pill ' + (detected.kind === 'remove' ? 'del' : 'best') + (mob ? ' mobile' : '');
         hint.style.left = Math.round(nRect.left + nRect.width / 2) + 'px';
         hint.style.top = Math.max(26, Math.round(nRect.top - 6)) + 'px';
-        hint.textContent = `AGI: BEST ${actionLbl} ON PAGE ${bestPageHint} (${evalRes.best.score})`;
+        hint.textContent = zh(`最佳${zh(actionLbl)}在第 ${bestPageHint} 页 (${evalRes.best.score})`);
         frag.appendChild(hint);
       }
     }
@@ -1212,7 +1213,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       hint.className = 'adv-pill ' + (detected.kind === 'remove' ? 'del' : 'best') + (bestScrollDir === 'ABOVE' ? ' inside' : '') + (mob ? ' mobile' : '');
       hint.style.left = Math.round(scrollRect.left + scrollRect.width / 2) + 'px';
       hint.style.top = Math.round(bestScrollDir === 'ABOVE' ? viewTop + 4 : viewBot - 6) + 'px';
-      hint.textContent = `AGI: BEST ${actionLbl} ${bestScrollDir} (${evalRes.best.score})`;
+      hint.textContent = zh(`最佳${zh(actionLbl)}在${zh(bestScrollDir)} (${evalRes.best.score})`);
       frag.appendChild(hint);
     }
 
@@ -1263,7 +1264,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
               ? `UP #${r.rank} ${r.score}`
               : `#${r.rank} ${r.score}`;
       const bEl = document.createElement('b');
-      bEl.textContent = prefix;
+      bEl.textContent = zh(prefix);
       pill.appendChild(bEl);
       if (r.tag && !narrow) {
         const sub = document.createElement('span');
@@ -1271,11 +1272,11 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         if (detected.forgePrompt) {
           const brief = FORGE_SUMMARY_BY_ID.get(visibleEntries[i].id) || '';
           const reasonShort = r.reasons?.length ? r.reasons[0] : '';
-          sub.textContent = brief
+          sub.textContent = zh(brief
             ? (reasonShort && rect.width >= 360 ? `${brief} · ${reasonShort}` : brief)
-            : (reasonShort || r.tag);
+            : (reasonShort || r.tag));
         } else {
-          sub.textContent = r.reasons?.length && rect.width < 150 ? r.reasons[0] : r.tag;
+          sub.textContent = zh(r.reasons?.length && rect.width < 150 ? r.reasons[0] : r.tag);
         }
         pill.appendChild(sub);
       }

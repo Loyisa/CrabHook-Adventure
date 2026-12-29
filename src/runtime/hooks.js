@@ -426,6 +426,16 @@ export function installHooks(H, S) {
       };
     }
 
+    // A shake charges Compute (or HP) before it queues the full-screen ad.
+    // Stop the trigger itself. Leave the gyro status, other debuffs and
+    // opt-in vending machine videos alone.
+    if (typeof bp.shake === 'function') {
+      const origShake = bp.shake;
+      bp.shake = function (...args) {
+        if (this.ch4 && !this.far && isCheatEnabled(H, S, 'noAds')) return false;
+        return origShake.apply(this, args);
+      };
+    }
     if (bp.popups) {
       const origPopups = bp.popups;
       bp.popups = function (...args) {
@@ -549,6 +559,10 @@ export function installHooks(H, S) {
   if (BattleView?.prototype?.show) {
     const origShow = BattleView.prototype.show;
     BattleView.prototype.show = function (ev, ...rest) {
+      // The toggle may have changed while a previously emitted ad was queued.
+      if (ev?.type === 'ad' && this.b?.ch4 && !this.b.far && isCheatEnabled(H, S, 'noAds')) {
+        return Promise.resolve();
+      }
       if (ev && !ev._chaTracked) {
         trackBattleEvent(this, ev, CARDS);
       }

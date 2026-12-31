@@ -804,7 +804,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
           'KILL ALL', 'LETHAL LINE', 'FULL ENERGY', 'CLEAR WAVE', 'KILL', 'KILL +HEAL', 'KILL +1E',
           'KILL +RESET', 'KILL +2E', 'KILL +DRAW', 'FLINCH SNIPER', 'BREAK TURRET', 'DELAY ALARM', 'POP VULN',
           'INTERRUPT', 'CRACK SHELL', 'STRIP BLOCK', 'ANTI-REVIVE',
-          'APPLY VULN', 'WEAKEN FOE', 'CONFUSE', 'RESET LOOP', 'NO SPLIT', 'UNLOCK', 'REWRITE AI',
+          'APPLY VULN', 'WEAKEN FOE', 'CONFUSE', 'RESET LOOP', 'NO SPLIT', 'UNLOCK', 'KILL UNLOCK', 'REWRITE AI',
           'CANCEL FOE', 'HALVE HP', 'EXECUTE', 'KILL MINION', 'PEEL SHELL', 'PEEL BLOCK', 'BREAK BLOCK',
           'TRIGGER OA', 'POP KPI',
         ]);

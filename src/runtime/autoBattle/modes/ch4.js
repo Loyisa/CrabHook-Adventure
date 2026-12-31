@@ -26,6 +26,7 @@ const CH4_DANGER_NON_DMG_INTENT = e => {
   if (e.id === 'gradle' && e.key === 'cage') return 24;
   if (e.id === 'bundle' && e.key === 'ship') return 24;
   if (e.id === 'permit' && e.key === 'ask') return 24;
+  if (e.id === 'yolo' && e.key === 'rm') return 24;
   if (e.id === 'gradle' && (e.key === 'fetch' || e.key === 'heap')) return 22;
   if (e.id === 'conductor' && e.key === 'undo') return 22;
   return 0;
@@ -43,7 +44,7 @@ export function decideCh4PreAction({ H, S, b, alive, ctx, candidates }) {
     const permFoe = ch4.permFoe;
     const canKillPermFoeNow = Boolean(
       permFoe &&
-        candidates.some(c => c.off?.killsAll || (c.targetObj === permFoe && c.off?.killsAny))
+        candidates.some(c => c.off?.killsAll || c.off?.killsPermFoe || (c.targetObj === permFoe && c.off?.killsAny))
     );
     const lockedSkills = b.hand.filter(c => {
       if (!c || c.neg) return false;
@@ -57,6 +58,14 @@ export function decideCh4PreAction({ H, S, b, alive, ctx, candidates }) {
       const st = ctx.helpers.getCardStats(b, c, d);
       return (st.block || 0) > 0 || (st.weak || 0) > 0 || d.id === 'ad_freeze' || d.id === 'rv_inject' || normCardId(d.id) === 'bl_reader';
     });
+    const hasFreezeTarget = alive.some(
+      e =>
+        e.move?.kind !== 'sleep' &&
+        e.intent?.kind !== 'sleep' &&
+        (ctx.helpers.getEnemyThreat(b, e) >= 10 || CH4_DANGER_NON_DMG_INTENT(e) > 0)
+    );
+    const hasInjectTarget = alive.some(e => !e.st?.inject && ctx.helpers.getEnemyThreat(b, e) >= 8);
+    const hasValidReplayAtk = Boolean(b.lastAtk && CARDS?.[b.lastAtk.id] && CARDS[b.lastAtk.id].cost !== 'X');
     const hasHighValueLockedSkill = lockedSkills.some(c => {
       const d = CARDS[c.id];
       const nid = normCardId(d.id);
@@ -68,25 +77,56 @@ export function decideCh4PreAction({ H, S, b, alive, ctx, candidates }) {
           nid === 'rv_patch' ||
           nid === 'bl_reader' ||
           nid === 'nt_offline' ||
+          (d.id === 'rv_replay' && hasValidReplayAtk) ||
+          (d.id === 'ad_freeze' && hasFreezeTarget) ||
+          (d.id === 'rv_inject' && hasInjectTarget) ||
           (d.id === 'bl_hosts' && ch4.softJunkCount > 0) ||
           (st.draw || 0) >= 2 ||
           ((st.en || st.e || 0) > (Number(b.cost(c)) || 0) && nid !== 'later')
       );
     });
     const denyIsCheap = Boolean(b.has?.('r4_adblock') || (b.player?.st?.dns || 0) > 0);
+    const handRoomForDeny = b.hand.length <= (ctx.maxHandSize || 10) - 2;
     const needUnlock =
       !canKillPermFoeNow &&
       lockedSkills.length > 0 &&
       (!candidates.length ||
         (ctx.needBlock > 0 && hasDefensiveLockedSkill) ||
-        (hasHighValueLockedSkill && (denyIsCheap || b.hand.length <= 7)));
+        (hasHighValueLockedSkill && (denyIsCheap || handRoomForDeny)));
 
     if (needUnlock) {
+      // Estimate whether our playable attacks can actually finish `permFoe` this turn before ever granting it +3 pride!
+      let canFinishPermFoeWithAttacks = false;
+      if (permFoe?.alive && !ctx.helpers.willEnemyRevive(b, permFoe)) {
+        const permEffHp = permFoe.hp + (permFoe.block || 0) + (permFoe.st?.shell || 0);
+        const atkCands = candidates
+          .filter(c => (c.def.type === 'attack' || c.stats?.dmg != null) && !c.hasJsonBug && c.costNum <= b.energy)
+          .map(c => ({
+            cost: c.costNum,
+            dmg:
+              c.def.target === 'all'
+                ? ctx.helpers.estimateCardDamage(b, c.card, c.def, c.stats, permFoe, ctx.junkCount, c.rawCost, ctx.handJunkCount)
+                : c.targetObj === permFoe
+                  ? (c.off?.primaryDmg || 0)
+                  : ctx.helpers.estimateCardDamage(b, c.card, c.def, c.stats, permFoe, ctx.junkCount, c.rawCost, ctx.handJunkCount),
+          }))
+          .filter(x => x.dmg > 0)
+          .sort((a, x) => x.dmg / Math.max(0.5, x.cost) - a.dmg / Math.max(0.5, a.cost));
+        let eLeft = b.energy;
+        let dmgSum = 0;
+        for (const a of atkCands) {
+          if (a.cost <= eLeft) {
+            dmgSum += a.dmg;
+            eLeft -= a.cost;
+          }
+        }
+        canFinishPermFoeWithAttacks = dmgSum >= permEffHp;
+      }
       // `answer(false)` adds 2 `dirty_perm` (safe; intercepted by `r4_adblock` / `bl_dns`); `answer(true)` gives foe +3 pride!
-      // Only allow (`true`) if `permFoe` is dead/dying or hand is nearly full under `cage` and deny isn't mitigated.
+      // Only allow (`true`) if `permFoe` is dead, guaranteed killable this turn, or hand is nearly full under `cage` and deny isn't mitigated.
       const allowYes = Boolean(
         !permFoe?.alive ||
-          (!denyIsCheap && permFoe.hp <= 14 && ctx.hasPlayableAttack) ||
+          (!denyIsCheap && canFinishPermFoeWithAttacks) ||
           (!denyIsCheap && ch4.hasCage && b.hand.length >= 5 && ctx.playerHp > ctx.playerMaxHp * 0.7 && permFoe.move?.dmg == null)
       );
       return {
@@ -495,6 +535,9 @@ export const ch4Mode = {
     }
 
     // Ch4 enemy tactical modifiers
+    if (ch4.hasPermLock && off.killsPermFoe && !off.killsAll) {
+      c.score += 340;
+    }
     if (off.breaksLeaderBlock && !off.killsAll) {
       c.score += 320;
     }
@@ -568,6 +611,22 @@ export const ch4Mode = {
       before: a => normCardId(a.def.id) === 'rv_patch' && a.pickUid != null,
       after: () => true,
       when: (_ctx, a, c) => c.card.uid === a.pickUid,
+    },
+    // When `#perm4` locks skills and we can kill `permFoe` directly, kill it FIRST to close the popup for free!
+    {
+      id: 'ch4:kill-perm-foe-first',
+      priority: 91,
+      inheritScore: true,
+      requireAffordBoth: false,
+      before: (a, ctx) => Boolean(ctx.ch4?.hasPermLock && a.off?.killsPermFoe && !a.off?.killsAll),
+      after: (c, ctx) =>
+        Boolean(
+          ctx.ch4?.hasPermLock &&
+            !c.off?.killsPermFoe &&
+            !c.off?.killsAll &&
+            !c.off?.clearsCurrentWave &&
+            c.def.id !== 'd_todo'
+        ),
     },
     // Play other valuable playable cards BEFORE `rv_repack` so `rv_repack` doesn't discard them!
     {

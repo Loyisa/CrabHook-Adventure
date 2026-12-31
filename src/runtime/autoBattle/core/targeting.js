@@ -43,7 +43,8 @@ export function createTargetingHelper(S, damageHelpers) {
           (e.id === 'ceo' && (e.key === 'fold' || e.key === 'roadshow') ? 24 : 0) +
           (e.id === 'reviewer' && (e.key === 'privacy' || e.key === 'meta' || e.key === 'recheck') ? 27 : 0) +
           (e.id === 'bundle' && e.key === 'ship' ? 24 : 0) +
-          (e.id === 'permit' && e.key === 'ask' ? 24 : 0);
+          (e.id === 'permit' && e.key === 'ask' ? 24 : 0) +
+          (e.id === 'yolo' && e.key === 'rm' ? 24 : 0);
         return th + intentBonus;
       };
       return list.reduce((best, e) => (cancelScore(e) > cancelScore(best) ? e : best), list[0]).i;

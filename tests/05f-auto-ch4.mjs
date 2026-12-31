@@ -395,6 +395,46 @@ export async function run() {
   assert.equal(hint?.type, 'answer', 'unlocks perm popup when high-value ad_logcat is locked even though println is playable');
   assert.equal(hint?.yes, false, 'chooses DENY PERM');
 
+  // `perm` free-unlock kill: non-attacking 3-HP `permit` + `rv_hook` + `rv_mitm` + locked `borrowck` -> kills `permit` FIRST (`KILL UNLOCK`)!
+  ab.player = { hp: 57, maxHp: 75, block: 0, st: { perm: 2 } };
+  ab.enemies = [
+    { i: 0, id: 'yolo', hp: 43, maxHp: 55, block: 0, alive: true, st: {}, key: 'rm', move: { kind: 'debuff' }, def: {} },
+    { i: 1, id: 'permit', hp: 3, maxHp: 41, block: 0, alive: true, st: {}, key: 'ask', move: { kind: 'debuff' }, def: {} },
+  ];
+  ab.energy = 3;
+  ab.hand = [
+    { uid: 962, id: 'rv_mitm' },
+    { uid: 963, id: 'rv_hook' },
+    { uid: 964, id: 'borrowck' },
+  ];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint?.cardId, 'rv_hook', 'kills non-attacking 3-HP permit FIRST instead of playing rv_mitm to close #perm4 for free');
+  assert.equal(hint?.targetIdx, 1, 'targets permit foe');
+  assert.equal(hint?.reason, 'KILL UNLOCK', 'labels free popup-closing kill as KILL UNLOCK');
+
+  // `perm` unlocks `ad_freeze` vs dangerous `yolo.rm` (`rm -rf`) & `rv_replay` with valid `lastAtk` when `permit` is healthy (40 HP)!
+  ab.enemies[1].hp = 40;
+  ab.hand = [{ uid: 965, id: 'println' }, { uid: 966, id: 'ad_freeze' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint?.type, 'answer', 'unlocks perm popup when locked ad_freeze can cancel yolo.rm');
+  assert.equal(hint?.yes, false, 'prefers DENY PERM against healthy 40-HP permit');
+
+  ab.enemies = [{ i: 0, id: 'permit', hp: 40, maxHp: 41, block: 0, alive: true, st: {}, key: 'ask', move: { kind: 'debuff' }, def: {} }];
+  ab.player.st = { perm: 1 };
+  ab.lastAtk = { id: 'ad_flash', up: false };
+  ab.hand = [{ uid: 967, id: 'println' }, { uid: 968, id: 'rv_replay' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint?.type, 'answer', 'unlocks perm popup when locked rv_replay has valid non-X lastAtk');
+  ab.lastAtk = null;
+
+  // `allowYes` safety: 12-HP `permit` when our single playable attack only deals 7 dmg (`rv_hook` at 1E) -> DENY instead of giving +3 pride!
+  ab.enemies = [{ i: 0, id: 'permit', hp: 12, maxHp: 41, block: 0, alive: true, st: {}, key: 'sell', move: { dmg: 4, times: 3 }, def: {} }];
+  ab.energy = 1;
+  ab.hand = [{ uid: 969, id: 'rv_hook' }, { uid: 970, id: 'borrowck' }];
+  hint = autoApi.getBattleHint();
+  assert.equal(hint?.type, 'answer', 'answers perm when defensive borrowck is needed against 12-HP permit');
+  assert.equal(hint?.yes, false, 'does NOT recklessly ALLOW (+3 pride) when playable attacks (7 dmg) cannot finish 12-HP permit');
+
   // `ceo.acquire`: steals floor(totalBlock/2) before 13 dmg -> needs 25 total block, so 13 current block is NOT enough!
   ab.player = { hp: 10, maxHp: 75, block: 13, st: {} };
   ab.enemies = [{ i: 0, id: 'ceo', hp: 200, maxHp: 255, block: 0, alive: true, st: {}, key: 'acquire', move: { dmg: 13, times: 1 }, def: { boss: true } }];
@@ -403,5 +443,5 @@ export async function run() {
   hint = autoApi.getBattleHint();
   assert.equal(hint?.cardId, 'borrowck', 'knows ceo.acquire halves 13 block to 7 (<13 dmg) and plays borrowck to survive');
 
-  console.log('  [PASS] all 44 V16/V17 Chapter 4 Auto Battle assertions passed!');
+  console.log('  [PASS] all 52 V16/V17 Chapter 4 Auto Battle assertions passed!');
 }

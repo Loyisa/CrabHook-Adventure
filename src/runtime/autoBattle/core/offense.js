@@ -42,6 +42,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
   let mateRageExtraDmg = 0;
   let killsLastCite = false;
   let unlocksDeadlockCard = false;
+  let killsPermFoe = false;
   let cracksIndieShell = false;
   let cracksWrapperShell = false;
   let breaksLeaderBlock = false;
@@ -63,6 +64,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
   let deathBlastRaw = 0;
   const deathTriggers = !b.rule?.dash || Boolean(b.rule?.rush);
   const aliveCites = alive.filter(e => enemyKind(e) === 'cite');
+  const permFoeIdx = b.ch4 && (b.player?.st?.perm || 0) > 0 ? b.player.st.perm - 1 : -1;
   const playerBlock = b.player?.block || 0;
   const targetCanMiss = canMissTarget(def, targetObj);
   const cardPlayTriggers = (def.type === 'attack' && b.player?.st?.macro ? 2 : 1) * (card?.echo || 1);
@@ -207,6 +209,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
             clearsCurrentWave = true;
             if (solo.id === 'c' && deathTriggers) deathBlastRaw += 10;
             if (enemyKind(solo) === 'cite') killsLastCite = true;
+            if (solo.i === permFoeIdx) killsPermFoe = true;
             const th = getEnemyThreat(b, solo);
             if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(solo); }
           }
@@ -242,6 +245,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
             if (kind === 'cite') deadCites++;
             if (e.id === 'c' && deathTriggers) deathBlastRaw += 10;
             if (e.st?.holding || (b.hand || []).some(c => c.lock === e.i)) unlocksDeadlockCard = true;
+            if (e.i === permFoeIdx) killsPermFoe = true;
             if (e.def?.hang) breaksTurret = true;
             const th = getEnemyThreat(b, e);
             if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(e); }
@@ -351,6 +355,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
           if (targetObj.id === 'c' && deathTriggers) deathBlastRaw += 10;
           if (targetKind === 'cite' && aliveCites.length === 1) killsLastCite = true;
           if (targetObj.st?.holding || (b.hand || []).some(c => c.lock === targetObj.i)) unlocksDeadlockCard = true;
+          if (targetObj.i === permFoeIdx) killsPermFoe = true;
           if (targetObj.def?.hang) breaksTurret = true;
           const th = getEnemyThreat(b, targetObj);
           if (th > 0) { killsThreat = true; killedThreatDmg += imminentThreatOf(targetObj); }
@@ -511,6 +516,7 @@ export function simulateOffense(S, helpers, b, alive, ctx, evalCtx) {
     mateRageExtraDmg,
     killsLastCite,
     unlocksDeadlockCard,
+    killsPermFoe,
     cracksIndieShell,
     cracksWrapperShell,
     breaksLeaderBlock,

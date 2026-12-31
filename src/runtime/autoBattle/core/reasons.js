@@ -25,6 +25,7 @@ export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
     killsAll,
     killsAny,
     unlocksDeadlockCard,
+    killsPermFoe,
     cracksIndieShell,
     cracksWrapperShell,
     breaksLeaderBlock,
@@ -105,6 +106,7 @@ export function resolveCardReason(b, ctx, evalCtx, off, surv, flags) {
   else if (def.id === 'op_last' && killsAny) reason = `KILL +${stats.en || 1}E`;
   else if (def.id === 'op_rush' && killsAny) reason = 'KILL +DRAW';
   else if (unlocksDeadlockCard) reason = 'UNLOCK';
+  else if (killsPermFoe) reason = 'KILL UNLOCK';
   else if (killsThreat || killsAny || benchFinishesTarget) reason = 'KILL';
   else if (resetsLoopAgent) reason = 'RESET LOOP';
   else if (preventsCloneSplit) reason = 'NO SPLIT';

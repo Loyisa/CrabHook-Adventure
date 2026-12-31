@@ -288,13 +288,17 @@ export function installIsolation({
         child.id === 'wipe' ||
         child.id === 'tbc' ||
         child.id === 'epilogue' ||
+        child.id === 'watchbar' ||
+        child.id === 'sub' ||
+        child.id === 'veil' ||
         child.classList?.contains('world') ||
         child.classList?.contains('battle') ||
         child.classList?.contains('story') ||
         child.classList?.contains('modal') ||
         child.classList?.contains('popup') ||
         child.classList?.contains('layer') ||
-        child.classList?.contains('slophost')
+        child.classList?.contains('slophost') ||
+        child.classList?.contains('tnote')
       ) {
         if (child.tagName === 'CANVAS') {
           try {
@@ -307,7 +311,7 @@ export function installIsolation({
     }
     doc.body.classList.remove(
       'dragging', 'talking', 'stripped', 'rush', 'fight', 'crowded',
-      'desk', 'desk3', 'omega', 'flesh', 'cine', 'closeup', 'film'
+      'desk', 'desk3', 'omega', 'flesh', 'cine', 'closeup', 'film', 'spectating'
     );
   };
 

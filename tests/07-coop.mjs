@@ -2103,6 +2103,18 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   assert.equal(coopApi.getBattleHint(), null, 'V17 #settings / #ad4 fullscreen overlay pauses Auto Battle & Play Advisor');
   coopDoc.querySelector = prevCoopQs;
 
+  // V18 Co-op Spectator Mode (`ONLINE_STATE.eye`): disables Auto Battle, Play Advisor, and Auto QTE cleanly!
+  onlineState.eye = { i: 1, k: 0, busy: false };
+  coopH.cfg.autoBattle = true;
+  remoteBv._chaQuick = { kind: 'mash', due: Date.now() + 2000, openedAt: Date.now(), lastTapAt: 0 };
+  assert.equal(coopApi.getState().isSpectating, true, 'V18 getState() reports isSpectating=true when ONLINE_STATE.eye is active');
+  assert.equal(coopApi.getBattleHint(), null, 'V18 spectator mode suppresses Play Advisor hints');
+  assert.equal(coopApi.stepAutoBattle(), false, 'V18 spectator mode disables Auto Battle actions');
+  assert.equal(coopApi.stepAutoQte(), false, 'V18 spectator mode disables Auto QTE and clears pending QTE state');
+  assert.equal(remoteBv._chaQuick, null, 'V18 spectator mode clears _chaQuick on QTE tick');
+  onlineState.eye = null;
+  assert.equal(coopApi.getState().isSpectating, false, 'getState() restores isSpectating=false when leaving spectator mode');
+
   remoteBv.run.relics = [];
   coopH.cfg.autoBattle = false;
   remoteBv.run.ch = 1;
@@ -2117,6 +2129,6 @@ console.log('\n=== 7. Online Co-op Safe Mode & RemoteBattle AI ===');
   coopApi.applySpeed(3);
   assert.equal(coopSpeeds[0], 3, 'restores custom game speed after leaving co-op');
 
-  console.log('  [PASS] all 285 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
+  console.log('  [PASS] all 291 Online Co-op Safe Mode & RemoteBattle AI assertions passed!');
 }
 }

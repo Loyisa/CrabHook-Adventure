@@ -2,7 +2,7 @@
 // All balance-affecting actions are blocked in Online Co-op mode (`isOnlineMode`).
 
 import { isJunkCard } from './cards/meta.js';
-import { isOnlineMode } from './online.js';
+import { isOnlineMode, isSpectating } from './online.js';
 import { evaluateChoices, evaluateForgeResult } from './advisor/index.js';
 
 export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, stepAutoQte, getBattleHint }, env = {}) {
@@ -89,6 +89,12 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     evaluatePicks: (kind, items, opts) => evaluateChoices(H, S, kind, items, opts),
     evaluateForge: (cardId, bugs, opts) => evaluateForgeResult(H, S, cardId, bugs, opts),
     getLocaleTranslator: () => (typeof LOCALE_TR === 'function' ? LOCALE_TR : null),
+    getTopModal: () => {
+      if (!Array.isArray(MODALS) || !MODALS.length) return null;
+      const top = MODALS[MODALS.length - 1];
+      if (!top) return null;
+      return { name: top.view?.__name || '', props: top.props || null };
+    },
     getDeckSnapshot: () =>
       (STATE?.run?.deck || []).map(c => ({
         id: c.id,
@@ -169,6 +175,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       const b = STATE?.bv?.b;
       const inBattle = !!(b && !b.over);
       const isOnline = isOnlineMode(S);
+      const spectating = isSpectating(S);
       const snap = inBattle && b.far ? (b.base && b.base.player ? b.base : STATE?.bv?.snap || {}) : null;
       const bPlayer = snap ? snap.player : b?.player;
       return {
@@ -176,6 +183,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
         inBattle,
         inWorld: !!(r && STATE?.world && STATE?.wv && !inBattle),
         isOnline,
+        isSpectating: spectating,
         fps: Math.round(ENGINE?.fps || 60),
         hp: inBattle ? (bPlayer?.hp ?? r?.hp ?? 0) : (r?.hp ?? 0),
         maxHp: inBattle ? (bPlayer?.maxHp ?? r?.maxHp ?? 0) : (r?.maxHp ?? 0),

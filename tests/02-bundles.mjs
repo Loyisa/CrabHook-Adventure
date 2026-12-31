@@ -27,6 +27,8 @@ const v9IndexPath = bundleDir ? path.join(bundleDir, 'index-v9.js') : '';
 const v9GamePath = bundleDir ? path.join(bundleDir, 'game-v9.js') : '';
 const v10IndexPath = bundleDir ? path.join(bundleDir, 'index-v10.js') : '';
 const v10GamePath = bundleDir ? path.join(bundleDir, 'game-v10.js') : '';
+const v18IndexPath = bundleDir ? path.join(bundleDir, 'index-v18.js') : '';
+const v18GamePath = bundleDir ? path.join(bundleDir, 'game-v18.js') : '';
 const v17IndexPath = bundleDir ? path.join(bundleDir, 'index-v17.js') : '';
 const v17GamePath = bundleDir ? path.join(bundleDir, 'game-v17.js') : '';
 const v16IndexPath = bundleDir ? path.join(bundleDir, 'index-v16.js') : '';
@@ -51,6 +53,36 @@ const V15_ONLY_SYMS = new Set(['KEY_RUSH', 'SIDE']);
 const V17_ONLY_SYMS = new Set(['ACH_ALL']);
 const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'KEY_DARK_RAW', 'DARK', 'setSceneDark']);
 const ONLINE_ONLY_SYMS = new Set(['ONLINE_STATE']);
+
+if (v18IndexPath && fs.existsSync(v18IndexPath) && fs.existsSync(v18GamePath)) {
+  const entryUrl = 'https://cubk.cn/rust-adventure/js/index-p7RWjRVZ.js';
+  const entryCode = fs.readFileSync(v18IndexPath, 'utf8');
+  const split = resolveSplitEntry(entryUrl, entryCode);
+  assert.ok(split, 'split entry detected for v18 index-p7RWjRVZ.js');
+  assert.equal(split.gameUrl, 'https://cubk.cn/rust-adventure/js/game-CifpxLBC.js', 'resolved v18 game chunk URL');
+  assert.deepEqual(
+    split.cssUrls,
+    ['https://cubk.cn/rust-adventure/js/game-mr5X9eKE.css'],
+    'resolved v18 split CSS URL'
+  );
+  assert.deepEqual(
+    split.initHelper,
+    { url: 'https://cubk.cn/rust-adventure/js/phone-CIKCddRv.js', exportName: 'v' },
+    'resolved v18 async locale pre-init helper'
+  );
+
+  const rawV18 = fs.readFileSync(v18GamePath, 'utf8');
+  const { code: patched, symbols } = patchGameCode(rawV18, 'https://cubk.cn/rust-adventure/js/');
+  const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
+  assert.deepEqual(missing, [], `all 65 symbols extracted cleanly from v18 game-CifpxLBC.js (missing: ${missing})`);
+  assert.ok(symbols.MODALS && symbols.LOCALE_TR && symbols.ONLINE_STATE, 'v18 extracted MODALS, LOCALE_TR, and ONLINE_STATE');
+  assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v18 WebSocket routed through tagged isolation wrapper');
+  assert.ok(patched.includes('window.__CHA__._removeItem('), 'v18 localStorage.removeItem routed through tagged isolation wrapper');
+  assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v18');
+  const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v18.js' });
+  assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v18 static deps absolute: ${mod.dependencySpecifiers}`);
+  console.log('  [PASS] V18 game-CifpxLBC.js (English i18n & Spectator Co-op): 65/65 symbols extracted, static imports absolute, 0 syntax errors');
+}
 
 if (v17IndexPath && fs.existsSync(v17IndexPath) && fs.existsSync(v17GamePath)) {
   const entryUrl = 'https://cubk.cn/rust-adventure/js/index-BPwLYSAr.js';

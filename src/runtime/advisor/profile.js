@@ -236,6 +236,8 @@ export function analyzeRunProfile(H, S) {
   const roomMode = ONLINE_STATE?.in ? (ONLINE_STATE.room?.mode || '') : '';
   const isRush = run?.side === 'rush' || roomMode === 'rush';
   const isSideAlameda = run?.side === 'alameda' || roomMode === 'alameda';
+  // V18 Side Alameda starts every fight with `farm: 1` (+1 passive Liquidity each beat/turn)
+  if (isSideAlameda) liqSources += 2;
   const isRealtimeMode = isRush || isSideAlameda;
   const hasAutoLever = idCounts.has('lv_100x') || idCounts.has('lv_perp');
   const hasSelfFake = idCounts.has('fc_bait') || idCounts.has('prod_fc_bait');

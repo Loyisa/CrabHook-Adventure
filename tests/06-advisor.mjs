@@ -104,12 +104,13 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     world: { s: { foes: [] } },
   };
   let advApi = null;
+  const advModals = [];
   const advH = {
     _noAutoLoop: true,
     cfg: { godMode: false, noJunk: false, infLight: false, agi: true },
     _bind(api) { advApi = api; },
   };
-  attachCrabHookBridge(advH, { CARDS: advCards, RELICS: advRelics, STATE: advState, SPEEDS: [1, 1.8] }, {
+  attachCrabHookBridge(advH, { CARDS: advCards, RELICS: advRelics, STATE: advState, MODALS: advModals, SPEEDS: [1, 1.8] }, {
     doc: { querySelectorAll: () => [] },
     storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     loc: { reload: () => {} },
@@ -1777,9 +1778,194 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   const vendBenchScan = scanActiveChoices(mkDoc([vendBenchModal]), new Map());
   assert.equal(vendBenchScan?.skipBtn, vendCancelBtn, 'V17 inline vending bench locates button.btn:not(.go) cancel button');
 
+  // 8) V18 English (`en`) whole-string dictionary support, structured `MODALS` props, `#sub` guard, & Side Alameda `farm: 1`!
+  const enExactDict = new Map([
+    ['升级一张牌', 'Upgrade a card'],
+    ['内存不足', 'Out of Memory'],
+    ['删掉一张牌', 'Remove a card'],
+    ['复制哪一张', 'Copy which card?'],
+    ['看广告', 'Watch an ad'],
+    ['升级', 'Upgrade'],
+    ['删牌', 'Removing a card'],
+    ['离开', 'Leave'],
+    ['写一个一下就能打死人的算法，要完美无瑕', 'Write an algorithm that one-shots everything, make it flawless'],
+    ['算力不够，想想办法', 'Not enough Compute, figure something out'],
+    ['交付完成后立即触发门禁熔断，本次迭代就地终止。', 'Immediately triggers a gating circuit-breaker upon delivery, terminating the current iteration in place.'],
+    ['本侧同步承担 4 单位单次代价。', 'The local side concurrently assumes 4 units of single-pass overhead.'],
+    ['一件依赖包，三选一', 'A dependency, 1 of 3'],
+    ['最大生命增加 8 点', 'Gain 8 max HP'],
+    ['失去一半当前生命，从三张史诗或传说牌里挑一张', 'Lose half of your current HP and choose 1 of 3 Epic or Legendary cards'],
+    ['再撑一会儿', 'Hold on'],
+    ['回复 8 点生命', 'Restore 8 HP'],
+    ['删掉一张牌，获得 45 金币', 'Remove a card and gain 45 Gold'],
+    ['什么都不发生', 'Nothing happens'],
+    ['写清楚类型', 'Type it properly'],
+    ['as any', 'as any'],
+    ['挑一张牌，复制一份', 'Choose a card and copy it'],
+    ['糊弄过去', 'Bluff'],
+    ['动手', 'Attack'],
+    ['恢复 Pro', 'Restore Pro'],
+    ['打八折，从头开始计时', '20% off. The cycle starts over.'],
+  ]);
+  const enHashTr = s => enExactDict.get(s) ?? s;
+
+  // V18 English Vending: `"Watch an ad"`, `"Upgrade Code Review"`, `"Removing a card git rm"`
+  const enAdBtn = { disabled: false, classList: mkClassList('hot'), getAttribute: a => (a === 'aria-label' ? 'Watch an ad' : '') };
+  const enUpBtn = { disabled: false, classList: mkClassList('hot'), getAttribute: a => (a === 'aria-label' ? 'Upgrade Code Review' : '') };
+  const enCutBtn = { disabled: false, classList: mkClassList('hot'), getAttribute: a => (a === 'aria-label' ? 'Removing a card git rm' : '') };
+  const enVendModal = {
+    hidden: false, style: {}, classList: mkClassList('modal vend'),
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === 'button.hot:not(.key)' ? [enAdBtn, enUpBtn, enCutBtn] : []),
+  };
+  const enVendScan = scanActiveChoices(mkDoc([enVendModal]), new Map(), {
+    off: 0,
+    slots: {
+      up: { kind: 'service', id: 'shop_upgrade', price: 55, poor: false },
+      cut: { kind: 'service', id: 'shop_remove', price: 50, poor: false },
+    },
+  }, enHashTr);
+  assert.equal(enVendScan?.adBtn, enAdBtn, 'V18 English Vending matches "Watch an ad" hotspot as adBtn');
+  assert.deepEqual(enVendScan?.entries.map(e => e.id), ['shop_upgrade', 'shop_remove'], 'V18 English Vending matches Upgrade & Removing a card');
+
+  // V18 English Copy Bench (`"Copy which card?"`) + structured `Bench.props.job` & `props.list` bugs
+  const copyCardEl = { disabled: false, classList: mkClassList('card'), getAttribute: a => (a === 'data-id' ? 'println' : ''), querySelector: () => null };
+  const copyBenchModal = {
+    hidden: false, style: {}, classList: mkClassList('modal scene'),
+    getAttribute: a => (a === 'aria-label' ? 'Copy which card?' : ''),
+    querySelector: sel => (sel === '.leaf' ? {} : sel === '.chalk.slate' ? { textContent: 'Copy which card?' } : sel.includes('crank') ? {} : null),
+    querySelectorAll: sel => (sel === '.leaf .pocket' ? [{ querySelector: s => (s === 'button.card[data-id]' ? copyCardEl : null) }] : []),
+  };
+  assert.equal(scanActiveChoices(mkDoc([copyBenchModal]), new Map(), null, enHashTr)?.kind, 'copy', 'V18 English Copy Bench ("Copy which card?") detected as copy instead of upgrade');
+  const structuredBench = scanActiveChoices(mkDoc([copyBenchModal]), new Map(), null, enHashTr, {
+    name: 'Bench',
+    props: { job: 'rm', list: [{ i: 0, c: { id: 'println', bugs: ['halt'] } }] },
+  });
+  assert.equal(structuredBench?.kind, 'remove', 'structured MODALS Bench.props.job overrides DOM text heuristics');
+  assert.deepEqual(structuredBench?.entries?.[0]?.bugs, ['halt'], 'structured MODALS Bench.props.list supplies exact card bugs directly');
+
+  // V18 English Forge Stage 1 prompts + Stage 2 bureaucratic slop bugs + structured `Forge.props.asks`
+  const enForgeStage1 = {
+    hidden: false, style: {}, classList: mkClassList('modal gpt'),
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === '.hello > button:not(.no)' ? [
+      { disabled: false, textContent: 'Write an algorithm that one-shots everything, make it flawless' },
+      { disabled: false, textContent: 'Not enough Compute, figure something out' },
+    ] : []),
+  };
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([enForgeStage1]), new Map(), null, enHashTr)?.entries.map(e => e.id),
+    ['x_burst', 'x_token'],
+    'V18 English Forge Stage 1 matches whole-sentence English prompts via LOCALE_TR'
+  );
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([enForgeStage1]), new Map(), null, null, { name: 'Forge', props: { asks: ['x_wall', 'x_paste'] } })?.entries.map(e => e.id),
+    ['x_wall', 'x_paste'],
+    'V18 structured MODALS Forge.props.asks resolves card IDs independently of prompt text'
+  );
+
+  const slopTxt = 'Immediately triggers a gating circuit-breaker upon delivery, terminating the current iteration in place. The local side concurrently assumes 4 units of single-pass overhead.';
+  const enForgeCard = { getAttribute: a => (a === 'data-id' ? 'x_burst' : a === 'data-tip-html' ? `<p class="ai doc">${slopTxt}</p>` : ''), classList: mkClassList('card') };
+  const enTake = { disabled: false }, enDrop = { disabled: false };
+  const enAns = {
+    textContent: slopTxt,
+    querySelector: s => (s === '.code.made .card[data-id]' ? enForgeCard : s === '.pills' ? { querySelector: q => (q === 'button.black' ? enTake : q === 'button.quiet' ? enDrop : null), querySelectorAll: () => [enTake, enDrop] } : null),
+    closest: () => null,
+  };
+  const enForgeStage2 = {
+    hidden: false, style: {}, classList: mkClassList('modal gpt'),
+    querySelector: s => (s === '.thread .ans:not(.old)' ? enAns : null),
+    querySelectorAll: s => (s === '.thread .ans' ? [enAns] : []),
+  };
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([enForgeStage2]), new Map(), null, enHashTr)?.bugs,
+    ['halt', 'blood'],
+    'V18 English Forge Stage 2 detects translated bureaucratic slop bugs (halt + blood)'
+  );
+
+  // V18 English Choices priority fixes (`ev_crash_yes` vs `boon_pack`, `ev_stable_rm` vs `camp_remove`, `ev_any_up` vs `camp_up`, Ops Bluff, ATM)
+  const mkEnChoiceModal = texts => ({
+    hidden: false, style: {}, classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === '.choices > button' ? texts.map(t => ({ disabled: false, textContent: t })) : []),
+  });
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([mkEnChoiceModal(['Crash Lose half of your current HP and choose 1 of 3 Epic or Legendary cards', 'Hold on Restore 8 HP'])]), new Map(), null, enHashTr)?.entries.map(e => e.id),
+    ['ev_crash_yes', 'ev_crash_heal'],
+    'V18 ev_crash_yes wins ahead of boon_pack in English'
+  );
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([mkEnChoiceModal(['崩溃 失去一半当前生命，从三张史诗或传说牌里挑一张', '再撑一会儿 回复 8 点生命'])]), new Map())?.entries.map(e => e.id),
+    ['ev_crash_yes', 'ev_crash_heal'],
+    'V18 ev_crash_yes also wins ahead of boon_pack in zh-CN'
+  );
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([mkEnChoiceModal(['Swap it Remove a card and gain 45 Gold', 'Keep the new one Nothing happens'])]), new Map(), null, enHashTr)?.entries.map(e => e.id),
+    ['ev_stable_rm', 'ev_nop'],
+    'V18 ev_stable_rm wins ahead of camp_remove in English'
+  );
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([mkEnChoiceModal(['as any Choose a card and copy it', 'Type it properly Upgrade a card'])]), new Map(), null, enHashTr)?.entries.map(e => e.id),
+    ['ev_any_copy', 'ev_any_up'],
+    'V18 ev_any_up wins ahead of camp_up in English'
+  );
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([mkEnChoiceModal(['Bluff', 'Attack'])]), new Map(), null, enHashTr)?.entries.map(e => e.id),
+    ['ops_bluff_pass', 'ops_bluff_fight'],
+    'V18 Ops Bluff matches exact English Bluff / Attack'
+  );
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([mkEnChoiceModal(['Pay 50 Gold Restore Pro', 'Renew early for 40 Gold 20% off. The cycle starts over.', 'Leave'])]), new Map(), null, enHashTr)?.entries.map(e => e.id),
+    ['atm_pay', 'atm_early', 'atm_leave'],
+    'V18 ATM matches English Restore Pro, Renew early, and Leave'
+  );
+
+  // V18 `api.getTopModal()` reads topmost `MODALS` entry (`view.__name` + `props`)
+  assert.equal(advApi.getTopModal(), null, 'getTopModal returns null when MODALS stack is empty');
+  advModals.push({ id: 1, view: { __name: 'Bench' }, props: { job: 'copy', list: [] } });
+  assert.deepEqual(advApi.getTopModal(), { name: 'Bench', props: { job: 'copy', list: [] } }, 'getTopModal returns topmost modal name & props');
+  advModals.length = 0;
+
+  // V18 English Route perks (`A dependency, 1 of 3`, `Gain 8 max HP`) + structured `Route.props.routes`
+  const mkEnRouteBtn = (r, p) => ({
+    disabled: false,
+    querySelector: s => (s.includes('.law') ? { textContent: r } : s === '.perk' ? { textContent: p } : null),
+  });
+  const enRouteModal = {
+    hidden: false, style: {}, classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: s => (s === '.routes > button.route' ? [mkEnRouteBtn('Out of Memory', 'A dependency, 1 of 3'), mkEnRouteBtn('Out of Memory', 'Gain 8 max HP')] : []),
+  };
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([enRouteModal]), new Map(), null, enHashTr)?.entries.map(e => `${e.rule}:${e.perk}`),
+    ['oom:relic', 'oom:body'],
+    'V18 English Route recognizes full-sentence perks (relic & body)'
+  );
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([enRouteModal]), new Map(), null, null, { name: 'Route', props: { routes: [{ rule: 'warm', perk: 'card' }, { rule: 'gray', perk: 'trim' }] } })?.entries.map(e => `${e.rule}:${e.perk}`),
+    ['warm:card', 'gray:trim'],
+    'V18 structured MODALS Route.props.routes overrides DOM text parsing'
+  );
+
+  // V18 `#sub` drag-substitution overlay blocks Advisor pills
+  const v18SubDoc = {
+    querySelector: sel => (sel === '#sub' ? { id: 'sub', hidden: false, style: {} } : null),
+    querySelectorAll: sel => (sel === '.modal' ? [pyCampModal] : []),
+  };
+  assert.equal(scanActiveChoices(v18SubDoc, new Map()), null, 'V18 #sub spectator-substitution overlay suppresses Advisor pills');
+
+  // V18 Side Alameda starts with built-in `farm: 1` (+1 passive Liquidity) -> `lq_run` gets `Liq Payoff` instead of `Low Liquidity`!
+  advState.run = {
+    hp: 75, maxHp: 75, gold: 260, ch: 3, mode: 'prod', side: 'alameda', relics: ['jvm', 'oracle'], beaten: [],
+    deck: [{ id: 'println' }, { id: 'borrowck' }],
+  };
+  const alamedaLiqRun = advApi.evaluatePicks('card', [{ id: 'lq_run' }]);
+  assert.ok(alamedaLiqRun.profile.liqSources >= 2, 'V18 Side Alameda credits built-in farm:1 into profile.liqSources');
+  assert.ok(alamedaLiqRun.results[0].reasons.includes('Liq Payoff'), 'V18 Side Alameda scores lq_run with Liq Payoff instead of Low Liquidity');
+
   advState.world.s.foes = [];
   advState.wv = null;
 
-  console.log('  [PASS] all 304 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / Anti-Bloat Skip) assertions passed!');
+  console.log('  [PASS] all 324 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / V18 / Anti-Bloat Skip) assertions passed!');
 }
 }

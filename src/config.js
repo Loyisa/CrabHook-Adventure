@@ -15,7 +15,7 @@ export const PROTECT_KEYS = new Set([
   'crab-meta',
   'crab-cloud',
   'crab-settings',
-  'crab-lang',
+  // Note: 'crab-lang' is intentionally NOT protected — V18 `phone-*.js` writes it outside the patched game chunk on user language switch.
   'crab-tape',
   'crab-room',
   'crab-room-on',

@@ -1,7 +1,7 @@
 // Smart Auto Battle & Battle Play Advisor controller:
 // Pure side-effect-free `decideBattleAction` shared by `getBattleHint()` (Play Advisor) and `stepAutoBattle()` (Auto Battle).
 
-import { isOnlineMode } from '../online.js';
+import { isOnlineMode, isSpectating } from '../online.js';
 import { ensureLiveFeedHooked, ensureQuickHooked } from '../hooks.js';
 import { createAutoHelpers } from './helpers.js';
 import { analyzeTurnContext } from './core/context.js';
@@ -109,6 +109,7 @@ export function createAutoBattle(H, S, env = {}) {
 
   const decideBattleAction = ({ ignoreAutoFlag = false, allowDrag = false, debug = false } = {}) => {
     if ((!ignoreAutoFlag && !H.cfg.autoBattle) || !CARDS) return null;
+    if (isSpectating(S)) return null;
     const bv = STATE?.bv;
     const rawB = bv?.b;
     if (!bv || !rawB || rawB.over || rawB.paused || bv.pumping) return null;
@@ -742,7 +743,10 @@ export function createAutoBattle(H, S, env = {}) {
   const stepAutoQte = nowMs => {
     const bv = STATE?.bv;
     if (bv) ensureQuickHooked(bv);
-    if (!H.cfg.autoBattle || !doc) return false;
+    if (!H.cfg.autoBattle || !doc || isSpectating(S)) {
+      if (bv && isSpectating(S)) bv._chaQuick = null;
+      return false;
+    }
     const rawB = bv?.b;
     if (!bv || !rawB || rawB.over || bv.down || bv.timeup) {
       if (bv) bv._chaQuick = null;

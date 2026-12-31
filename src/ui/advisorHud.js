@@ -5,153 +5,179 @@ function parsePriceText(text) {
   return m ? Number(m[1]) : 0;
 }
 
+// Hard Mode AI bug matchers: [key, zhFallbackRe, exactFullZhStringsForLocaleTr]
+// Exact full zh-CN strings from `De.bugs[key][1]` (plain) and `De.bugs[key][2]` (slop) ensure 100% hash53 hit rate in V18 `en`!
 const BUG_MATCHERS = [
-  ['halt', /死循环|立刻结束回合|门禁熔断/],
-  ['rm', /清理冗余|删掉抽牌堆|永久清退候选队列/],
-  ['blood', /你失去 4 点生命|4 单位单次代价/],
-  ['forget', /上下文遗忘|护盾清空|边界契约即告失效/],
-  ['slow', /全世界停顿|下回合少抽|少拉起 2 份夹具/],
-  ['json', /写进硬盘|下回合开始时才生效|结果先行落盘/],
-  ['owe', /算力超支|下回合少 1 点算力|算力预算预先扣减 1/],
-  ['bloat', /代码膨胀|本场费用加 1|本产物准入门槛上调 1/],
-  ['n2', /平方复杂度|每打过一张牌，费用加 1|每已交付 1 份产物，准入门槛上调 1/],
-  ['praise', /情绪价值|敌人获得 1 点傲慢|单次负载基线同步上调 1/],
-  ['patch', /敌人获得 7 点护盾|7 单位边界契约/],
-  ['patch2', /敌人获得 2 点护盾|2 单位边界契约/],
-  ['customs', /过海关|手里每有一张别的牌|每存在 1 份其他夹具，上述数值核减 1/],
-  ['vuln', /给自己 2 层弃用|本侧入口负载口径放大/],
-  ['limit', /给自己 2 层限流|本侧出口吞吐下调/],
-  ['sorry', /非常抱歉|致歉声明/],
-  ['api', /不存在的 API|尚未存在的接口/],
-  ['deps', /未导入的依赖|待确认依赖/],
-  ['smoke', /冒烟测试|冒烟产物/],
-  ['token', /按量计费|花 3 金币|3 单位外部计费/],
+  ['halt', /死循环|立刻结束回合|门禁熔断|\bends your turn when played\b|\bgating circuit-breaker\b/i, ['打出后立刻结束回合', '交付完成后立即触发门禁熔断，本次迭代就地终止。']],
+  ['rm', /清理冗余|删掉抽牌堆|永久清退候选队列|\bdeletes 2 cards from your draw pile\b|\bpermanently evicts 2 fixtures\b/i, ['删掉抽牌堆里的 2 张牌', '顺带永久清退候选队列中的 2 份夹具。']],
+  ['blood', /你失去 4 点生命|4 单位单次代价|\byou lose 4 hp\b|\b4 units of single-pass overhead\b/i, ['你失去 4 点生命', '本侧同步承担 4 单位单次代价。']],
+  ['forget', /上下文遗忘|护盾清空|边界契约即告失效|\blose all block and discard 2 random cards\b|\bboundary contract is invalidated\b/i, ['这回合结束时手牌超过 5 张，护盾清空，再随机丢 2 张牌', '迭代收尾时若布局超过 5 份，边界契约即告失效，并随机清退 2 份夹具。']],
+  ['slow', /全世界停顿|下回合少抽|少拉起 2 份夹具|\bdraw 2 fewer cards next turn\b|\bprovision 2 fewer fixtures\b/i, ['下回合少抽 2 张牌', '下一迭代少拉起 2 份夹具。']],
+  ['json', /写进硬盘|下回合开始时才生效|结果先行落盘|\btakes effect at the start of your next turn\b|\bpre-persisted to disk\b/i, ['效果要到下回合开始时才生效', '结果先行落盘，于下一迭代开始时由同一容器回读生效。']],
+  ['owe', /算力超支|下回合少 1 点算力|算力预算预先扣减 1|\b1 less compute next turn\b|\bcompute budget is pre-deducted by 1\b/i, ['下回合少 1 点算力', '下一迭代算力预算预先扣减 1。']],
+  ['bloat', /代码膨胀|本场费用加 1|本产物准入门槛上调 1|\bcosts 1 more each time you play it this combat\b|\bthis artifact's admission threshold is raised by 1\b/i, ['每打出一次，这张牌本场费用加 1', '每完成一次交付，本产物准入门槛上调 1。']],
+  ['n2', /平方复杂度|每打过一张牌，费用加 1|每已交付 1 份产物，准入门槛上调 1|\bcosts 1 more for each card played this turn\b|\bfor each artifact already delivered in this iteration\b/i, ['这回合每打过一张牌，费用加 1', '本次迭代每已交付 1 份产物，准入门槛上调 1。']],
+  ['praise', /情绪价值|敌人获得 1 点傲慢|单次负载基线同步上调 1|\bthe enemy gains 1 hubris\b|\bsingle-pass payload baseline is concurrently raised by 1\b/i, ['敌人获得 1 点傲慢', '对端单次负载基线同步上调 1。']],
+  ['patch', /敌人获得 7 点护盾|7 单位边界契约|\bthe enemy gains 7 block\b|\bfreezes 7 units of boundary contract\b/i, ['敌人获得 7 点护盾', '并为对端一并冻结 7 单位边界契约。']],
+  ['patch2', /敌人获得 2 点护盾|2 单位边界契约|\bthe enemy gains 2 block\b|\bfreezes 2 units of boundary contract\b/i, ['敌人获得 2 点护盾', '并为对端一并冻结 2 单位边界契约。']],
+  ['customs', /过海关|手里每有一张别的牌|每存在 1 份其他夹具，上述数值核减 1|\bvalues drop by 1 for each other card in your hand\b|\bfor each other fixture present in the layout\b/i, ['手里每有一张别的牌，数值减 1', '布局内每存在 1 份其他夹具，上述数值核减 1。']],
+  ['vuln', /给自己 2 层弃用|本侧入口负载口径放大|\byou gain 2 deprecated\b|\blocal ingress payload multiplier\b/i, ['给自己 2 层弃用', '本侧入口负载口径放大一半，持续 2 次迭代。']],
+  ['limit', /给自己 2 层限流|本侧出口吞吐下调|\byou gain 2 throttled\b|\blocal egress throughput is throttled\b/i, ['给自己 2 层限流', '本侧出口吞吐下调四分之一，持续 2 次迭代。']],
+  ['sorry', /非常抱歉|致歉声明|you're absolutely right!|\bone apology statement must be permanently retained\b/i, ['手里多 1 张非常抱歉', '须在当前布局内永久保留 1 份致歉声明。']],
+  ['api', /不存在的 API|尚未存在的接口|\bnoexistencen of api\b|\bnot-yet-existent interface capabilities\b/i, ['弃牌堆多 2 张不存在的 API', '另有 2 处尚未存在的接口能力，已先行落盘至归档区。']],
+  ['deps', /未导入的依赖|待确认依赖|\badds 3 missing import\b|\bpending-confirmation dependencies\b/i, ['抽牌堆多 3 张未导入的依赖', '3 份待确认依赖已作为候选混入队列。']],
+  ['smoke', /冒烟测试|冒烟产物|smoke_test_v4_final_gate|\bsmoke-test artifacts\b/i, ['手里多 2 张冒烟测试', '验收通过后须在当前布局保留 2 份冒烟产物。']],
+  ['token', /按量计费|花 3 金币|3 单位外部计费|\bspend 3 gold, or lose 3 hp\b|\b3 units of external billing\b/i, ['花 3 金币，没钱就失去 3 点生命', '每次拉起产生 3 单位外部计费，余额不足时转为本侧代价。']],
 ];
 
-// Hard Mode Chapter 1 AI Forge prompt text -> [cardId, needle, compactEffect]
+// Hard Mode Chapter 1 AI Forge prompt text -> [cardId, zhShortNeedle, fullZhSource, compactEffect]
 const FORGE_PROMPTS = [
-  ['x_burst', '写一个一下就能打死人的算法', '2E 32 Dmg'],
-  ['x_jab', '给我一个普通的攻击函数', '1E 16 Dmg'],
-  ['x_loop', '把这段攻击复制四遍', '1E 5x4 Dmg'],
-  ['x_all', '我要一次打所有人', '1E 14 AoE'],
-  ['x_free', '网上说零成本很厉害', '0E 9 Dmg'],
-  ['x_leech', '能不能一边打一边回血', '2E 22D+7H'],
-  ['x_idle', '跑个分，要比别人快二十倍', '1E 10/30D'],
-  ['x_rewrite', '把整个后端用 Rust 重写一遍', '3E 60 Dmg'],
-  ['x_wall', '写一个绝对不会被打穿的防御', '2E 28 Blk'],
-  ['x_guard', '防御也要，跟上面那个一样就行', '1E 14 Blk'],
-  ['x_dump', '把代码全部发出来', '1E Draw 4'],
-  ['x_token', '算力不够，想想办法', '0E +2E'],
-  ['x_mock', '帮我写一封很有礼貌的信', '1E AoE Wk+Vu'],
-  ['x_same', '照着他的防御抄一份', '1E 9+Foe Blk'],
-  ['x_heal', '我身上都是报错，帮我修一下', '1E Heal 9'],
-  ['x_readme', 'README 写夸张一点', '1E +3 Pride'],
-  ['x_scale', '每回合自动给我加防御', '2E +7 Blk/T'],
-  ['x_jit', '我想要越跑越快的那种', '2E +Pride/Atk'],
-  ['x_ship', '编译不过，但是明天要上线', '1E 8xJunk'],
-  ['x_fool', '甲方问进度，怎么回', '1E Junk Blk'],
-  ['x_blame', '出了事故，帮我写复盘', '0E Reflect+D1'],
-  ['x_runs', '全是警告，但是能跑', '1E -1E Atk'],
-  ['x_reset', '你已经听不懂我说话了', '1E Reset Hand'],
-  ['x_short', '只看我最后一句话', '1E 2x Dmg'],
-  ['x_paste', '这段代码太贵了', '1E Echo Atk'],
+  ['x_burst', '写一个一下就能打死人的算法', '写一个一下就能打死人的算法，要完美无瑕', '2E 32 Dmg'],
+  ['x_jab', '给我一个普通的攻击函数', '给我一个普通的攻击函数，不要解释', '1E 16 Dmg'],
+  ['x_loop', '把这段攻击复制四遍', '把这段攻击复制四遍，循环我看不懂', '1E 5x4 Dmg'],
+  ['x_all', '我要一次打所有人', '我要一次打所有人，越多越好', '1E 14 AoE'],
+  ['x_free', '网上说零成本很厉害', '网上说零成本很厉害，给我来一个零成本的', '0E 9 Dmg'],
+  ['x_leech', '能不能一边打一边回血', '能不能一边打一边回血，我看别的游戏都有', '2E 22D+7H'],
+  ['x_idle', '跑个分，要比别人快二十倍', '跑个分，要比别人快二十倍', '1E 10/30D'],
+  ['x_rewrite', '把整个后端用 Rust 重写一遍', '把整个后端用 Rust 重写一遍，现在就要', '3E 60 Dmg'],
+  ['x_wall', '写一个绝对不会被打穿的防御', '写一个绝对不会被打穿的防御', '2E 28 Blk'],
+  ['x_guard', '防御也要，跟上面那个一样就行', '防御也要，跟上面那个一样就行', '1E 14 Blk'],
+  ['x_dump', '把代码全部发出来', '把代码全部发出来，不要省略', '1E Draw 4'],
+  ['x_token', '算力不够，想想办法', '算力不够，想想办法', '0E +2E'],
+  ['x_mock', '帮我写一封很有礼貌的信', '帮我写一封很有礼貌的信，骂他们全部', '1E AoE Wk+Vu'],
+  ['x_same', '照着他的防御抄一份', '照着他的防御抄一份，要逐位一致', '1E 9+Foe Blk'],
+  ['x_heal', '我身上都是报错，帮我修一下', '我身上都是报错，帮我修一下', '1E Heal 9'],
+  ['x_readme', 'README 写夸张一点', 'README 写夸张一点，多放几个火箭', '1E +3 Pride'],
+  ['x_scale', '每回合自动给我加防御', '每回合自动给我加防御，我懒得点', '2E +7 Blk/T'],
+  ['x_jit', '我想要越跑越快的那种', '我想要越跑越快的那种', '2E +Pride/Atk'],
+  ['x_ship', '编译不过，但是明天要上线', '编译不过，但是明天要上线', '1E 8xJunk'],
+  ['x_fool', '甲方问进度，怎么回', '甲方问进度，怎么回', '1E Junk Blk'],
+  ['x_blame', '出了事故，帮我写复盘', '出了事故，帮我写复盘，责任不在我', '0E Reflect+D1'],
+  ['x_runs', '全是警告，但是能跑', '全是警告，但是能跑，要管吗', '1E -1E Atk'],
+  ['x_reset', '你已经听不懂我说话了', '你已经听不懂我说话了，重新来吧', '1E Reset Hand'],
+  ['x_short', '只看我最后一句话', '只看我最后一句话，前面的都忘掉', '1E 2x Dmg'],
+  ['x_paste', '这段代码太贵了', '这段代码太贵了，能不能多粘贴几次回本', '1E Echo Atk'],
 ];
 
-const FORGE_SUMMARY_BY_ID = new Map(FORGE_PROMPTS.map(([id, , summary]) => [id, summary]));
+const FORGE_SUMMARY_BY_ID = new Map(FORGE_PROMPTS.map(([id, , , summary]) => [id, summary]));
 
 const ROUTE_RULES = [
-  ['none', '没有附加规则'],
-  ['friday', '周五下午上线'],
-  ['nolog', '没有日志'],
-  ['micro', '微服务'],
-  ['oom', '内存不足'],
-  ['leak', '内存泄漏'],
-  ['boost', '超频'],
-  ['warm', '缓存预热'],
-  ['dark', '深色模式'],
-  ['gray', '灰度发布'],
-  ['funded', '刚拿到融资'],
+  ['none', '没有附加规则', '没有附加规则'],
+  ['friday', '周五下午上线', '周五下午上线'],
+  ['nolog', '没有日志', '没有日志'],
+  ['micro', '微服务', '微服务'],
+  ['oom', '内存不足', '内存不足'],
+  ['leak', '内存泄漏', '内存泄漏'],
+  ['boost', '超频', '超频'],
+  ['warm', '缓存预热', '缓存预热'],
+  ['dark', '深色模式', '深色模式'],
+  ['gray', '灰度发布', '灰度发布'],
+  ['funded', '刚拿到融资', '刚拿到融资'],
 ];
 
 const ROUTE_PERKS = [
-  ['heal', '回复四成生命'],
-  ['relic', '一件依赖包'],
-  ['card', '一张史诗以上的牌'],
-  ['up', '升级两张牌'],
-  ['trim', '删掉两张牌'],
-  ['gold', '110 金币'],
-  ['body', '最大生命增加'],
+  ['heal', '回复四成生命', '回复四成生命'],
+  ['relic', '一件依赖包', '一件依赖包，三选一'],
+  ['card', '一张史诗以上的牌', '一张史诗以上的牌，三选一'],
+  ['up', '升级两张牌', '升级两张牌'],
+  ['trim', '删掉两张牌', '删掉两张牌'],
+  ['gold', '110 金币', '110 金币'],
+  ['body', '最大生命增加', '最大生命增加 8 点'],
 ];
 
 // Gameplay `.modal .choices` option matchers (strict whitelist so overwrite/mode/NG+ prompts never trigger!)
+// Format: [id, fallbackRe, exactFullZhStrings, { anchorExact }]
+// Order matters: more specific event matchers (`ev_crash_yes`, `ev_stable_rm`, `ev_any_up`, `camp_purge`)
+// MUST precede broader matchers (`boon_pack`, `camp_remove`, `camp_up`)!
 const CHOICE_MATCHERS = [
-  ['boon_book', /从入门到放弃|形式化验证入门|UNIX\s*编程环境|升级\s*2\s*张初始牌/],
-  ['boon_fund', /众筹款|一枚没卖的币|未锁定的钱包|获得\s*90\s*金币/],
-  ['boon_pack', /神秘的史诗卡包|一包没拆的卡|一张刻录光盘|三张史诗或传说牌/],
-  ['boon_bless', /村民的祝福|通宵泡面|自带干粮|最大生命增加\s*12\s*点/],
-  ['boon_random', /随机依赖包|不看源码就装上|离线安装/],
-  ['camp_purge', /清理技术债|删掉所有隐性\s*Bug/],
-  ['camp_remove', /删一张牌|扔掉累赘|从牌库里删掉一张牌|移除一张牌/],
-  ['camp_heal', /VACUUM|睡一觉|包扎|回复\s*50%\s*的最大生命|回复一半生命/],
-  ['camp_max', /ALTER TABLE|扩容.*最大生命增加/],
-  ['camp_skip', /ROLLBACK|先不用，等会儿再来/],
-  ['ops_bluff_pass', /^糊弄过去$/],
-  ['ops_bluff_fight', /^动手$/],
-  ['atm_pay', /恢复\s*Pro/],
-  ['atm_early', /提前续费|打八折，从头开始计时/],
-  ['ev_script_risk', /一半概率随机升级三张牌/],
-  ['ev_script_safe', /先看源码.*随机升级一张牌/],
-  ['ev_sudo_yes', /最大生命减少\s*7\s*点.*获得一件依赖包/],
-  ['ev_stable_rm', /删掉一张牌，获得\s*45\s*金币/],
-  ['ev_crash_yes', /失去一半当前生命.*史诗或传说牌/],
-  ['ev_crash_heal', /再撑一会儿.*回复\s*8\s*点生命/],
-  ['ev_any_copy', /as any|挑一张牌，复制一份/],
-  ['ev_any_up', /写清楚类型.*升级一张牌/],
-  ['ev_oneline_mut', /两张最普通的牌变成两张随机/],
-  ['ev_oneline_gold', /让它解释一下.*30\s*金币/],
-  ['ev_wait_max', /失去\s*9\s*点生命.*最大生命增加\s*9\s*点/],
-  ['ev_wait_heal', /回复\s*12\s*点生命/],
-  ['ev_compile_up', /失去\s*16\s*点生命.*两张牌升级/],
-  ['ev_compile_gold', /搬机箱.*40\s*金币/],
-  ['ev_fund_buy', /出\s*60\s*金币.*紫色以上/],
-  ['ev_fund_gold', /让他们出钱.*25\s*金币/],
-  ['ev_backup_risk', /四成概率多一张随机的史诗牌/],
-  ['ev_backup_safe', /自己存.*随机升级一张牌/],
-  ['ev_clone_gold', /失去\s*12\s*点生命.*80\s*金币/],
-  ['ev_clone_heal', /它很感动.*回复\s*10\s*点生命/],
-  ['ev_paper_max', /坐一会儿.*最大生命增加\s*5\s*点/],
-  ['ev_paper_gold', /赶时间.*35\s*金币/],
-  ['ev_nop', /什么都不发生/],
-  ['camp_up', /CREATE INDEX|磨刀|升级一张牌/],
+  ['boon_book', /从入门到放弃|形式化验证入门|UNIX\s*编程环境|升级\s*2\s*张初始牌|\bupgrade 2 starter cards\b/i, ['《从入门到放弃》', '《形式化验证入门》', '《UNIX 编程环境》', '升级 2 张初始牌']],
+  ['boon_fund', /众筹款|一枚没卖的币|未锁定的钱包|获得\s*90\s*金币|\bgain 90 gold\b/i, ['众筹款', '一枚没卖的币', '未锁定的钱包', '获得 90 金币']],
+  ['ev_crash_yes', /失去一半当前生命.*史诗或传说牌|\blose half of your current hp\b/i, ['失去一半当前生命，从三张史诗或传说牌里挑一张']],
+  ['boon_pack', /神秘的史诗卡包|一包没拆的卡|一张刻录光盘|三张史诗或传说牌|\bchoose 1 of 3 epic or legendary cards\b/i, ['神秘的史诗卡包', '一包没拆的卡', '一张刻录光盘', '从三张史诗或传说牌里挑一张', '从三张史诗或传说牌中选择一张']],
+  ['boon_bless', /村民的祝福|通宵泡面|自带干粮|最大生命增加\s*12\s*点|\bgain 12 max hp\b/i, ['村民的祝福', '通宵泡面', '自带干粮', '最大生命增加 12 点']],
+  ['boon_random', /随机依赖包|不看源码就装上|离线安装|\brandom dependency\b|\binstall it without reading the source\b|\binstalls offline\b/i, ['随机依赖包', '不看源码就装上', '离线安装']],
+  ['ev_stable_rm', /删掉一张牌，获得\s*45\s*金币|\bremove a card and gain 45 gold\b/i, ['删掉一张牌，获得 45 金币']],
+  ['camp_purge', /清理技术债|删掉所有隐性\s*Bug|\bpay off tech debt\b|\bremove every hidden bug\b/i, ['清理技术债', '删掉所有隐性 Bug，再删一张别的牌']],
+  ['camp_remove', /删一张牌|扔掉累赘|从牌库里删掉一张牌|移除一张牌|\bdrop dead weight\b|\bremove a card(?: from your deck)?\b|\bremoving a card\b/i, ['删一张牌', '扔掉累赘', '从牌库里删掉一张牌', '删掉一张牌', '移除一张牌', '删牌']],
+  ['camp_heal', /VACUUM|睡一觉|包扎|回复\s*50%\s*的最大生命|回复一半生命|\brestore 50% of max hp\b|\brestore half of your hp\b|\bbandage up\b/i, ['VACUUM', '睡一觉', '包扎', '回复 50% 的最大生命', '回复一半生命']],
+  ['camp_max', /ALTER TABLE|扩容.*最大生命增加|\bgain (?:8|10) max hp\b/i, ['ALTER TABLE', '最大生命增加 10 点，只能做一次', '最大生命增加 8 点']],
+  ['camp_skip', /ROLLBACK|先不用，等会儿再来|\bnot now\b/i, ['ROLLBACK', '先不用，等会儿再来']],
+  ['ops_bluff_pass', /^(?:糊弄过去|bluff)$/i, ['糊弄过去'], { anchorExact: true }],
+  ['ops_bluff_fight', /^(?:动手|attack)$/i, ['动手'], { anchorExact: true }],
+  ['atm_pay', /恢复\s*Pro|\brestore pro\b/i, ['恢复 Pro']],
+  ['atm_early', /提前续费|打八折，从头开始计时|\brenew early\b|\b20% off\. the cycle starts over\b/i, ['打八折，从头开始计时']],
+  ['ev_script_risk', /一半概率随机升级三张牌|\b50% chance to upgrade three random cards\b/i, ['一半概率随机升级三张牌，一半概率失去 14 点生命']],
+  ['ev_script_safe', /先看源码.*随机升级一张牌|\bread source\b/i, ['先看源码']],
+  ['ev_sudo_yes', /最大生命减少\s*7\s*点.*获得一件依赖包|\blose 7 max hp and gain a dependency\b/i, ['最大生命减少 7 点，获得一件依赖包']],
+  ['ev_crash_heal', /再撑一会儿.*回复\s*8\s*点生命|\bhold on\b.*\brestore 8 hp\b|\brestore 8 hp\b/i, ['再撑一会儿', '回复 8 点生命']],
+  ['ev_any_copy', /as any|挑一张牌，复制一份|\bchoose a card and copy it\b/i, ['as any', '挑一张牌，复制一份']],
+  ['ev_any_up', /写清楚类型.*升级一张牌|\btype it properly\b/i, ['写清楚类型']],
+  ['ev_oneline_mut', /两张最普通的牌变成两张随机|\btwo most ordinary cards become two random\b/i, ['两张最普通的牌变成两张随机的蓝色或紫色牌']],
+  ['ev_oneline_gold', /让它解释一下.*30\s*金币|\bexplain it\b|\b30 gold as compensation\b/i, ['让它解释一下', '它解释了。你获得 30 金币作为补偿']],
+  ['ev_wait_max', /失去\s*9\s*点生命.*最大生命增加\s*9\s*点|\blose 9 hp and gain 9 max hp\b/i, ['失去 9 点生命，最大生命增加 9 点']],
+  ['ev_wait_heal', /回复\s*12\s*点生命|\brestore 12 hp\b/i, ['它把座位让给你，回复 12 点生命']],
+  ['ev_compile_up', /失去\s*16\s*点生命.*两张牌升级|\blose 16 hp and choose two cards to upgrade\b/i, ['失去 16 点生命，自己挑两张牌升级']],
+  ['ev_compile_gold', /搬机箱.*40\s*金币|\bcarry the case\b/i, ['搬机箱']],
+  ['ev_fund_buy', /出\s*60\s*金币.*紫色以上|\bpledge 60 gold\b|\bpurple rarity or higher\b/i, ['出 60 金币', '从三张紫色以上的牌里挑一张']],
+  ['ev_fund_gold', /让他们出钱.*25\s*金币|\blet them pay\b/i, ['让他们出钱']],
+  ['ev_backup_risk', /四成概率多一张随机的史诗牌|\b40% chance to gain a random epic card\b/i, ['四成概率多一张随机的史诗牌，否则丢掉 20 金币']],
+  ['ev_backup_safe', /自己存.*随机升级一张牌|\bsave it myself\b/i, ['自己存']],
+  ['ev_clone_gold', /失去\s*12\s*点生命.*80\s*金币|\blose 12 hp and gain 80 gold\b/i, ['失去 12 点生命，获得 80 金币精神损失费']],
+  ['ev_clone_heal', /它很感动.*回复\s*10\s*点生命|\bit is touched\. restore 10 hp\b/i, ['它很感动。回复 10 点生命']],
+  ['ev_paper_max', /坐一会儿.*最大生命增加\s*5\s*点|\bsit a while\b|\bgain 5 max hp\b/i, ['坐一会儿', '最大生命增加 5 点']],
+  ['ev_paper_gold', /赶时间.*35\s*金币|\bin a hurry\b|\bhands you 35 gold\b/i, ['赶时间', '它塞给你 35 金币，让你下次再来']],
+  ['ev_nop', /什么都不发生|\bnothing happens\b/i, ['什么都不发生']],
+  ['camp_up', /CREATE INDEX|磨刀|升级一张牌|\bsharpen the blade\b|\bupgrade a card\b|\bchoose a card to upgrade\b/i, ['CREATE INDEX', '磨刀', '升级一张牌', '挑一张牌升级']],
 ];
 
-const SHOP_REMOVE_RE = /git rm|碎纸机删掉一张牌|删掉一张牌|删牌/;
-const SHOP_UPGRADE_RE = /Code Review|压印机升级一张牌|升级一张牌|升级/;
-const SHREDDER_HEADER_RE = /删掉|删牌|碎纸|移除|粉碎/;
-const COPY_HEADER_RE = /复制|多出来/;
-const ATM_LEAVE_RE = /^离开/;
+const SHOP_REMOVE_RE = /git rm|碎纸机删掉一张牌|删掉一张牌|删牌|\bremove a card\b|\bremoving a card\b|\bshred(?:der)?\b/i;
+const SHOP_UPGRADE_RE = /Code Review|压印机升级一张牌|升级一张牌|升级|\bupgrade\b/i;
+const SHREDDER_HEADER_RE = /删掉|删牌|碎纸|移除|粉碎|\bremove\b|\bremoving\b|\bshred(?:ding|der)?\b/i;
+const COPY_HEADER_RE = /复制|多出来|\bcopy\b/i;
+const ATM_LEAVE_RE = /^(?:离开|leave)$/i;
+const WATCH_AD_RE = /看广告|看廣告|\bwatch\s+(?:an?\s+)?ad\b/i;
+
+const SHOP_REMOVE_EXACT = ['删牌', '删掉一张牌', '用碎纸机删掉一张牌。'];
+const SHOP_UPGRADE_EXACT = ['升级', '升级一张牌', '用压印机升级一张牌。'];
+const SHREDDER_EXACT = ['删掉一张牌', '删牌', '移除一张牌', '开始粉碎'];
+const COPY_EXACT = ['复制哪一张', '多出来的那张跟原来的一样，升级过的也一样。'];
+const ATM_LEAVE_EXACT = ['离开'];
+const WATCH_AD_EXACT = ['看广告'];
 
 const DEFAULT_MATCHERS = {
-  bugs: BUG_MATCHERS,
-  forge: FORGE_PROMPTS,
-  routeRules: ROUTE_RULES,
-  routePerks: ROUTE_PERKS,
-  choices: CHOICE_MATCHERS,
+  bugs: BUG_MATCHERS.map(([k, re]) => [k, re]),
+  forge: FORGE_PROMPTS.map(([id, needle, full, summary]) => [id, needle, summary, full === needle ? '' : full]),
+  routeRules: ROUTE_RULES.map(([k, needle, full]) => [k, needle, full === needle ? '' : full]),
+  routePerks: ROUTE_PERKS.map(([k, needle, full]) => [k, needle, full === needle ? '' : full]),
+  choices: CHOICE_MATCHERS.map(([k, re]) => [k, re]),
   shopRemove: SHOP_REMOVE_RE,
   shopUpgrade: SHOP_UPGRADE_RE,
   shredder: SHREDDER_HEADER_RE,
   copy: COPY_HEADER_RE,
   atmLeave: ATM_LEAVE_RE,
+  watchAd: WATCH_AD_RE,
 };
 
 let cachedLocaleTr = null;
 let cachedMatchers = DEFAULT_MATCHERS;
 
-function localizeRe(re, tr) {
-  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const src = re.source.replace(/[\u2e80-\u9fff\uf900-\ufaff]+/g, m => esc(tr(m)));
-  if (src === re.source) return re;
-  return new RegExp(`(?:${re.source})|(?:${src})`, re.flags);
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function localizeRe(re, tr, exactSources = null, opts = null) {
+  const alts = [re.source];
+  const fragSrc = re.source.replace(/[\u2e80-\u9fff\uf900-\ufaff]+/g, m => escRe(tr(m)));
+  if (fragSrc !== re.source) alts.push(fragSrc);
+  if (Array.isArray(exactSources)) {
+    for (const s of exactSources) {
+      const t = tr(s);
+      if (t && t !== s) {
+        const lit = escRe(t);
+        alts.push(opts?.anchorExact ? `^${lit}$` : lit);
+      }
+    }
+  }
+  if (alts.length === 1) return re;
+  return new RegExp(alts.map(a => `(?:${a})`).join('|'), re.flags);
 }
 
 function getLocalizedMatchers(localeTr) {
@@ -170,23 +196,29 @@ function getLocalizedMatchers(localeTr) {
   const safeTr = s => {
     try { return String(localeTr(s) ?? s); } catch { return s; }
   };
-  const locList = list =>
-    list.map(([k, needle, extra]) => {
-      const loc = safeTr(needle);
-      return extra !== undefined ? [k, needle, extra, loc] : [k, needle, loc];
+  const locNeedles = list =>
+    list.map(([k, needle, full]) => {
+      const locFull = safeTr(full || needle);
+      const locShort = full && full !== needle ? safeTr(needle) : '';
+      return [k, needle, locFull !== (full || needle) ? locFull : '', locShort !== needle ? locShort : ''];
     });
   cachedLocaleTr = localeTr;
   cachedMatchers = {
-    bugs: BUG_MATCHERS.map(([k, re]) => [k, localizeRe(re, safeTr)]),
-    forge: locList(FORGE_PROMPTS),
-    routeRules: locList(ROUTE_RULES),
-    routePerks: locList(ROUTE_PERKS),
-    choices: CHOICE_MATCHERS.map(([k, re]) => [k, localizeRe(re, safeTr)]),
-    shopRemove: localizeRe(SHOP_REMOVE_RE, safeTr),
-    shopUpgrade: localizeRe(SHOP_UPGRADE_RE, safeTr),
-    shredder: localizeRe(SHREDDER_HEADER_RE, safeTr),
-    copy: localizeRe(COPY_HEADER_RE, safeTr),
-    atmLeave: localizeRe(ATM_LEAVE_RE, safeTr),
+    bugs: BUG_MATCHERS.map(([k, re, exact]) => [k, localizeRe(re, safeTr, exact)]),
+    forge: FORGE_PROMPTS.map(([id, needle, full, summary]) => {
+      const locFull = safeTr(full);
+      const locShort = full !== needle ? safeTr(needle) : '';
+      return [id, needle, summary, locFull !== full ? locFull : '', locShort !== needle ? locShort : ''];
+    }),
+    routeRules: locNeedles(ROUTE_RULES),
+    routePerks: locNeedles(ROUTE_PERKS),
+    choices: CHOICE_MATCHERS.map(([k, re, exact, opts]) => [k, localizeRe(re, safeTr, exact, opts)]),
+    shopRemove: localizeRe(SHOP_REMOVE_RE, safeTr, SHOP_REMOVE_EXACT),
+    shopUpgrade: localizeRe(SHOP_UPGRADE_RE, safeTr, SHOP_UPGRADE_EXACT),
+    shredder: localizeRe(SHREDDER_HEADER_RE, safeTr, SHREDDER_EXACT),
+    copy: localizeRe(COPY_HEADER_RE, safeTr, COPY_EXACT),
+    atmLeave: localizeRe(ATM_LEAVE_RE, safeTr, ATM_LEAVE_EXACT, { anchorExact: true }),
+    watchAd: localizeRe(WATCH_AD_RE, safeTr, WATCH_AD_EXACT),
   };
   return cachedMatchers;
 }
@@ -204,9 +236,10 @@ function matchByPrefix(text, list) {
   const s = String(text || '').trim();
   for (const row of list) {
     const key = row[0];
-    const needle = row[1];
-    const loc = row[2];
-    if (s.includes(needle) || (loc && loc !== needle && s.includes(loc))) return key;
+    for (let i = 1; i < row.length; i++) {
+      const cand = row[i];
+      if (cand && s.includes(cand)) return key;
+    }
   }
   return '';
 }
@@ -232,8 +265,9 @@ function matchForgePromptId(text, m = DEFAULT_MATCHERS) {
   for (const row of m.forge) {
     const id = row[0];
     const needle = row[1];
-    const loc = row[3];
-    if (s.includes(needle) || (loc && loc !== needle && s.includes(loc))) return id;
+    const locA = row[3];
+    const locB = row[4];
+    if (s.includes(needle) || (locA && s.includes(locA)) || (locB && s.includes(locB))) return id;
   }
   return null;
 }
@@ -290,18 +324,18 @@ function matchShopServiceId(el, m = DEFAULT_MATCHERS) {
 
 function hasBlockingOverlay(doc) {
   if (!doc || typeof doc.querySelector !== 'function') return false;
-  for (const sel of ['#settings', '#ad4', '#dead', '#board', '#home']) {
+  for (const sel of ['#settings', '#ad4', '#dead', '#board', '#home', '#sub']) {
     const el = doc.querySelector(sel);
     if (el && !el.hidden && el.style?.display !== 'none') return true;
   }
   return false;
 }
 
-export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = null) {
+export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = null, topModalMeta = null) {
   if (!doc) return null;
   if (hasBlockingOverlay(doc)) return null;
   const m = getLocalizedMatchers(localeTr);
-  // Scope strictly to the topmost visible `.modal` in the Vue modal stack (`qf`),
+  // Scope strictly to the topmost visible `.modal` in the Vue modal stack (`MODALS`),
   // so stacked modals (e.g. Shop -> Shredder/Press/Peek/Settings/Deck) NEVER bleed background pills through!
   const modals = [...doc.querySelectorAll('.modal')].filter(
     el => el && !el.hidden && el.style?.display !== 'none'
@@ -309,6 +343,8 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
   if (!modals.length) return null;
   const topModal = modals[modals.length - 1];
   if (topModal.classList?.contains('peek')) return null;
+  const modalName = topModalMeta?.name || '';
+  const modalProps = topModalMeta?.props || null;
 
   // 1. PickCard modal (battle reward / chest / Dark Mode stash): `.modal:not(.vend) .row > button.card[data-id]`
   if (!topModal.classList?.contains('vend')) {
@@ -316,19 +352,24 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       el => !el.disabled
     );
     if (pickCards.length >= 2) {
+      const propCards = modalName === 'PickCard' && Array.isArray(modalProps?.cards) ? modalProps.cards : null;
       return {
         kind: 'card',
         shop: false,
         skipBtn: topModal.querySelector('.actions > button.btn, .actions > button') || null,
-        entries: pickCards.map(el => ({
-          el,
-          kind: 'card',
-          id: el.getAttribute('data-id'),
-          up: el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || ''),
-          bugs: extractCardBugs(el, m),
-          price: 0,
-          poor: false,
-        })),
+        entries: pickCards.map((el, idx) => {
+          const domId = el.getAttribute('data-id');
+          const mc = propCards?.[idx] && (!domId || propCards[idx].id === domId) ? propCards[idx] : null;
+          return {
+            el,
+            kind: 'card',
+            id: mc?.id || domId,
+            up: mc ? !!mc.up : (el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || '')),
+            bugs: mc && Array.isArray(mc.bugs) ? mc.bugs : extractCardBugs(el, m),
+            price: 0,
+            poor: false,
+          };
+        }),
       };
     }
 
@@ -337,8 +378,15 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       el => !el.disabled
     );
     if (pickRelics.length >= 2) {
+      const propIds = modalName === 'PickRelic' && Array.isArray(modalProps?.ids) ? modalProps.ids : null;
       const entries = pickRelics
-        .map(el => ({ el, kind: 'relic', id: extractRelicId(el, nameToId), price: 0, poor: false }))
+        .map((el, idx) => ({
+          el,
+          kind: 'relic',
+          id: propIds?.[idx] || extractRelicId(el, nameToId),
+          price: 0,
+          poor: false,
+        }))
         .filter(x => x.id);
       if (entries.length >= 2) {
         return {
@@ -358,14 +406,17 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
     const ariaLabel = topModal.getAttribute?.('aria-label') || '';
     const headerText = `${ariaLabel} ${slateText}`;
     const hasPressControls = Boolean(topModal.querySelector('button.crank, i.roll'));
-    // V9+ encrypted asset packs rewrite `<img class="backdrop" src>` to `blob:` URLs, so detect Shredder
-    // structurally via its exclusive DOM controls (`.slice.tank`, `button.start`, `i.pane`), plus legacy
-    // backdrop filename and slate/title text fallbacks!
+    const propJob = modalName === 'Bench' ? modalProps?.job : '';
+    const propList = modalName === 'Bench' && Array.isArray(modalProps?.list) ? modalProps.list : null;
+    // Prefer language-independent `Bench.props.job` (`'up' | 'rm' | 'copy'`) when available;
+    // otherwise detect Shredder structurally via `.slice.tank`/`button.start`/`i.pane` + localized header text.
     const isShredder =
-      Boolean(topModal.querySelector('.slice.tank, button.start, i.pane')) ||
-      backdropSrc.includes('shredder') ||
-      (!hasPressControls && m.shredder.test(headerText));
-    const isCopy = !isShredder && m.copy.test(headerText);
+      propJob
+        ? propJob === 'rm'
+        : Boolean(topModal.querySelector('.slice.tank, button.start, i.pane')) ||
+          backdropSrc.includes('shredder') ||
+          (!hasPressControls && m.shredder.test(headerText));
+    const isCopy = propJob ? propJob === 'copy' : (!isShredder && m.copy.test(headerText));
     const benchKind = isShredder ? 'remove' : isCopy ? 'copy' : 'upgrade';
     const pockets = [...topModal.querySelectorAll('.leaf .pocket')];
     const navBtns = [...topModal.querySelectorAll('nav.tabs > button')];
@@ -392,12 +443,15 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
         madeIndices.add(slotIndex);
         continue;
       }
+      const domId = cardEl.getAttribute('data-id');
+      const mc = propList?.[slotIndex]?.c;
+      const bugs = mc && mc.id === domId && Array.isArray(mc.bugs) ? mc.bugs : extractCardBugs(cardEl, m);
       entries.push({
         el: cardEl,
         kind: benchKind,
-        id: cardEl.getAttribute('data-id'),
+        id: domId,
         up: isUpCard,
-        bugs: extractCardBugs(cardEl, m),
+        bugs,
         price: 0,
         poor: false,
         slotIndex,
@@ -426,19 +480,24 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
   const shopCards = [...topModal.querySelectorAll('button.card.onshelf[data-id]')].filter(el => !el.disabled);
   const shopLots = [...topModal.querySelectorAll('button.lot:not(.sold)')].filter(el => !el.disabled);
   if (shopCards.length || shopLots.length) {
+    const stockCards = modalName === 'Shop' && Array.isArray(modalProps?.stock?.cards)
+      ? modalProps.stock.cards.filter(c => c && !c.sold)
+      : null;
     const entries = [];
-    for (const el of shopCards) {
+    shopCards.forEach((el, idx) => {
       const { price, poor } = detectShopCardPrice(el);
+      const domId = el.getAttribute('data-id');
+      const sc = stockCards?.[idx] && stockCards[idx].id === domId ? stockCards[idx] : null;
       entries.push({
         el,
         kind: 'card',
-        id: el.getAttribute('data-id'),
-        up: el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || ''),
-        bugs: extractCardBugs(el, m),
+        id: domId,
+        up: sc ? !!sc.up : (el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || '')),
+        bugs: sc && Array.isArray(sc.bugs) ? sc.bugs : extractCardBugs(el, m),
         price,
         poor,
       });
-    }
+    });
     for (const el of shopLots) {
       const priceEl = el.querySelector('.note b i, .price');
       const price = parsePriceText(priceEl?.textContent || '');
@@ -512,7 +571,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       let adBtn = null;
       for (const btn of hotBtns) {
         const label = String(btn.getAttribute('aria-label') || '').trim();
-        if (!shopStock?.off && /看广告|看廣告|\bwatch\s*ad\b/i.test(label)) {
+        if (!shopStock?.off && m.watchAd.test(label)) {
           adBtn = btn;
           continue;
         }
@@ -603,11 +662,12 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
     // Stage 1: prompt choices inside `.hello`
     const promptBtns = [...topModal.querySelectorAll('.hello > button:not(.no)')].filter(el => !el.disabled);
     if (promptBtns.length >= 2) {
+      const propAsks = modalName === 'Forge' && Array.isArray(modalProps?.asks) ? modalProps.asks : null;
       const entries = promptBtns
-        .map(el => ({
+        .map((el, idx) => ({
           el,
           kind: 'card',
-          id: matchForgePromptId(el.textContent, m),
+          id: propAsks?.[idx] || matchForgePromptId(el.textContent, m),
           up: false,
           bugs: [],
           price: 0,
@@ -660,11 +720,13 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
   // 7. Endless Loop Route selection (`.modal .routes > button.route`)
   const routeBtns = [...topModal.querySelectorAll('.routes > button.route')].filter(el => !el.disabled);
   if (routeBtns.length >= 2) {
-    const entries = routeBtns.map(el => {
+    const propRoutes = modalName === 'Route' && Array.isArray(modalProps?.routes) ? modalProps.routes : null;
+    const entries = routeBtns.map((el, idx) => {
+      const pr = propRoutes?.[idx];
       const ruleText = el.querySelector('.law i, .law')?.textContent || '';
       const perkText = el.querySelector('.perk')?.textContent || '';
-      const rule = matchByPrefix(ruleText, m.routeRules) || 'none';
-      const perk = matchByPrefix(perkText, m.routePerks);
+      const rule = pr?.rule || matchByPrefix(ruleText, m.routeRules) || 'none';
+      const perk = pr?.perk || matchByPrefix(perkText, m.routePerks);
       return {
         el,
         kind: 'route',
@@ -996,7 +1058,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     const api = getApi();
     if (!api) return clear();
     const st = api.getState();
-    if (!st?.inRun) return clear();
+    if (!st?.inRun || st.isSpectating) return clear();
 
     if (st.inBattle) {
       benchState.modalEl = null;
@@ -1008,7 +1070,13 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     if (!cfg.agi || !api.evaluatePicks) return clear();
 
     refreshRelicIndex(api);
-    const detected = scanActiveChoices(document, nameToId, api.getShopStock?.(), api.getLocaleTranslator?.());
+    const detected = scanActiveChoices(
+      document,
+      nameToId,
+      api.getShopStock?.(),
+      api.getLocaleTranslator?.(),
+      api.getTopModal?.()
+    );
     if (!detected?.bench) {
       benchState.modalEl = null;
       benchState.doneSlots.clear();

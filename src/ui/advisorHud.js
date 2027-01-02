@@ -1,5 +1,15 @@
 // Non-intrusive Shadow DOM floating recommendation pills over live card/relic choice & shop modals.
 
+function parseCardUp(el, propCard = null) {
+  if (propCard && propCard.up != null) {
+    return typeof propCard.up === 'number' ? propCard.up : !!propCard.up;
+  }
+  const titleTxt = el.querySelector?.('.name, b, h4')?.textContent || '';
+  const numM = titleTxt.match(/\+(\d+)/);
+  if (numM) return Number(numM[1]);
+  return el.classList?.contains?.('up') || /\+/.test(titleTxt);
+}
+
 function parsePriceText(text) {
   const m = String(text || '').match(/(\d{1,5})/);
   return m ? Number(m[1]) : 0;
@@ -139,7 +149,7 @@ const WATCH_AD_RE = /看广告|看廣告|\bwatch\s+(?:an?\s+)?ad\b/i;
 
 const SHOP_REMOVE_EXACT = ['删牌', '删掉一张牌', '用碎纸机删掉一张牌。'];
 const SHOP_UPGRADE_EXACT = ['升级', '升级一张牌', '用压印机升级一张牌。'];
-const SHREDDER_EXACT = ['删掉一张牌', '删牌', '移除一张牌', '开始粉碎'];
+const SHREDDER_EXACT = ['删掉一张牌', '删牌', '移除一张牌', '开始粉碎', '挑几张牌删掉'];
 const COPY_EXACT = ['复制哪一张', '多出来的那张跟原来的一样，升级过的也一样。'];
 const ATM_LEAVE_EXACT = ['离开'];
 const WATCH_AD_EXACT = ['看广告'];
@@ -364,7 +374,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
             el,
             kind: 'card',
             id: mc?.id || domId,
-            up: mc ? !!mc.up : (el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || '')),
+            up: parseCardUp(el, mc),
             bugs: mc && Array.isArray(mc.bugs) ? mc.bugs : extractCardBugs(el, m),
             price: 0,
             poor: false,
@@ -529,7 +539,45 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
   //      backed by live `MODALS` / `STATE.world.s.stock` / `STATE.wv.hooks.stock()` / `STATE.run.lab` (`shopStock.slots`).
   //    - Legacy V4-V7 2D vending machine renders `.inside .slot` + `.ptag` prices.
   if (topModal.classList?.contains('vend')) {
-    if (topModal.classList.contains('watching') || topModal.classList.contains('drinks')) return null;
+    if (topModal.classList.contains('watching')) return null;
+
+    // 5z. V19 Tower Defense Drinks Vending Machine (`.modal.vend.drinks`)
+    if (topModal.classList.contains('drinks')) {
+      const drinkBtns = [...topModal.querySelectorAll('button.hot')].filter(el => !el.disabled);
+      if (!drinkBtns.length) return null;
+      let drinkInfoMap = null;
+      if (modalName === 'Drinks' && typeof modalProps?.list === 'function') {
+        try {
+          const listRes = modalProps.list();
+          if (Array.isArray(listRes?.items)) {
+            drinkInfoMap = new Map(listRes.items.map(it => [it.id, it]));
+          }
+        } catch {}
+      }
+      const entries = [];
+      for (const btn of drinkBtns) {
+        const id = String(btn.getAttribute('aria-label') || '').trim();
+        if (!id) continue;
+        const info = drinkInfoMap?.get(id) || null;
+        entries.push({
+          el: btn,
+          kind: 'drink',
+          id,
+          n: info?.n ?? 0,
+          price: info?.price ?? 0,
+          poor: Boolean(info?.poor),
+        });
+      }
+      if (entries.length) {
+        return {
+          kind: 'drink',
+          shop: true,
+          skipBtn: topModal.querySelector('button.btn.leave, button.exit') || null,
+          entries,
+        };
+      }
+      return null;
+    }
 
     // 5a. V14 Inline Vending Bench & V19 3D `Rig` Modal (`.modal.vend.picking section.bench`)
     const vendBench = topModal.querySelector('section.bench');
@@ -542,24 +590,40 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       const isCopy = rigJob ? rigJob === 'copy' : (!isShredder && m.copy.test(benchText));
       const benchKind = isShredder ? 'remove' : isCopy ? 'copy' : 'upgrade';
       const deckEl = vendBench.querySelector('.deck');
-      const cardBtns = [...(deckEl || vendBench).querySelectorAll('button.card[data-id]')].filter(el => !el.disabled);
-      if (cardBtns.length) {
+      const allCardBtns = [...(deckEl || vendBench).querySelectorAll('button.card[data-id]')];
+      const activeCards = [];
+      for (let i = 0; i < allCardBtns.length; i++) {
+        const el = allCardBtns[i];
+        if (el.disabled || el.classList?.contains?.('on')) continue;
+        activeCards.push({ el, origIdx: i });
+      }
+      const modalDeck = modalName === 'Vending' && Array.isArray(modalProps?.run?.deck)
+        ? modalProps.run.deck
+        : modalName === 'Rig' && Array.isArray(modalProps?.list)
+          ? modalProps.list.map(x => x?.c)
+          : null;
+      if (activeCards.length) {
         return {
           kind: benchKind,
           shop: false,
           vendBench: true,
           scrollEl: deckEl || vendBench,
           skipBtn: vendBench.querySelector('button.btn:not(.go), button.ghost') || null,
-          entries: cardBtns.map((el, idx) => ({
-            el,
-            kind: benchKind,
-            id: el.getAttribute('data-id'),
-            up: el.classList.contains('up') || /\+/.test(el.querySelector('.name, b, h4')?.textContent || ''),
-            bugs: extractCardBugs(el, m),
-            price: 0,
-            poor: false,
-            slotIndex: idx,
-          })),
+          entries: activeCards.map(({ el, origIdx }) => {
+            const domId = el.getAttribute('data-id');
+            const mc = modalDeck?.[origIdx] && modalDeck[origIdx]?.id === domId ? modalDeck[origIdx] : null;
+            return {
+              el,
+              kind: benchKind,
+              id: domId,
+              up: parseCardUp(el, mc),
+              n: mc?.n || 0,
+              bugs: extractCardBugs(el, m),
+              price: 0,
+              poor: false,
+              slotIndex: origIdx,
+            };
+          }),
         };
       }
       return null;
@@ -807,10 +871,13 @@ export function syncBenchDoneSlots(benchState, detected, eligibleCount = 0) {
 export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
   let lastSig = '';
   let nameToId = new Map();
+  let lastRelicMode = null;
   const benchState = { modalEl: null, doneSlots: new Set() };
 
-  const refreshRelicIndex = api => {
-    if (nameToId.size > 0 || !api?.getRelics) return;
+  const refreshRelicIndex = (api, inTower = false) => {
+    if ((nameToId.size > 0 && lastRelicMode === inTower) || !api?.getRelics) return;
+    lastRelicMode = inTower;
+    nameToId = new Map();
     for (const r of api.getRelics()) {
       if (r.name) nameToId.set(r.name.trim(), r.id);
     }
@@ -1060,7 +1127,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     const api = getApi();
     if (!api) return clear();
     const st = api.getState();
-    if (!st?.inRun || st.isSpectating || st.inTower) return clear();
+    if (!st?.inRun || st.isSpectating) return clear();
 
     if (st.inBattle) {
       benchState.modalEl = null;
@@ -1071,7 +1138,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
 
     if (!cfg.agi || !api.evaluatePicks) return clear();
 
-    refreshRelicIndex(api);
+    refreshRelicIndex(api, !!st.inTower);
     const detected = scanActiveChoices(
       document,
       nameToId,
@@ -1224,6 +1291,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
           id: e.id,
           kind: e.kind,
           up: e.up,
+          n: e.n,
           bugs: e.bugs,
           rule: e.rule,
           perk: e.perk,
@@ -1266,7 +1334,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       (visibleResults ? visibleEntries : [])
         .map((e, i) => {
           const r = visibleResults[i];
-          return `${e.id}:${r.score}:${r.rank}:${r.affordable ? 1 : 0}:${r.worthIt !== false ? 1 : 0}:${r.tag || ''}:${(e.bugs || []).join(',')}:${Math.round(e.rect.left)},${Math.round(e.rect.top)},${Math.round(e.rect.width)}`;
+          return `${e.id}:${e.n || 0}:${r.score}:${r.rank}:${r.affordable ? 1 : 0}:${r.worthIt !== false ? 1 : 0}:${r.tag || ''}:${(e.bugs || []).join(',')}:${Math.round(e.rect.left)},${Math.round(e.rect.top)},${Math.round(e.rect.width)}`;
         })
         .join(';');
     if (sig === lastSig) return;

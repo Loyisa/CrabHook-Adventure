@@ -238,6 +238,7 @@ export function extractGameSymbols(code) {
     TD_HIT_FOE: pick(/function ([A-Za-z0-9_$]+)\(\w+,\w+,\w+,\{x:\w+,z:\w+,area:\w+,gun:\w+\}=\{\}\)/),
     TD_CALL_WAVE: pick(/function ([A-Za-z0-9_$]+)\(\w+\)\{if\(\w+\.over\|\|\w+\.next<1\)return!1/),
     TD_DECK_ALL: pick(/([A-Za-z0-9_$]+)=\w+=>\[\.\.\.\w+\.p\.hand,\.\.\.\w+\.p\.draw,\.\.\.\w+\.p\.done,\.\.\.\w+\.p\.gone\]/),
+    TD_REBUILD: pick(/function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),[A-Za-z0-9_$]+\)\{\2\.ruins=\2\.ruins\.filter\(/),
     DARK: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{let \w+=\w+=>[A-Za-z0-9_$]+\([A-Za-z0-9_$]+\.saved,\{where:[A-Za-z0-9_$]+\.region\[/),
     LOCALE_TR:
       pick(/\{title:([A-Za-z0-9_$]+)\([A-Za-z0-9_$]+\(`[^`]+`,\d+\)\),boot:\1\(/) ||
@@ -276,6 +277,19 @@ export function patchGameCode(rawCode, baseUrl) {
   code = code.replace(
     /function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),(\{x:[A-Za-z0-9_$]+,z:[A-Za-z0-9_$]+,area:[A-Za-z0-9_$]+,gun:[A-Za-z0-9_$]+\}=\{\})\)\{/,
     'function $1($2,$3,$4,$5){if(window.__CHA__?._tdDmg){$4=window.__CHA__._tdDmg($2,$3,$4);if($4<0)return{k:$3.k,n:0,kill:!1}}'
+  );
+  // V19 Tower Defense God Mode anti-theft guards (forklift wall-lift, phish stock-steal, taxman gold-tax)
+  code = code.replace(
+    /if\(([A-Za-z0-9_$]+)\.lift&&!([A-Za-z0-9_$]+)\.loot\)\{(let [A-Za-z0-9_$]+=([A-Za-z0-9_$]+)\.builds\.filter\()/,
+    'if($1.lift&&!$2.loot&&!window.__CHA__?._tdGod?.($4)){$3'
+  );
+  code = code.replace(
+    /if\(([A-Za-z0-9_$]+)\.thief\)\{(let [A-Za-z0-9_$]+=[A-Za-z0-9_$]+\.reduce\(\([A-Za-z0-9_$]+,[A-Za-z0-9_$]+\)=>([A-Za-z0-9_$]+)\.stock\[)/,
+    'if($1.thief&&!window.__CHA__?._tdGod?.($3)){$2'
+  );
+  code = code.replace(
+    /([A-Za-z0-9_$]+)\.tax&&([A-Za-z0-9_$]+)\.on===`home`&&([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),/,
+    '$1.tax&&$2.on===`home`&&!window.__CHA__?._tdGod?.($4)&&$3($4,'
   );
 
   // Inject compact symbol attachment call before launch export (split build) or boot IIFE (monolithic build)

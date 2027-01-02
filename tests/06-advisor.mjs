@@ -1963,7 +1963,7 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.ok(alamedaLiqRun.profile.liqSources >= 2, 'V18 Side Alameda credits built-in farm:1 into profile.liqSources');
   assert.ok(alamedaLiqRun.results[0].reasons.includes('Liq Payoff'), 'V18 Side Alameda scores lq_run with Liq Payoff instead of Low Liquidity');
 
-  // 9) V19 regressions: 3D `Rig` Copy modal, 3D `<canvas class="parcel">` relic box, `#inspect`/`#blocks`/`.unbox` blockers, `.drinks` exclusion, & once-per-campfire `upOnce`!
+  // 9) V19 regressions: 3D `Rig` Copy modal, 3D `<canvas class="parcel">` relic box, `#inspect`/`#blocks`/`.unbox` blockers, `Drinks` modal scan, & once-per-campfire `upOnce`!
   const rigCopyCard = { disabled: false, classList: mkClassList('card'), getAttribute: a => (a === 'data-id' ? 'zero_cost' : ''), querySelector: () => null };
   const rigCopyModal = {
     hidden: false, style: {}, classList: mkClassList('modal vend picking'),
@@ -1982,12 +1982,254 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     'copy',
     'V19 3D Rig copy modal detected via MODALS Rig.props.job'
   );
+  const drinksLeaveBtn = { tagName: 'BUTTON', textContent: '离开' };
   const drinksModal = {
     hidden: false, style: {}, classList: mkClassList('modal vend drinks'),
-    querySelector: () => null,
-    querySelectorAll: sel => (sel === 'button.hot:not(.key)' ? [{ disabled: false, getAttribute: () => 'goji' }] : []),
+    querySelector: sel => (sel.includes('button.btn.leave') ? drinksLeaveBtn : null),
+    querySelectorAll: sel =>
+      sel === 'button.hot'
+        ? [
+            { disabled: false, getAttribute: a => (a === 'aria-label' ? 'volt' : '') },
+            { disabled: false, getAttribute: a => (a === 'aria-label' ? 'lemon' : '') },
+            { disabled: false, getAttribute: a => (a === 'aria-label' ? 'goji' : '') },
+          ]
+        : [],
   };
-  assert.equal(scanActiveChoices(mkDoc([drinksModal]), new Map()), null, 'V19 TD Drinks modal cleanly excluded from chapter vending scan');
+  const drinksScan = scanActiveChoices(mkDoc([drinksModal]), new Map(), null, null, {
+    name: 'Drinks',
+    props: {
+      list: () => ({
+        gold: 90,
+        items: [
+          { id: 'volt', n: 0, price: 60, poor: false },
+          { id: 'lemon', n: 0, price: 40, poor: false },
+          { id: 'goji', n: 2, price: 98, poor: true },
+        ],
+      }),
+    },
+  });
+  assert.equal(drinksScan?.kind, 'drink', 'V19 TD Drinks modal detected as kind=drink');
+  assert.equal(drinksScan?.skipBtn, drinksLeaveBtn, 'V19 TD Drinks captures leave button as skipBtn');
+  assert.deepEqual(
+    drinksScan?.entries.map(e => `${e.id}:${e.n}:${e.price}:${e.poor ? 1 : 0}`),
+    ['volt:0:60:0', 'lemon:0:40:0', 'goji:2:98:1'],
+    'V19 TD Drinks reads exact sips, prices, and poor flags from Drinks.props.list()'
+  );
+
+  // 10) V19 Tower Defense AGI Advisor (Cards, Relics, Drinks, Multi-Level Upgrades, Removals, Vending, Roles & Online Co-op!)
+  {
+    const tdAdvCards = {
+      println: { id: 'println', type: 'attack', rarity: 'common', school: 'neutral' },
+      borrowck: { id: 'borrowck', type: 'skill', rarity: 'common', school: 'neutral' },
+      td_compound: { id: 'td_compound', ch: 'tower', type: 'power', rarity: 'epic', school: 'own' },
+      td_fire: { id: 'td_fire', ch: 'tower', type: 'skill', rarity: 'rare', school: 'own' },
+      td_wipe: { id: 'td_wipe', ch: 'tower', type: 'attack', rarity: 'epic', school: 'unsafe' },
+      td_fund: { id: 'td_fund', ch: 'tower', type: 'power', rarity: 'uncommon', school: 'riir' },
+      macro: { id: 'macro', type: 'skill', rarity: 'rare', school: 'own' },
+      cr_flow: { id: 'cr_flow', ch: 'tower', type: 'power', rarity: 'rare', school: 'own' },
+      pr_holy: { id: 'pr_holy', ch: 'tower', type: 'skill', rarity: 'epic', school: 'own' },
+      pr_pair: { id: 'pr_pair', ch: 'tower', type: 'power', rarity: 'rare', school: 'own' },
+      bench: { id: 'bench', type: 'attack', rarity: 'rare', school: 'riir' },
+      debt: { id: 'debt', type: 'junk', rarity: 'junk', school: 'junk' },
+    };
+    const tdCardStats = {
+      println: { cost: 1, most: 99 },
+      borrowck: { cost: 1, most: 99 },
+      td_compound: { cost: 2, power: 'compound', most: 99 },
+      td_fire: { cost: 1, volley: 2, most: 99 },
+      td_wipe: { cost: 1, wreck: 90, most: 99 },
+      td_fund: { cost: 1, power: 'fund', most: 99 },
+      macro: { cost: 1, twice: 1, up: { cost: 0 }, most: 99 },
+      cr_flow: { cost: 2, power: 'flow', v: 4, up: { v: 3 }, lv: { cost: -1 }, most: 2 },
+      pr_holy: { cost: 1, holy: 6, most: 99 },
+      pr_pair: { cost: 1, power: 'pair', most: 99 },
+      bench: { cost: 1, mul: 2, most: 99 },
+    };
+    const tdSimState = {
+      n: 3,
+      gold: 90,
+      home: { hp: 500, max: 500 },
+      p: { role: 'crab', hp: 78, max: 78, packs: [] },
+    };
+    const tdRun = {
+      side: 'tower',
+      wave: 3,
+      gold: 90,
+      hp: 78,
+      maxHp: 78,
+      relics: [],
+      deck: [
+        { id: 'println', up: 0 },
+        { id: 'println', up: 0 },
+        { id: 'borrowck', up: 0 },
+        { id: 'macro', up: 0 },
+        { id: 'td_compound', up: 2 },
+        { id: 'cr_flow', up: 2 },
+      ],
+    };
+    const tdOnline = { room: null, me: 0, eye: null };
+    const tdTowerCtrl = { now: { s: tdSimState } };
+    const tdH = {
+      _noAutoLoop: true,
+      cfg: { godMode: false, infEnergy: false, agi: true },
+      _bind(api) { tdAdvApi = api; },
+    };
+    let tdAdvApi = null;
+    attachCrabHookBridge(
+      tdH,
+      {
+        CARDS: tdAdvCards,
+        RELICS: advRelics,
+        STATE: { run: tdRun },
+        TOWER: tdTowerCtrl,
+        TD_CARD_STATS: tdCardStats,
+        ONLINE_STATE: tdOnline,
+        SPEEDS: [1],
+      },
+      {
+        doc: { querySelectorAll: () => [] },
+        storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        loc: { reload: () => {} },
+      }
+    );
+
+    // Early wave Crab: `td_compound` beats `td_wipe` (self-demolishing) & dead `bench` (0 RIIR)
+    let tr = tdAdvApi.evaluatePicks('card', [{ id: 'td_wipe' }, { id: 'bench' }, { id: 'td_compound' }]);
+    assert.equal(tr.profile.inTower, true, 'TD AGI activates automatically when STATE.run.side === tower');
+    assert.equal(tr.profile.role, 'crab', 'TD AGI detects solo role crab');
+    assert.equal(tr.best.id, 'td_compound', 'TD AGI ranks early-wave endless scaler td_compound #1');
+    assert.ok(tr.results[0].reasons.includes('Breaks Building'), 'TD AGI flags td_wipe with Breaks Building');
+    assert.ok(tr.results[1].reasons.includes('No RIIR'), 'TD AGI flags dead bench with No RIIR');
+
+    // Early wave Drinks: cheap 40G `lemon` (Gold Snowball) & 60G `volt` beat unaffordable/sipped `goji`
+    tr = tdAdvApi.evaluatePicks('drink', [
+      { id: 'volt', n: 0, price: 60, poor: false },
+      { id: 'lemon', n: 0, price: 40, poor: false },
+      { id: 'goji', n: 2, price: 98, poor: true },
+    ], { shop: true });
+    assert.equal(tr.best.id, 'lemon', 'TD early-wave Drinks recommends 40G lemon Gold Snowball #1');
+    assert.equal(tr.results[2].affordable, false, 'TD Drinks marks 98G goji unaffordable at 90G');
+
+    // Late wave (wave 22) + Online Co-op Priest (with `TOWER.now = null`!): detects Priest via `ONLINE_STATE.room.seats`, favors `cooler` (+Team Shared) over `chair`, and prefers `volt` over late `lemon`!
+    tdTowerCtrl.now = null;
+    tdOnline.room = { mode: 'tower', seats: [{ cls: 'priest' }] };
+    tdRun.wave = 22;
+    tdRun.gold = 200;
+    const coopRelicRes = tdAdvApi.evaluatePicks('relic', ['chair', 'intern', 'cooler']);
+    assert.equal(coopRelicRes.profile.role, 'priest', 'Online Co-op TD detects priest role from ONLINE_STATE.room.seats when TOWER.now is null');
+    assert.equal(coopRelicRes.best.id, 'cooler', 'Co-op TD ranks Team Shared cooler #1 over chair & intern');
+    assert.ok(coopRelicRes.results[2].reasons.includes('Team Shared'), 'Co-op TD credits cooler with Team Shared');
+
+    const lateDrinks = tdAdvApi.evaluatePicks('drink', [
+      { id: 'volt', n: 0, price: 60, poor: false },
+      { id: 'lemon', n: 0, price: 40, poor: false },
+      { id: 'soda', n: 0, price: 60, poor: false },
+    ], { shop: true });
+    assert.equal(lateDrinks.best.id, 'volt', 'Late-wave Priest TD prefers volt energy regen over late lemon & attack soda');
+
+    // Multi-level TD Upgrades: `macro` (-1 Cost 1->0) outscores basic `println`, and capped `cr_flow` (up=2 >= most=2) scores Max Level (5)!
+    const tdUpRes = tdAdvApi.evaluatePicks('upgrade', [
+      { id: 'println', up: 0 },
+      { id: 'macro', up: 0 },
+      { id: 'cr_flow', up: 2 },
+    ]);
+    assert.equal(tdUpRes.best.id, 'macro', 'TD Upgrade ranks -1 Cost macro #1 over basic println & capped cr_flow');
+    assert.ok(tdUpRes.results[1].reasons.includes('-1 Cost!'), 'TD Upgrade labels macro with -1 Cost!');
+    assert.equal(tdUpRes.results[2].score, 5, 'TD Upgrade scores max-level cr_flow (2/2) as 5');
+    assert.equal(tdUpRes.results[2].tag, 'Max Level', 'TD Upgrade labels capped cr_flow as Max Level');
+
+    // TD Remove: recommends deleting `println` starter over upgraded core `td_compound` (+2)
+    const tdRmRes = tdAdvApi.evaluatePicks('remove', [
+      { id: 'td_compound', up: 2 },
+      { id: 'println', up: 0 },
+    ]);
+    assert.equal(tdRmRes.best.id, 'println', 'TD Remove deletes basic starter println over +2 td_compound');
+
+    // TD Mixed Vending: ranks cards & cheap 30G upgrade / 15G remove services independently
+    const tdShopRes = tdAdvApi.evaluatePicks('mixed', [
+      { kind: 'card', id: 'td_fire', price: 70, poor: false },
+      { kind: 'card', id: 'td_wipe', price: 60, poor: false },
+      { kind: 'service', id: 'shop_upgrade', price: 30, poor: false },
+      { kind: 'service', id: 'shop_remove', price: 15, poor: false },
+    ], { shop: true });
+    assert.equal(tdShopRes.results[0].rank, 1, 'TD Vending crowns td_fire #1 on card shelf');
+    assert.ok(tdShopRes.results[2].rank === 1 || tdShopRes.results[3].rank === 1, 'TD Vending crowns best cheap service #1 on counter');
+
+    // All overpriced drinks recommend LEAVE (`Save Gold`)
+    tdRun.gold = 300;
+    const overpricedDrinks = tdAdvApi.evaluatePicks('drink', [
+      { id: 'goji', n: 5, price: 268, poor: false },
+      { id: 'herbal', n: 5, price: 242, poor: false },
+    ], { shop: true });
+    assert.equal(overpricedDrinks.recommendSkip, true, 'TD Drinks recommends LEAVE when all remaining drinks are heavily overpriced (x5)');
+    assert.equal(overpricedDrinks.skipReason, 'Save Gold', 'labels overpriced Drinks skip as Save Gold');
+
+    // Live TD board telemetry: 0 ammo turrets penalizes `td_refill` (`No Ammo Guns`), heavy turret (`silo`) boosts `pr_holy` (`3x Heavy Gun`),
+    // ruins boost `pr_raise` (`Fix Ruins`), high-stack `td_inc` (`n: 12`) is protected from Remove (`High Stacks +12`),
+    // and duplicate Co-op Team-Shared relic (`cooler`) in shop is penalized (`Owned (+60G Loss)`)!
+    tdOnline.room = null;
+    tdTowerCtrl.now = {
+      s: {
+        n: 8,
+        gold: 180,
+        guns: true,
+        home: { hp: 500, max: 500 },
+        p: { role: 'priest', hp: 66, max: 66, packs: [] },
+        all: [{ packs: [] }, { packs: ['cooler'] }],
+        builds: [
+          { kind: 'silo', hp: 260, max: 260 },
+          { kind: 'laser', hp: 80, max: 100 },
+          { kind: 'drill', hp: 80, max: 80 },
+          { kind: 'drill', hp: 80, max: 80 },
+          { kind: 'compiler', hp: 100, max: 100 },
+          { kind: 'fab', hp: 100, max: 100 },
+        ],
+        ruins: [{ kind: 'printer' }, { kind: 'coil' }],
+      },
+    };
+    tdRun.wave = 8;
+    tdRun.gold = 180;
+    const boardCards = tdAdvApi.evaluatePicks('card', [{ id: 'td_refill' }, { id: 'pr_holy' }, { id: 'pr_raise' }, { id: 'td_crunch' }]);
+    assert.ok(boardCards.results[0].reasons.includes('No Ammo Guns'), 'TD board-aware AGI penalizes td_refill when only electric/silo turrets exist');
+    assert.ok(boardCards.results[1].reasons.includes('3x Heavy Gun'), 'TD board-aware AGI boosts pr_holy when silo/laser heavy turret exists');
+    assert.ok(boardCards.results[2].reasons.includes('Fix Ruins'), 'TD board-aware AGI boosts pr_raise when 2+ ruins exist');
+    assert.ok(boardCards.results[3].reasons.includes('Big Factory'), 'TD board-aware AGI boosts td_crunch with 4+ factory buildings');
+
+    const stackedRm = tdAdvApi.evaluatePicks('remove', [
+      { id: 'td_inc', up: 0, n: 12 },
+      { id: 'println', up: 0, n: 0 },
+    ]);
+    assert.equal(stackedRm.best.id, 'println', 'TD Remove protects high-stack td_inc (n=12) over starter println');
+    assert.ok(stackedRm.results[0].reasons.includes('High Stacks +12'), 'TD Remove labels high-stack td_inc with High Stacks +12');
+
+    const dupSharedShop = tdAdvApi.evaluatePicks('relic', [
+      { id: 'cooler', price: 120, poor: false },
+      { id: 'ssd', price: 120, poor: false },
+    ], { shop: true });
+    assert.equal(dupSharedShop.best.id, 'ssd', 'TD Shop avoids buying duplicate teammate-owned shared relic cooler (120G for +60G loss)');
+    assert.ok(dupSharedShop.results[0].reasons.includes('Owned (+60G Loss)'), 'TD Shop labels duplicate shared relic as Owned (+60G Loss)');
+  }
+
+  // V19 Multi-select Vending inline bench (`.on` already-selected card skipped cleanly so `#1` moves to NEXT best card, preserving modalDeck index!)
+  const msCard0 = { disabled: false, classList: mkClassList('card on'), getAttribute: a => (a === 'data-id' ? 'println' : ''), querySelector: () => null };
+  const msCard1 = { disabled: false, classList: mkClassList('card'), getAttribute: a => (a === 'data-id' ? 'td_inc' : ''), querySelector: () => null };
+  const msBenchModal = {
+    hidden: false, style: {}, classList: mkClassList('modal vend picking'),
+    querySelector: sel =>
+      sel === 'section.bench'
+        ? {
+            querySelector: s => (s === 'h3' ? { textContent: '挑几张牌删掉' } : s === 'button.go' ? { textContent: '删牌' } : null),
+            querySelectorAll: s => (s === 'button.card[data-id]' ? [msCard0, msCard1] : []),
+          }
+        : null,
+    querySelectorAll: () => [],
+  };
+  const msScan = scanActiveChoices(mkDoc([msBenchModal]), new Map(), null, null, {
+    name: 'Vending',
+    props: { run: { deck: [{ id: 'println', up: 0, n: 0 }, { id: 'td_inc', up: 2, n: 15 }] } },
+  });
+  assert.equal(msScan?.kind, 'remove', 'V19 multi-select Vending shredder matches 挑几张牌删掉');
+  assert.deepEqual(msScan?.entries.map(e => `${e.id}:${e.up}:${e.n}:${e.slotIndex}`), ['td_inc:2:15:1'], 'V19 multi-select Vending skips .on selected card and preserves exact modalDeck index & n stacks');
 
   const parcelLot = {
     disabled: false,
@@ -2024,6 +2266,6 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   advState.world.s.foes = [];
   advState.wv = null;
 
-  console.log('  [PASS] all 332 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / V18 / V19 / Anti-Bloat Skip) assertions passed!');
+  console.log('  [PASS] all 365 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / V18 / V19 Tower Defense / Anti-Bloat Skip) assertions passed!');
 }
 }

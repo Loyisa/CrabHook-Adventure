@@ -64,6 +64,7 @@ const V19_ONLY_SYMS = new Set([
   'TD_HIT_FOE',
   'TD_CALL_WAVE',
   'TD_DECK_ALL',
+  'TD_REBUILD',
 ]);
 const DARK_ONLY_SYMS = new Set(['KEY_DARK', 'KEY_DARK_NG', 'KEY_DARK_RAW', 'DARK', 'setSceneDark']);
 const ONLINE_ONLY_SYMS = new Set(['ONLINE_STATE']);
@@ -88,23 +89,24 @@ if (v19IndexPath && fs.existsSync(v19IndexPath) && fs.existsSync(v19GamePath)) {
   const rawV19 = fs.readFileSync(v19GamePath, 'utf8');
   const { code: patched, symbols } = patchGameCode(rawV19, 'https://cubk.cn/rust-adventure/js/');
   const missing = Object.entries(symbols).filter(([, v]) => !v).map(([k]) => k);
-  assert.deepEqual(missing, [], `all 75 symbols extracted cleanly from v19 game-CdltrKLI.js (missing: ${missing})`);
+  assert.deepEqual(missing, [], `all 76 symbols extracted cleanly from v19 game-CdltrKLI.js (missing: ${missing})`);
   assert.ok(
     symbols.ACH_ALL && symbols.ACH_MAP && symbols.ACH_MAP2 && symbols.ACH_MAP3 && symbols.ACH_MAP4 && symbols.ACH_MAP_OPS && symbols.ACH_MAP_TOWER,
     'v19 extracted 6-spread ACH_ALL and all 6 achievement maps including ACH_MAP_TOWER'
   );
   assert.ok(
-    symbols.KEY_TOWER && symbols.TOWER && symbols.TD_CARD_STATS && symbols.TD_RELIC_POOL && symbols.TD_BUILDS && symbols.TD_ADD_RELIC && symbols.TD_HIT_FOE && symbols.TD_CALL_WAVE && symbols.TD_DECK_ALL,
-    'v19 extracted all Tower Defense runtime symbols'
+    symbols.KEY_TOWER && symbols.TOWER && symbols.TD_CARD_STATS && symbols.TD_RELIC_POOL && symbols.TD_BUILDS && symbols.TD_ADD_RELIC && symbols.TD_HIT_FOE && symbols.TD_CALL_WAVE && symbols.TD_DECK_ALL && symbols.TD_REBUILD,
+    'v19 extracted all Tower Defense runtime symbols including TD_REBUILD'
   );
   assert.ok(patched.includes('window.__CHA__?._tdGod?.('), 'v19 patched TD home/hero God Mode guards');
+  assert.ok((patched.match(/window\.__CHA__\?\._tdGod\?\.\(/g) || []).length >= 5, 'v19 patched all 5 TD God Mode guards (home/hero/lift/thief/tax)');
   assert.ok(patched.includes('window.__CHA__?._tdDmg'), 'v19 patched TD damage/OneShot guard');
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v19 WebSocket routed through tagged isolation wrapper');
   assert.ok(patched.includes('window.__CHA__._removeItem('), 'v19 localStorage.removeItem routed through tagged isolation wrapper');
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v19');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v19.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v19 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V19 game-CdltrKLI.js (Tower Defense & 3D Rig): 75/75 symbols extracted, TD guards patched, 0 syntax errors');
+  console.log('  [PASS] V19 game-CdltrKLI.js (Tower Defense & 3D Rig): 76/76 symbols extracted, 6 TD guards patched, 0 syntax errors');
 }
 
 if (v18IndexPath && fs.existsSync(v18IndexPath) && fs.existsSync(v18GamePath)) {

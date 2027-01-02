@@ -683,6 +683,7 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
         { k: 3, kind: 'reactor', hp: 200, max: 360, stun: 0, inv: {} },
         { k: 4, kind: 'cart', hp: 40, max: 80, stun: 0, inv: {} },
       ],
+      ruins: [{ kind: 'printer', x: 20, z: 20 }],
       foes: [
         { k: 1, id: 'bombcart', hp: 100, iron: 15, revive: true, dead: false, stop: 0, ally: 0 },
         { k: 2, id: 'mate', hp: 50, iron: 0, dead: false, stop: 0, ally: 20 },
@@ -731,6 +732,12 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
         TD_HIT_FOE: (_s, f, dmg) => { f.hp = Math.max(0, f.hp - dmg); if (f.hp <= 0) f.dead = true; },
         TD_CALL_WAVE: s => { tdCalledWave++; s.next = 0; return true; },
         TD_DECK_ALL: s => [...s.p.hand, ...s.p.draw, ...s.p.done, ...s.p.gone],
+        TD_REBUILD: (s, pay) => {
+          if (pay || !s.ruins.length) return false;
+          const r = s.ruins.pop();
+          s.builds.push({ k: 99, kind: r.kind, hp: 70, max: 70, stun: 0, inv: {} });
+          return true;
+        },
         SPEEDS: [1],
         saveMeta: () => {},
         hud: () => {},
@@ -781,7 +788,9 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     assert.equal(tdSim.p.ult, 0, 'TD refillEnergy resets ult CD');
     assert.equal(tdApi.tdAddMats(5000), true, 'TD tdAddMats adds all 5 factory materials');
     assert.equal(tdSim.stock.chip, 5005, 'TD tdAddMats incremented chip stock');
-    assert.equal(tdApi.tdRepairAndRefill(), true, 'TD tdRepairAndRefill repairs home/buildings and refills optimal ammo/fuel');
+    assert.equal(tdApi.tdRepairAndRefill(), true, 'TD tdRepairAndRefill repairs home/buildings, rebuilds ruins, and refills optimal ammo/fuel');
+    assert.equal(tdSim.ruins.length, 0, 'TD tdRepairAndRefill rebuilt ruined printer for free via TD_REBUILD');
+    assert.equal(tdSim.builds.at(-1).inv.bin, 24, 'TD tdRepairAndRefill immediately refilled ammo on rebuilt printer');
     assert.equal(tdSim.home.hp, 500, 'TD tdRepairAndRefill restored server HP');
     assert.equal(tdSim.builds[0].inv.bin, 24, 'TD tdRepairAndRefill prioritizes bin (2x dmg) for printer');
     assert.equal(tdSim.builds[1].inv.log, 24, 'TD tdRepairAndRefill refills log for genset');
@@ -840,6 +849,6 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     assert.equal(tdMeta.tower, undefined, 'resetMetaSave deletes META.tower');
   }
 
-  console.log('  [PASS] all 185 functional bridge, Dark Mode lighting, Ch3/Ops/Ch4/V16/V17/V19 Tower Defense & auto-resume assertions passed!');
+  console.log('  [PASS] all 187 functional bridge, Dark Mode lighting, Ch3/Ops/Ch4/V16/V17/V19 Tower Defense & auto-resume assertions passed!');
 }
 }

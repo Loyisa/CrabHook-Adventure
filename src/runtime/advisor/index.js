@@ -6,9 +6,20 @@ import { scoreCardPick } from './cardPick.js';
 import { scoreRelicPick } from './relics.js';
 import { scoreCardUpgrade, scoreCardRemove, scoreCardCopy } from './upgradeRemove.js';
 import { scoreRouteChoice, scoreEventChoice, scoreShopService, evaluateForgeResult } from './events.js';
+import {
+  analyzeTowerProfile,
+  scoreTowerCardPick,
+  scoreTowerRelic,
+  scoreTowerDrink,
+  scoreTowerUpgrade,
+  scoreTowerRemove,
+  scoreTowerShopService,
+  evaluateTowerChoices,
+} from './tower.js';
 
 export {
   analyzeRunProfile,
+  analyzeTowerProfile,
   getCardSkipThreshold,
   scoreCardPick,
   scoreRelicPick,
@@ -19,9 +30,19 @@ export {
   scoreEventChoice,
   scoreShopService,
   evaluateForgeResult,
+  scoreTowerCardPick,
+  scoreTowerRelic,
+  scoreTowerDrink,
+  scoreTowerUpgrade,
+  scoreTowerRemove,
+  scoreTowerShopService,
+  evaluateTowerChoices,
 };
 
 export function evaluateChoices(H, S, kind, items, opts = {}) {
+  if (S?.STATE?.run?.side === 'tower') {
+    return evaluateTowerChoices(H, S, kind, items, opts);
+  }
   const profile = analyzeRunProfile(H, S);
   const scored = (items || []).map((item, index) => {
     const itemKind = item?.kind || (kind === 'mixed' ? 'card' : kind);

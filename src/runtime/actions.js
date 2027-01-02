@@ -69,6 +69,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     TD_HIT_FOE,
     TD_CALL_WAVE,
     TD_DECK_ALL,
+    TD_REBUILD,
     DARK,
     LOCALE_TR,
   } = S;
@@ -113,14 +114,19 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       if (!top) return null;
       return { name: top.view?.__name || '', props: top.props || null };
     },
-    getDeckSnapshot: () =>
-      (STATE?.run?.deck || []).map(c => ({
+    getDeckSnapshot: () => {
+      const inTower = isTowerRun();
+      return (STATE?.run?.deck || []).map(c => ({
         id: c.id,
-        up: !!c.up,
+        up: typeof c.up === 'number' ? c.up : !!c.up,
+        n: c.n || 0,
         bugs: Array.isArray(c.bugs) ? c.bugs : [],
         wear: c.wear,
-        canUp: !!(CARDS?.[c.id]?.up && !c.up),
-      })),
+        canUp: inTower
+          ? (+c.up || 0) < (TD_CARD_STATS?.[c.id]?.most ?? 99)
+          : !!(CARDS?.[c.id]?.up && !c.up),
+      }));
+    },
 
     async resumeRun(mode) {
       const key =
@@ -320,7 +326,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
           slots[`A${idx + 1}`] = {
             kind: 'card',
             id: c.id,
-            up: !!c.up,
+            up: typeof c.up === 'number' ? c.up : !!c.up,
             bugs: Array.isArray(c.bugs) ? c.bugs : [],
             price,
             poor: gold < price,
@@ -831,6 +837,11 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       if (isOnlineMode(S)) return false;
       const td = getTd();
       if (!td || td.over) return false;
+      if (typeof TD_REBUILD === 'function' && Array.isArray(td.ruins)) {
+        for (let i = 0; i < 40 && td.ruins.length; i++) {
+          if (!TD_REBUILD(td, false)) break;
+        }
+      }
       if (td.p) {
         td.p.hp = td.p.max;
         td.p.down = 0;

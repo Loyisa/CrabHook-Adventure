@@ -127,7 +127,7 @@ const CHOICE_MATCHERS = [
   ['ev_paper_max', /坐一会儿.*最大生命增加\s*5\s*点|\bsit a while\b|\bgain 5 max hp\b/i, ['坐一会儿', '最大生命增加 5 点']],
   ['ev_paper_gold', /赶时间.*35\s*金币|\bin a hurry\b|\bhands you 35 gold\b/i, ['赶时间', '它塞给你 35 金币，让你下次再来']],
   ['ev_nop', /什么都不发生|\bnothing happens\b/i, ['什么都不发生']],
-  ['camp_up', /CREATE INDEX|磨刀|升级一张牌|\bsharpen the blade\b|\bupgrade a card\b|\bchoose a card to upgrade\b/i, ['CREATE INDEX', '磨刀', '升级一张牌', '挑一张牌升级']],
+  ['camp_up', /CREATE INDEX|磨刀|升级一张牌|\bsharpen the blade\b|\bupgrade a card\b|\bchoose a card to upgrade\b/i, ['CREATE INDEX', '磨刀', '升级一张牌', '挑一张牌升级', '升级一张牌，只能做一次']],
 ];
 
 const SHOP_REMOVE_RE = /git rm|碎纸机删掉一张牌|删掉一张牌|删牌|\bremove a card\b|\bremoving a card\b|\bshred(?:der)?\b/i;
@@ -273,7 +273,7 @@ function matchForgePromptId(text, m = DEFAULT_MATCHERS) {
 }
 
 function extractRelicId(el, nameToId) {
-  const badge = el.querySelector?.('.relic');
+  const badge = el.querySelector?.('.relic') || el.querySelector?.('.parcel');
   const bg = badge?.style?.backgroundImage || badge?.getAttribute?.('style') || '';
   const urlM = bg.match(/relics\/([a-z0-9_]+)\./i);
   if (urlM) return urlM[1];
@@ -324,7 +324,7 @@ function matchShopServiceId(el, m = DEFAULT_MATCHERS) {
 
 function hasBlockingOverlay(doc) {
   if (!doc || typeof doc.querySelector !== 'function') return false;
-  for (const sel of ['#settings', '#ad4', '#dead', '#board', '#home', '#sub']) {
+  for (const sel of ['#settings', '#ad4', '#dead', '#board', '#home', '#sub', '#inspect', '#blocks', '.unbox']) {
     const el = doc.querySelector(sel);
     if (el && !el.hidden && el.style?.display !== 'none') return true;
   }
@@ -529,16 +529,18 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
   //      backed by live `MODALS` / `STATE.world.s.stock` / `STATE.wv.hooks.stock()` / `STATE.run.lab` (`shopStock.slots`).
   //    - Legacy V4-V7 2D vending machine renders `.inside .slot` + `.ptag` prices.
   if (topModal.classList?.contains('vend')) {
-    if (topModal.classList.contains('watching')) return null;
+    if (topModal.classList.contains('watching') || topModal.classList.contains('drinks')) return null;
 
-    // 5a. V14 Inline Vending Upgrade / Remove Bench (`.modal.vend.picking section.bench`)
+    // 5a. V14 Inline Vending Bench & V19 3D `Rig` Modal (`.modal.vend.picking section.bench`)
     const vendBench = topModal.querySelector('section.bench');
     if (vendBench) {
       const h3Text = vendBench.querySelector('h3')?.textContent || '';
       const goText = vendBench.querySelector('button.go')?.textContent || '';
       const benchText = `${h3Text} ${goText}`;
-      const isShredder = m.shredder.test(benchText) || m.shopRemove.test(benchText);
-      const benchKind = isShredder ? 'remove' : 'upgrade';
+      const rigJob = modalName === 'Rig' ? modalProps?.job : '';
+      const isShredder = rigJob ? rigJob === 'rm' : (m.shredder.test(benchText) || m.shopRemove.test(benchText));
+      const isCopy = rigJob ? rigJob === 'copy' : (!isShredder && m.copy.test(benchText));
+      const benchKind = isShredder ? 'remove' : isCopy ? 'copy' : 'upgrade';
       const deckEl = vendBench.querySelector('.deck');
       const cardBtns = [...(deckEl || vendBench).querySelectorAll('button.card[data-id]')].filter(el => !el.disabled);
       if (cardBtns.length) {
@@ -1058,7 +1060,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
     const api = getApi();
     if (!api) return clear();
     const st = api.getState();
-    if (!st?.inRun || st.isSpectating) return clear();
+    if (!st?.inRun || st.isSpectating || st.inTower) return clear();
 
     if (st.inBattle) {
       benchState.modalEl = null;
@@ -1341,7 +1343,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
 
     if (bestScrollDir && !evalRes.recommendSkip && scrollRect) {
       const hint = document.createElement('div');
-      const actionLbl = detected.kind === 'remove' ? 'DEL' : 'UP';
+      const actionLbl = detected.kind === 'remove' ? 'DEL' : detected.kind === 'copy' ? 'COPY' : 'UP';
       hint.className = 'adv-pill ' + (detected.kind === 'remove' ? 'del' : 'best') + (bestScrollDir === 'ABOVE' ? ' inside' : '') + (mob ? ' mobile' : '');
       hint.style.left = Math.round(scrollRect.left + scrollRect.width / 2) + 'px';
       hint.style.top = Math.round(bestScrollDir === 'ABOVE' ? viewTop + 4 : viewBot - 6) + 'px';

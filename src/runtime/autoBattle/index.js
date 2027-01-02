@@ -179,7 +179,7 @@ export function createAutoBattle(H, S, env = {}) {
       return null;
     }
 
-    if (doc && doc.querySelector('.modal, #talk, #settings:not([hidden]), #ad4:not([hidden]), #dead:not([hidden]), #board:not([hidden]), #home:not([hidden])')) return null;
+    if (doc && doc.querySelector('.modal, #talk, #settings:not([hidden]), #ad4:not([hidden]), #dead:not([hidden]), #board:not([hidden]), #home:not([hidden]), #inspect:not([hidden])')) return null;
 
     const currentTurn = rawB.far ? (rawB.base?.turn ?? rawB.turn ?? 0) : rawB.turn;
     const sameTurn = rawB === autoLastBattle && currentTurn === autoLastTurn;

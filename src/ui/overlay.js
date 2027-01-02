@@ -35,6 +35,8 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   const cardFilterEl = $s('#card-filter');
   const cardSelEl = $s('#card-sel');
   const relicSelEl = $s('#relic-sel');
+  const tdSecEl = $s('#td-sec');
+  let lastInTower = null;
   const advisorHud = createAdvisorHud({
     layerEl: $s('#adv-layer'),
     cfg,
@@ -119,7 +121,15 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   const updateWatermark = () => {
     const api = getApi();
     const st = api ? api.getState() : null;
-    if (st) syncOnlineLock(st.isOnline);
+    if (st) {
+      syncOnlineLock(st.isOnline);
+      const inTd = !!st.inTower;
+      if (inTd !== lastInTower) {
+        lastInTower = inTd;
+        tdSecEl?.classList.toggle('hidden', !inTd);
+        populateLists();
+      }
+    }
     wmEl.style.display = cfg.watermark ? 'block' : 'none';
     if (!cfg.watermark) return;
     if (!st) {
@@ -130,6 +140,13 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
     if (st.isOnline) parts.push('<span class="coop-tag">CO-OP</span>');
     parts.push(`${st.fps} fps`);
     if (st.inRun) {
+      if (st.inTower) {
+        parts.push(`Wave: ${st.wave}`);
+        if (st.homeHp != null) {
+          const srvCls = st.homeHp <= Math.max(1, (st.homeMaxHp || 1) * 0.25) ? ' class="hp-low"' : '';
+          parts.push(`Srv: <span${srvCls}>${st.homeHp}/${st.homeMaxHp}</span>`);
+        }
+      }
       const hpCls = st.hp <= Math.max(1, st.maxHp * 0.25) ? ' class="hp-low"' : '';
       parts.push(`HP: <span${hpCls}>${st.hp}/${st.maxHp}</span>`);
       parts.push(`Gold: ${st.gold}`);
@@ -263,6 +280,9 @@ export function mountOverlay({ hack, cfg, saveCfg, getApi, styleCss, version = '
   $s('#b-g10k').addEventListener('click', () => getApi()?.addGold(10000));
   $s('#b-g99k').addEventListener('click', () => getApi()?.setGold(99999));
   $s('#b-heal').addEventListener('click', () => getApi()?.fullHeal());
+  $s('#b-td-mats').addEventListener('click', () => getApi()?.tdAddMats(9999));
+  $s('#b-td-repair').addEventListener('click', () => getApi()?.tdRepairAndRefill());
+  $s('#b-td-wave').addEventListener('click', () => getApi()?.tdCallWave());
   $s('#b-map').addEventListener('click', () => getApi()?.revealMap());
   $s('#b-gates').addEventListener('click', () => getApi()?.unlockGates());
   $s('#b-services').addEventListener('click', () => getApi()?.resetWorldServices());

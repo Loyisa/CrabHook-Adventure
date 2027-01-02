@@ -1963,9 +1963,67 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   assert.ok(alamedaLiqRun.profile.liqSources >= 2, 'V18 Side Alameda credits built-in farm:1 into profile.liqSources');
   assert.ok(alamedaLiqRun.results[0].reasons.includes('Liq Payoff'), 'V18 Side Alameda scores lq_run with Liq Payoff instead of Low Liquidity');
 
+  // 9) V19 regressions: 3D `Rig` Copy modal, 3D `<canvas class="parcel">` relic box, `#inspect`/`#blocks`/`.unbox` blockers, `.drinks` exclusion, & once-per-campfire `upOnce`!
+  const rigCopyCard = { disabled: false, classList: mkClassList('card'), getAttribute: a => (a === 'data-id' ? 'zero_cost' : ''), querySelector: () => null };
+  const rigCopyModal = {
+    hidden: false, style: {}, classList: mkClassList('modal vend picking'),
+    querySelector: sel =>
+      sel === 'section.bench'
+        ? {
+            querySelector: s => (s === 'h3' ? { textContent: 'Copy which card?' } : s === 'button.go' ? { textContent: 'Copy' } : null),
+            querySelectorAll: s => (s === 'button.card[data-id]' ? [rigCopyCard] : []),
+          }
+        : null,
+    querySelectorAll: () => [],
+  };
+  assert.equal(scanActiveChoices(mkDoc([rigCopyModal]), new Map(), null, enHashTr)?.kind, 'copy', 'V19 3D Rig copy modal detected as copy via text');
+  assert.equal(
+    scanActiveChoices(mkDoc([rigCopyModal]), new Map(), null, null, { name: 'Rig', props: { job: 'copy' } })?.kind,
+    'copy',
+    'V19 3D Rig copy modal detected via MODALS Rig.props.job'
+  );
+  const drinksModal = {
+    hidden: false, style: {}, classList: mkClassList('modal vend drinks'),
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === 'button.hot:not(.key)' ? [{ disabled: false, getAttribute: () => 'goji' }] : []),
+  };
+  assert.equal(scanActiveChoices(mkDoc([drinksModal]), new Map()), null, 'V19 TD Drinks modal cleanly excluded from chapter vending scan');
+
+  const parcelLot = {
+    disabled: false,
+    classList: mkClassList('lot'),
+    querySelector: sel =>
+      sel === '.parcel'
+        ? { getAttribute: a => (a === 'data-tip-html' ? '<b>Solid State Drive</b>' : '') }
+        : sel === '.note b i, .price'
+          ? { textContent: '120' }
+          : null,
+  };
+  const parcelShopModal = {
+    hidden: false, style: {}, classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === 'button.lot:not(.sold)' ? [parcelLot] : []),
+  };
+  const parcelScan = scanActiveChoices(mkDoc([parcelShopModal]), new Map([['Solid State Drive', 'ssd']]));
+  assert.deepEqual(parcelScan?.entries.map(e => `${e.kind}:${e.id}:${e.price}`), ['relic:ssd:120'], 'V19 3D <canvas class="parcel"> relic box extracted cleanly in Shop');
+
+  for (const sel of ['#inspect', '#blocks', '.unbox']) {
+    const blockedDoc = {
+      querySelector: q => (q === sel ? { hidden: false, style: {} } : null),
+      querySelectorAll: q => (q === '.modal' ? [pyCampModal] : []),
+    };
+    assert.equal(scanActiveChoices(blockedDoc, new Map()), null, `V19 ${sel} overlay suppresses background Advisor pills`);
+  }
+
+  assert.deepEqual(
+    scanActiveChoices(mkDoc([mkEnChoiceModal(['CREATE INDEX 升级一张牌，只能做一次', 'VACUUM 回复 50% 的最大生命'])]), new Map())?.entries.map(e => e.id),
+    ['camp_up', 'camp_heal'],
+    'V19 once-per-campfire upOnce choice matches camp_up cleanly'
+  );
+
   advState.world.s.foes = [];
   advState.wv = null;
 
-  console.log('  [PASS] all 324 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / V18 / Anti-Bloat Skip) assertions passed!');
+  console.log('  [PASS] all 332 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / V18 / V19 / Anti-Bloat Skip) assertions passed!');
 }
 }

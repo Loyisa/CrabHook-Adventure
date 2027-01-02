@@ -291,6 +291,8 @@ export function installIsolation({
         child.id === 'watchbar' ||
         child.id === 'sub' ||
         child.id === 'veil' ||
+        child.id === 'blocks' ||
+        child.id === 'tower' ||
         child.classList?.contains('world') ||
         child.classList?.contains('battle') ||
         child.classList?.contains('story') ||

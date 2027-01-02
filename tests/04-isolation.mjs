@@ -143,6 +143,8 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   assert.equal(written.has('crab-save-4'), false, 'old module blocked from overwriting V16 Chapter 4 crab-save-4 save key');
   fakeLocalStore.setItem('crab-room-pub', 'corrupt');
   assert.equal(written.has('crab-room-pub'), false, 'old module blocked from overwriting V16 crab-room-pub lobby key');
+  fakeLocalStore.setItem('crab-tower', 'corrupt');
+  assert.equal(written.has('crab-tower'), false, 'old module blocked from overwriting V19 crab-tower save key');
   // V18 language switching (`phone-*.js` outside patched game chunk) writes `crab-lang` directly -> MUST NOT be blocked!
   fakeLocalStore.setItem('crab-lang', 'en');
   assert.equal(written.get('crab-lang'), 'en', 'V18 crab-lang language switch write is NOT blocked by storage isolation');
@@ -154,7 +156,7 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   iso.safeRemoveItem('crab-room');
   assert.equal(written.has('crab-room'), false, 'safeRemoveItem removes protected key when called by patched module');
 
-  // Verify cleanupOldDom cleans up V15 `#quick`, `#snow`, V16 `#cage4`, `#ad4`, `.slophost`, V17 `#home`, V18 `#watchbar`, `#sub`, `#veil`, `.tnote`, and body classes
+  // Verify cleanupOldDom cleans up V15-V19 DOM nodes (`#quick`..`#blocks`, `#tower`, `.tnote`) and body classes
   let quickRemoved = 0;
   let removedBodyClasses = [];
   const quickNode = { id: 'quick', remove() { quickRemoved++; } };
@@ -166,15 +168,17 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   const watchNode = { id: 'watchbar', remove() { quickRemoved++; } };
   const subNode = { id: 'sub', remove() { quickRemoved++; } };
   const veilNode = { id: 'veil', remove() { quickRemoved++; } };
+  const blocksNode = { id: 'blocks', remove() { quickRemoved++; } };
+  const towerNode = { id: 'tower', remove() { quickRemoved++; } };
   const tnoteNode = { id: '', classList: { contains: c => c === 'tnote' }, remove() { quickRemoved++; } };
   const keepNode = { id: 'crabhook-adv-root', remove() { quickRemoved -= 100; } };
   const origDocBody = fakeDoc.body;
   fakeDoc.body = {
-    children: [quickNode, snowNode, cageNode, adNode, homeNode, slopNode, watchNode, subNode, veilNode, tnoteNode, keepNode],
+    children: [quickNode, snowNode, cageNode, adNode, homeNode, slopNode, watchNode, subNode, veilNode, blocksNode, towerNode, tnoteNode, keepNode],
     classList: { remove: (...cls) => removedBodyClasses.push(...cls) },
   };
   iso.cleanupOldDom(false);
-  assert.equal(quickRemoved, 10, 'cleanupOldDom removes stale V15-V18 DOM nodes without touching overlay root');
+  assert.equal(quickRemoved, 12, 'cleanupOldDom removes stale V15-V19 DOM nodes including #blocks & #tower without touching overlay root');
   assert.ok(
     removedBodyClasses.includes('rush') && removedBodyClasses.includes('desk') && removedBodyClasses.includes('spectating'),
     'cleanupOldDom clears stale rush, desk, and V18 spectating classes from document.body'
@@ -182,6 +186,6 @@ console.log('\n=== 4. Audio, rAF & Storage Isolation Verification ===');
   fakeDoc.body = origDocBody;
   iso.restore();
 
-  console.log('  [PASS] all 39 audio, video, rAF & storage isolation assertions passed!');
+  console.log('  [PASS] all 40 audio, video, rAF & storage isolation assertions passed!');
 }
 }

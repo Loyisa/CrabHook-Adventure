@@ -81,7 +81,7 @@ label.chk input{appearance:none;-webkit-appearance:none;width:var(--chk);height:
 label.chk:hover input{background:var(--hov)}
 label.chk input:checked::after{content:"";position:absolute;left:31%;top:12%;width:26%;height:56%;border:solid #4296fa;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .sub{display:flex;flex-direction:column;gap:var(--gap);margin-left:18px;padding-left:8px;border-left:1px solid var(--bd)}
-.sub.hidden{display:none}
+.hidden,.sub.hidden{display:none}
 
 .sline{display:flex;align-items:center;gap:6px}
 .swrap{position:relative;width:var(--slw);height:var(--slh);flex-shrink:0;background:var(--bg);display:flex;align-items:center;touch-action:none}

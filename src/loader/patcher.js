@@ -150,8 +150,9 @@ export function extractGameSymbols(code) {
       )
     : null;
   const achMergeM = code.match(
-    /([A-Za-z0-9_$]+)=\{\.\.\.([A-Za-z0-9_$]+),\.\.\.([A-Za-z0-9_$]+),\.\.\.([A-Za-z0-9_$]+),\.\.\.([A-Za-z0-9_$]+),\.\.\.([A-Za-z0-9_$]+)\}/
+    /([A-Za-z0-9_$]+)=\{(\.\.\.[A-Za-z0-9_$]+(?:,\.\.\.[A-Za-z0-9_$]+){4,})\}/
   );
+  const achSpreads = achMergeM ? achMergeM[2].split(',').map(s => s.slice(3)) : [];
 
   return {
     BattleEngine: pick(/([A-Za-z0-9_$]+)=class\{constructor\(\{run:\w+,ids:\w+/),
@@ -178,11 +179,12 @@ export function extractGameSymbols(code) {
     codexCheck: codexM?.[1] || null,
     META: meta,
     ACH_ALL: achMergeM?.[1] || null,
-    ACH_MAP: pick(/([A-Za-z0-9_$]+)=\{react:\[/) || achMergeM?.[2] || null,
-    ACH_MAP2: pick(/([A-Za-z0-9_$]+)=\{ch2:\[/) || achMergeM?.[3] || null,
-    ACH_MAP3: pick(/([A-Za-z0-9_$]+)=\{ch3:\[/) || achMergeM?.[4] || null,
-    ACH_MAP4: pick(/([A-Za-z0-9_$]+)=\{ch4:\[/) || achMergeM?.[6] || null,
-    ACH_MAP_OPS: pick(/([A-Za-z0-9_$]+)=\{ops:\[/) || achMergeM?.[5] || null,
+    ACH_MAP: pick(/([A-Za-z0-9_$]+)=\{react:\[/) || achSpreads[0] || null,
+    ACH_MAP2: pick(/([A-Za-z0-9_$]+)=\{ch2:\[/) || achSpreads[1] || null,
+    ACH_MAP3: pick(/([A-Za-z0-9_$]+)=\{ch3:\[/) || achSpreads[2] || null,
+    ACH_MAP4: pick(/([A-Za-z0-9_$]+)=\{ch4:\[/) || achSpreads[4] || null,
+    ACH_MAP_OPS: pick(/([A-Za-z0-9_$]+)=\{ops:\[/) || achSpreads[3] || null,
+    ACH_MAP_TOWER: achSpreads[5] || null,
     GATES:
       pick(/\bGATES:\(\)=>([A-Za-z0-9_$]+)\b/) ||
       pick(/([A-Za-z0-9_$]+)\.forEach\(\w+=>\{\w+\.name=[A-Za-z0-9_$]+\.gates\[\w+\.id\]/),
@@ -204,6 +206,7 @@ export function extractGameSymbols(code) {
     KEY_DARK_RAW: pick(/([A-Za-z0-9_$]+)=`crab-dark-0`/),
     KEY_OPS: pick(/([A-Za-z0-9_$]+)=`crab-ops`/),
     KEY_RUSH: pick(/([A-Za-z0-9_$]+)=`crab-rush`/),
+    KEY_TOWER: pick(/([A-Za-z0-9_$]+)=`crab-tower`/),
     KEY_META: keyMeta,
     makeCard: pick(/this\.hand\.push\(([A-Za-z0-9_$]+)\(`d_todo`\)\)/),
     addRelic: pick(/([A-Za-z0-9_$]+)=\(\w+,\w+\)=>\{\w+\.relics\.includes\(\w+\)\|\|\w+\.relics\.push\(\w+\)/),
@@ -227,6 +230,14 @@ export function extractGameSymbols(code) {
     SIDE:
       pick(/\b([A-Za-z0-9_$]+)\s+as\s+side\b/) ||
       pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{(?:(?!function\(\w+,\w+\)\{).){0,300}?`prod`,void 0,3/),
+    TOWER: pick(/\b([A-Za-z0-9_$]+)\s+as\s+tower\b/),
+    TD_CARD_STATS: pick(/function [A-Za-z0-9_$]+\(\w+\)\{let \w+=([A-Za-z0-9_$]+)\[\w+\.id\],\w+=\+\w+\.up\|\|0/),
+    TD_RELIC_POOL: pick(/([A-Za-z0-9_$]+)=\[`keyboard`,`headphone`,`gitignore`,`bonus`,`weekly`,`coredump`/),
+    TD_BUILDS: pick(/([A-Za-z0-9_$]+)\.saw\.rate\*/),
+    TD_ADD_RELIC: pick(/function ([A-Za-z0-9_$]+)\(\w+,\w+\)\{let \w+=\w+\.p;if\([A-Za-z0-9_$]+\.has\(\w+\)&&[A-Za-z0-9_$]+\(\w+,\w+\)\)\w+\.gold\+=60/),
+    TD_HIT_FOE: pick(/function ([A-Za-z0-9_$]+)\(\w+,\w+,\w+,\{x:\w+,z:\w+,area:\w+,gun:\w+\}=\{\}\)/),
+    TD_CALL_WAVE: pick(/function ([A-Za-z0-9_$]+)\(\w+\)\{if\(\w+\.over\|\|\w+\.next<1\)return!1/),
+    TD_DECK_ALL: pick(/([A-Za-z0-9_$]+)=\w+=>\[\.\.\.\w+\.p\.hand,\.\.\.\w+\.p\.draw,\.\.\.\w+\.p\.done,\.\.\.\w+\.p\.gone\]/),
     DARK: pick(/([A-Za-z0-9_$]+)=function\(\w+,\w+\)\{let \w+=\w+=>[A-Za-z0-9_$]+\([A-Za-z0-9_$]+\.saved,\{where:[A-Za-z0-9_$]+\.region\[/),
     LOCALE_TR:
       pick(/\{title:([A-Za-z0-9_$]+)\([A-Za-z0-9_$]+\(`[^`]+`,\d+\)\),boot:\1\(/) ||
@@ -253,13 +264,27 @@ export function patchGameCode(rawCode, baseUrl) {
   code = code.replace(/new\s+(?:window\.)?Audio\s*\(/g, 'new window.__CHA__._Audio(');
   code = code.replace(/new\s+(?:window\.)?WebSocket\s*\(/g, 'new window.__CHA__._WebSocket(');
 
+  // V19 Tower Defense solo damage guards (zero-overhead no-ops on V1..V18 & Online Co-op)
+  code = code.replace(
+    /function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{if\(\3===`home`\)\{/,
+    'function $1($2,$3,$4,$5){if(window.__CHA__?._tdGod?.($2))return null;if($3===`home`){'
+  );
+  code = code.replace(
+    /function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+)\)\{let ([A-Za-z0-9_$]+)=\2\.p;if\(\5\.st\.anchor&&\5\.still>=1/,
+    'function $1($2,$3,$4){if(window.__CHA__?._tdGod?.($2))return{who:`you`,i:$2.p.i,n:0,blocked:Math.round($3)};let $5=$2.p;if($5.st.anchor&&$5.still>=1'
+  );
+  code = code.replace(
+    /function ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),([A-Za-z0-9_$]+),(\{x:[A-Za-z0-9_$]+,z:[A-Za-z0-9_$]+,area:[A-Za-z0-9_$]+,gun:[A-Za-z0-9_$]+\}=\{\})\)\{/,
+    'function $1($2,$3,$4,$5){if(window.__CHA__?._tdDmg){$4=window.__CHA__._tdDmg($2,$3,$4);if($4<0)return{k:$3.k,n:0,kill:!1}}'
+  );
+
   // Inject compact symbol attachment call before launch export (split build) or boot IIFE (monolithic build)
   const entries = Object.entries(symbols).map(([k, v]) =>
     k === 'WORLD_RIG' ? `getWorldRig:${v ? `()=>${v}` : 'void 0'}` : `${k}:${v || 'void 0'}`
   );
   const attachStmt = `window.__CHA__?._attach({${entries.join(',')}})`;
 
-  const launchExportRe = /export\s*\{[A-Za-z0-9_$]+\s+as\s+launch\}/;
+  const launchExportRe = /export\s*\{[^}]*\bas\s+launch\b[^}]*\}/;
   const legacyBootRe = /\(\(e=\(\)=>[A-Za-z0-9_$]+\(!0\)\)=>[A-Za-z0-9_$]+\(e\)/;
 
   if (launchExportRe.test(code)) {

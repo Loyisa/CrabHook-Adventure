@@ -619,6 +619,227 @@ console.log('\n=== 3. Functional Bridge Hooks & Auto-Resume Verification ===');
     assert.deepEqual(v17Meta.achieved, ['react', 'ch2', 'ch3', 'ops', 'ch4'], 'V17 unlockAchievements populates all ACH_ALL entries');
   }
 
-  console.log('  [PASS] all 140 functional bridge, Dark Mode lighting, Ch3/Ops/Ch4/V16/V17 & auto-resume assertions passed!');
+  // V19 Tower Defense (`side: 'tower'`, getter-only `STATE.run`, `ENGINE.onframe`, `_tdGod`/`_tdDmg`, TD actions & Co-op lock!)
+  {
+    let tdSavedCount = 0;
+    let tdDealtCount = 0;
+    let tdResumed = null;
+    let tdCalledWave = 0;
+    const tdRemoved = [];
+    const tdMeta = { seen: [], achieved: [], wins: 0, tower: { best: 18, runs: 3 } };
+    const tdOnline = { room: null, eye: null };
+    const tdBuildsDef = {
+      printer: { ammo: { rust: 5, bin: 5 } },
+      genset: { burn: 4 },
+      reactor: { burn: 20, fuel: 'chip' },
+      cart: { fast: 11 },
+    };
+    const tdCardsAll = {
+      println: { id: 'println', name: 'println', cost: 1, rarity: 'common', school: 'neutral', up: { dmg: 9 } },
+      td_salvo: { id: 'td_salvo', ch: 'tower', name: 'Salvo', cost: 2, rarity: 'rare', school: 'tower' },
+      debt: { id: 'debt', type: 'junk', rarity: 'junk', cost: 0 },
+    };
+    const tdCardStats = {
+      println: { cost: 1, most: 99 },
+      td_salvo: { cost: 2, most: 5 },
+    };
+    const tdRelics = {
+      keyboard: { name: 'Keyboard', rarity: 'common' },
+      plush: { name: 'Plush', rarity: 'common' },
+      psu: { name: 'PSU', rarity: 'rare' },
+      bodhi: { name: 'Bodhi', rarity: 'common' },
+    };
+    const tdRelicPool = ['keyboard', 'plush', 'psu'];
+    const tdSim = {
+      n: 7,
+      next: 30,
+      over: false,
+      serial: 10,
+      gold: 120,
+      queue: [{ id: 'html5' }],
+      home: { hp: 320.4, max: 500 },
+      stock: { rust: 100, si: 50, log: 20, bin: 10, chip: 5 },
+      p: {
+        i: 0,
+        hp: 42.3,
+        max: 78,
+        down: 2,
+        safe: 0,
+        block: 0,
+        blockT: 0,
+        energy: 2,
+        ult: 35,
+        dashCd: 1.8,
+        st: { free: 0 },
+        packs: [],
+        hand: [{ id: 'println', up: 0, uid: 1 }, { id: 'debt', up: 0, uid: 2 }],
+        draw: [{ id: 'td_salvo', up: 4 }],
+        done: [{ id: 'td_salvo', up: 5 }],
+        gone: [],
+      },
+      builds: [
+        { k: 1, kind: 'printer', hp: 30, max: 70, stun: 3, held: 1, inv: { rust: 2 } },
+        { k: 2, kind: 'genset', hp: 50, max: 100, stun: 0, inv: {} },
+        { k: 3, kind: 'reactor', hp: 200, max: 360, stun: 0, inv: {} },
+        { k: 4, kind: 'cart', hp: 40, max: 80, stun: 0, inv: {} },
+      ],
+      foes: [
+        { k: 1, id: 'bombcart', hp: 100, iron: 15, revive: true, dead: false, stop: 0, ally: 0 },
+        { k: 2, id: 'mate', hp: 50, iron: 0, dead: false, stop: 0, ally: 20 },
+      ],
+    };
+    const tdRunProxy = {
+      side: 'tower',
+      get wave() { return tdSim.n; },
+      get gold() { return tdSim.gold; },
+      get hp() { return tdSim.p.hp; },
+      get maxHp() { return tdSim.p.max; },
+      get relics() { return tdSim.p.packs; },
+      get deck() { return [...tdSim.p.hand, ...tdSim.p.draw, ...tdSim.p.done, ...tdSim.p.gone]; },
+    };
+    const tdState = { run: tdRunProxy, world: { s: {} }, wv: { unmount() {} }, bv: null };
+    const tdEngine = { fps: 60, onframe: null };
+    const tdCtrl = {
+      now: { s: tdSim, deal() { tdDealtCount++; } },
+      save() { tdSavedCount++; },
+      resume(saved) { tdResumed = saved; },
+    };
+    const tdH = {
+      _noAutoLoop: true,
+      _removeItem: k => tdRemoved.push(k),
+      cfg: { godMode: false, oneShot: false, infEnergy: false, dmgMult: 1, freezeFoes: false, speedMult: 1 },
+      _bind(api) { tdApi = api; },
+    };
+    let tdApi = null;
+    attachCrabHookBridge(
+      tdH,
+      {
+        CARDS: tdCardsAll,
+        RELICS: tdRelics,
+        STATE: tdState,
+        META: tdMeta,
+        ENGINE: tdEngine,
+        ONLINE_STATE: tdOnline,
+        ACH_MAP: { react: [] },
+        ACH_MAP_TOWER: { td_ten: [], td_bare: [] },
+        KEY_TOWER: 'crab-tower',
+        TOWER: tdCtrl,
+        TD_CARD_STATS: tdCardStats,
+        TD_RELIC_POOL: tdRelicPool,
+        TD_BUILDS: tdBuildsDef,
+        TD_ADD_RELIC: (s, id) => { s.p.packs.push(id); if (id === 'plush') { s.p.max += 20; s.p.hp += 20; } },
+        TD_HIT_FOE: (_s, f, dmg) => { f.hp = Math.max(0, f.hp - dmg); if (f.hp <= 0) f.dead = true; },
+        TD_CALL_WAVE: s => { tdCalledWave++; s.next = 0; return true; },
+        TD_DECK_ALL: s => [...s.p.hand, ...s.p.draw, ...s.p.done, ...s.p.gone],
+        SPEEDS: [1],
+        saveMeta: () => {},
+        hud: () => {},
+      },
+      env
+    );
+
+    // 1) State, stale `STATE.world` isolation, card/relic filtering
+    const stTd = tdApi.getState();
+    assert.equal(stTd.inTower, true, 'V19 getState reports inTower=true');
+    assert.equal(stTd.inWorld, false, 'V19 getState prevents stale STATE.world leak in Solo TD');
+    assert.equal(stTd.wave, 7, 'V19 getState exposes TD wave');
+    assert.equal(stTd.hp, 43, 'V19 getState rounds fractional TD hero HP cleanly');
+    assert.equal(stTd.homeHp, 321, 'V19 getState exposes rounded TD server HP');
+    assert.equal(stTd.achTotal, 3, 'V19 achTotal includes ACH_MAP_TOWER');
+    assert.deepEqual(tdApi.getCards().map(c => c.id), ['println', 'td_salvo'], 'V19 getCards filters to TD_CARD_STATS in TD');
+    assert.deepEqual(tdApi.getRelics().map(r => r.id), ['keyboard', 'plush', 'psu'], 'V19 getRelics filters to TD_RELIC_POOL in TD');
+    assert.equal(tdApi.revealMap(), false, 'V19 revealMap is disabled in TD despite stale STATE.world');
+
+    // Outside TD, `getCards()` excludes `ch: 'tower'` cards!
+    tdState.run = { hp: 70, maxHp: 75, gold: 50, deck: [], relics: [] };
+    assert.ok(!tdApi.getCards().some(c => c.id === 'td_salvo'), 'V19 getCards excludes ch:tower cards outside TD');
+    tdState.run = tdRunProxy;
+
+    // 2) Getter-only `STATE.run` actions work safely via `TOWER.now.s` without TypeError
+    tdApi.setHp(99);
+    assert.equal(tdSim.p.hp, 99, 'TD setHp mutates td.p.hp directly');
+    assert.equal(tdSim.p.max, 99, 'TD setHp raises td.p.max when needed');
+    tdApi.setMaxHp(120);
+    assert.equal(tdSim.p.max, 120, 'TD setMaxHp mutates td.p.max');
+    tdApi.setGold(500);
+    tdApi.addGold(250);
+    assert.equal(tdSim.gold, 750, 'TD setGold/addGold mutate td.gold directly');
+    assert.equal(tdApi.addCardToHand('td_salvo', true), true, 'TD addCardToHand pushes upgraded card to td.p.hand');
+    assert.equal(tdApi.addCardToDeck('println', false), true, 'TD addCardToDeck pushes card to td.p.done');
+    assert.equal(tdApi.purgeJunk(), 1, 'TD purgeJunk removes debt without mutating getter-only run.deck');
+    const upCnt = tdApi.upgradeAllDeck();
+    assert.ok(upCnt >= 2, 'TD upgradeAllDeck increments numeric card levels');
+    assert.equal(tdSim.p.draw[0].up, 5, 'TD upgradeAllDeck upgrades td_salvo 4 -> 5');
+    assert.equal(tdSim.p.done[0].up, 5, 'TD upgradeAllDeck respects TD_CARD_STATS most cap (5)');
+    assert.equal(tdApi.addRelic('bodhi'), false, 'TD addRelic rejects non-TD relic bodhi');
+    assert.equal(tdApi.addRelic('plush'), true, 'TD addRelic adds plush via TD_ADD_RELIC');
+    assert.equal(tdSim.p.max, 140, 'TD_ADD_RELIC applied plush +20 max HP side effect');
+    assert.equal(tdApi.unlockAllRelics(), 2, 'TD unlockAllRelics unlocks remaining TD_RELIC_POOL relics');
+    assert.equal(tdApi.addBlock(500), true, 'TD addBlock adds hero block');
+    assert.equal(tdApi.drawCards(1), true, 'TD drawCards draws from draw pile into hand');
+    assert.equal(tdApi.refillEnergy(), true, 'TD refillEnergy refills energy & resets ult/dash CDs');
+    assert.equal(tdSim.p.ult, 0, 'TD refillEnergy resets ult CD');
+    assert.equal(tdApi.tdAddMats(5000), true, 'TD tdAddMats adds all 5 factory materials');
+    assert.equal(tdSim.stock.chip, 5005, 'TD tdAddMats incremented chip stock');
+    assert.equal(tdApi.tdRepairAndRefill(), true, 'TD tdRepairAndRefill repairs home/buildings and refills optimal ammo/fuel');
+    assert.equal(tdSim.home.hp, 500, 'TD tdRepairAndRefill restored server HP');
+    assert.equal(tdSim.builds[0].inv.bin, 24, 'TD tdRepairAndRefill prioritizes bin (2x dmg) for printer');
+    assert.equal(tdSim.builds[1].inv.log, 24, 'TD tdRepairAndRefill refills log for genset');
+    assert.equal(tdSim.builds[2].inv.chip, 24, 'TD tdRepairAndRefill refills chip for reactor');
+    assert.equal(tdSim.builds[3].inv.chip, 24, 'TD tdRepairAndRefill refills chip for repair cart');
+    assert.equal(tdApi.tdCallWave(), true, 'TD tdCallWave triggers next wave early');
+    assert.equal(tdCalledWave, 1, 'TD_CALL_WAVE invoked once');
+
+    // 3) TD `ENGINE.onframe` wrapper & `_tdGod` / `_tdDmg` callbacks + Online Co-op lock!
+    let seenDt = 0;
+    tdEngine.onframe = (_t, dt) => { seenDt = dt; };
+    tdH.cfg.speedMult = 3;
+    tdH.cfg.godMode = true;
+    tdH.cfg.infEnergy = true;
+    tdH.cfg.freezeFoes = true;
+    tdH.cfg.oneShot = true;
+    tdSim.p.energy = 1;
+    tdSim.p.st.free = 0;
+    tdSim.builds[0].stun = 4;
+    tdEngine.onframe(10, 0.02);
+    assert.ok(Math.abs(seenDt - 0.06) < 1e-6, 'TD ENGINE.onframe scales dt by speedMult (0.02 * 3 = 0.06)');
+    assert.equal(tdSim.p.st.free, 1, 'TD infEnergy keeps td.p.st.free = 1');
+    assert.equal(tdSim.p.energy, 7, 'TD infEnergy refills max energy (6 + psu = 7)');
+    assert.equal(tdSim.builds[0].stun, 0, 'TD godMode clears building stun');
+    assert.ok(tdSim.foes[0].stop >= 0.25, 'TD freezeFoes stops hostile bombcart');
+    assert.equal(tdSim.foes[1].stop, 0, 'TD freezeFoes does NOT freeze allied mate crab');
+    assert.equal(tdH._tdGod(tdSim), true, 'TD _tdGod returns true when godMode enabled in solo');
+    assert.equal(tdH._tdDmg(tdSim, tdSim.foes[1], 10), -1, 'TD _tdDmg protects allied mate crab under godMode');
+    assert.ok(tdH._tdDmg(tdSim, tdSim.foes[0], 5) >= 10000, 'TD _tdDmg applies OneShot lethal damage to hostile foe');
+    assert.equal(tdSim.foes[0].iron, 0, 'TD _tdDmg strips bombcart invulnerability shield under OneShot');
+
+    // Instant Win clears queue and kills hostile foes while sparing allies
+    assert.equal(tdApi.instantWin(), true, 'TD instantWin clears wave');
+    assert.equal(tdSim.queue.length, 0, 'TD instantWin empties spawn queue');
+    assert.equal(tdSim.foes[0].dead, true, 'TD instantWin kills hostile bombcart');
+    assert.equal(tdSim.foes[1].dead, false, 'TD instantWin spares allied mate crab');
+
+    // Online Co-op TD locks ALL TD cheats & frame scaling cleanly!
+    tdOnline.room = { code: 'TOWER1' };
+    tdEngine.onframe(10, 0.02);
+    assert.ok(Math.abs(seenDt - 0.02) < 1e-6, 'Online Co-op TD bypasses ENGINE.onframe speedMult');
+    assert.equal(tdH._tdGod(tdSim), false, 'Online Co-op TD disables _tdGod');
+    assert.equal(tdH._tdDmg(tdSim, tdSim.foes[0], 10), 10, 'Online Co-op TD disables _tdDmg');
+    assert.equal(tdApi.tdAddMats(9999), false, 'Online Co-op TD blocks tdAddMats');
+    assert.equal(tdApi.tdRepairAndRefill(), false, 'Online Co-op TD blocks tdRepairAndRefill');
+    assert.equal(tdApi.tdCallWave(), false, 'Online Co-op TD blocks tdCallWave');
+    tdOnline.room = null;
+
+    // Save/Resume/Reset for `crab-tower` & `META.tower`
+    env.storage.setItem('crab-tower', JSON.stringify({ s: { v: 2, n: 12 }, ms: 5000 }));
+    await tdApi.resumeRun('tower');
+    assert.equal(tdResumed?.s?.n, 12, 'resumeRun(tower) restores crab-tower via TOWER.resume');
+    tdApi.resetRunSave();
+    assert.ok(tdRemoved.includes('crab-tower'), 'resetRunSave removes crab-tower via H._removeItem');
+    tdApi.resetMetaSave();
+    assert.equal(tdMeta.tower, undefined, 'resetMetaSave deletes META.tower');
+  }
+
+  console.log('  [PASS] all 185 functional bridge, Dark Mode lighting, Ch3/Ops/Ch4/V16/V17/V19 Tower Defense & auto-resume assertions passed!');
 }
 }

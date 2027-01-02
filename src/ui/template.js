@@ -87,6 +87,15 @@ export function renderOverlayHtml(styleCss, version = '') {
           <button class="btn" id="b-g99k">99K</button>
         </div>
 
+        <div id="td-sec" class="hidden">
+          <div class="sep">Tower Defense</div>
+          <div class="grid2">
+            <button class="btn" id="b-td-mats">+9999 Mats</button>
+            <button class="btn" id="b-td-repair">Repair &amp; Refill</button>
+          </div>
+          <button class="btn" id="b-td-wave">Call Next Wave</button>
+        </div>
+
         <div class="sep">Exploration</div>
         <label class="chk"><input type="checkbox" data-c="freezeFoes"><span>Freeze Foes (No Aggro)</span></label>
         <label class="chk"><input type="checkbox" data-c="infLight"><span>Infinite Flashlight</span></label>

@@ -88,6 +88,7 @@ function flushActiveRunSave() {
         else if (k === 'crab-dark') mode = 'dark';
         else if (k === 'crab-ops') mode = 'ops';
         else if (k === 'crab-rush') mode = 'rush';
+        else if (k === 'crab-tower') mode = 'tower';
         else if (k === 'crab-save-4') mode = 'ch4';
         else if (k === 'crab-save-3') mode = 'ch3';
         else if (k === 'crab-save-2') mode = 'ch2';

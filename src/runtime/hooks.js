@@ -318,6 +318,7 @@ export function installHooks(H, S) {
     ENGINE,
     STATE,
     DARK,
+    TOWER,
     hud,
     getWorldRig,
     WORLD_SKY,
@@ -569,7 +570,93 @@ export function installHooks(H, S) {
         return origPunch(v);
       };
     }
+
+    // --- V19 Tower Defense Solo Simulation Frame Hook (`godMode`, `infEnergy`, `freezeFoes`, `speedMult`) ---
+    if (!ENGINE._chaOnFrameHooked) {
+      const desc = Object.getOwnPropertyDescriptor(ENGINE, 'onframe');
+      if (!desc || desc.configurable) {
+        ENGINE._chaOnFrameHooked = true;
+        let rawOnFrame = ENGINE.onframe ?? null;
+        const applyTdPre = td => {
+          if (!td || td.over) return;
+          if (H.cfg.godMode) {
+            if (td.p) {
+              td.p.down = 0;
+              if (td.p.max > 0) td.p.hp = Math.max(td.p.hp, td.p.max);
+            }
+            if (td.home && td.home.max > 0) td.home.hp = Math.max(td.home.hp, td.home.max);
+            if (Array.isArray(td.builds)) {
+              for (const b of td.builds) {
+                if (!b) continue;
+                if (b.stun > 0) b.stun = 0;
+                if (b.held) b.held = 0;
+                if (b.max > 0 && b.hp < b.max) b.hp = b.max;
+              }
+            }
+          }
+          if (H.cfg.infEnergy && td.p) {
+            if (td.p.st) td.p.st.free = 1;
+            const maxE = 6 + (td.p.packs?.includes('psu') ? 1 : 0);
+            td.p.energy = Math.max(td.p.energy || 0, maxE);
+          }
+          if (H.cfg.freezeFoes && Array.isArray(td.foes)) {
+            for (const f of td.foes) {
+              if (f && !f.dead && !(f.ally > 0) && f.id !== 'mate') {
+                f.stop = Math.max(f.stop || 0, 0.25);
+              }
+            }
+          }
+        };
+        const wrapOnFrame = fn => {
+          if (typeof fn !== 'function') return fn;
+          return function (t, dt, ...rest) {
+            if (STATE?.run?.side === 'tower' && !isOnlineMode(S)) {
+              const td = TOWER?.now?.s;
+              applyTdPre(td);
+              const sp = Math.max(0.5, Math.min(5, Number(H.cfg.speedMult) || 1));
+              const effDt = sp !== 1 ? Math.min(0.26, dt * sp) : dt;
+              const res = fn.call(this, t, effDt, ...rest);
+              if (td && !td.over) {
+                if (H.cfg.infEnergy && td.p) {
+                  if (td.p.st) td.p.st.free = 1;
+                  const maxE = 6 + (td.p.packs?.includes('psu') ? 1 : 0);
+                  td.p.energy = Math.max(td.p.energy || 0, maxE);
+                }
+                if (H.cfg.godMode && td.home && td.home.max > 0) {
+                  td.home.hp = Math.max(td.home.hp, td.home.max);
+                }
+              }
+              return res;
+            }
+            return fn.call(this, t, dt, ...rest);
+          };
+        };
+        let wrappedOnFrame = wrapOnFrame(rawOnFrame);
+        Object.defineProperty(ENGINE, 'onframe', {
+          configurable: true,
+          enumerable: true,
+          get() { return wrappedOnFrame; },
+          set(fn) {
+            rawOnFrame = fn;
+            wrappedOnFrame = wrapOnFrame(fn);
+          },
+        });
+      }
+    }
   }
+
+  // V19 Tower Defense patched damage callbacks (`BX`/`zX` God Mode, `FX` OneShot / Damage Mult / ally protection)
+  H._tdGod = () => isCheatEnabled(H, S, 'godMode');
+  H._tdDmg = (_td, foe, dmg) => {
+    if (isOnlineMode(S) || !foe) return dmg;
+    if (foe.ally > 0 || foe.id === 'mate') return H.cfg.godMode ? -1 : dmg;
+    if (H.cfg.oneShot) {
+      foe.iron = 0;
+      return Math.max(dmg || 1, (foe.hp || 1) * 10 + 9999);
+    }
+    const mul = Number(H.cfg.dmgMult) || 1;
+    return mul > 1 ? dmg * mul : dmg;
+  };
   if (BattleView?.prototype?.red) {
     const origRed = BattleView.prototype.red;
     BattleView.prototype.red = function (v) {

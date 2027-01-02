@@ -101,12 +101,13 @@ if (v19IndexPath && fs.existsSync(v19IndexPath) && fs.existsSync(v19GamePath)) {
   assert.ok(patched.includes('window.__CHA__?._tdGod?.('), 'v19 patched TD home/hero God Mode guards');
   assert.ok((patched.match(/window\.__CHA__\?\._tdGod\?\.\(/g) || []).length >= 5, 'v19 patched all 5 TD God Mode guards (home/hero/lift/thief/tax)');
   assert.ok(patched.includes('window.__CHA__?._tdDmg'), 'v19 patched TD damage/OneShot guard');
+  assert.ok(/,s:[A-Za-z0-9_$]+,resume\(\)\{\},stop\(\)\{\}\}/.test(patched), 'v19 patched Online Co-op TD read-only STATE.wv.s capture');
   assert.ok(patched.includes('new window.__CHA__._WebSocket('), 'v19 WebSocket routed through tagged isolation wrapper');
   assert.ok(patched.includes('window.__CHA__._removeItem('), 'v19 localStorage.removeItem routed through tagged isolation wrapper');
   assert.ok(!patched.includes('.window.__CHA__'), 'no malformed member rewrite in v19');
   const mod = new vm.SourceTextModule(patched, { identifier: 'patched-game-v19.js' });
   assert.ok(mod.dependencySpecifiers.every(s => s.startsWith('https://')), `v19 static deps absolute: ${mod.dependencySpecifiers}`);
-  console.log('  [PASS] V19 game-CdltrKLI.js (Tower Defense & 3D Rig): 76/76 symbols extracted, 6 TD guards patched, 0 syntax errors');
+  console.log('  [PASS] V19 game-CdltrKLI.js (Tower Defense & 3D Rig): 76/76 symbols extracted, 6 TD guards + Co-op wv.s patched, 0 syntax errors');
 }
 
 if (v18IndexPath && fs.existsSync(v18IndexPath) && fs.existsSync(v18GamePath)) {

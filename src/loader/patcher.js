@@ -291,6 +291,11 @@ export function patchGameCode(rawCode, baseUrl) {
     /([A-Za-z0-9_$]+)\.tax&&([A-Za-z0-9_$]+)\.on===`home`&&([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),/,
     '$1.tax&&$2.on===`home`&&!window.__CHA__?._tdGod?.($4)&&$3($4,'
   );
+  // V19 Online Co-op Tower Defense read-only live state reference on `STATE.wv.s` (zero mutation; 100% Co-op safe)
+  code = code.replace(
+    /(let ([A-Za-z0-9_$]+)=await [A-Za-z0-9_$]+\(([A-Za-z0-9_$]+),\{live:[A-Za-z0-9_$]+,names:[A-Za-z0-9_$]+,reward:[A-Za-z0-9_$]+,shop:[A-Za-z0-9_$]+,drinks:[A-Za-z0-9_$]+,sync:[A-Za-z0-9_$]+\}\);if\([A-Za-z0-9_$]+!==[A-Za-z0-9_$]+\)return \2\.close\(\);([A-Za-z0-9_$]+)=\2,[A-Za-z0-9_$]+\.wv=\{unmount:[A-Za-z0-9_$]+,root:\4\.root)(,resume\(\)\{\},stop\(\)\{\}\})/,
+    '$1,s:$3$5'
+  );
 
   // Inject compact symbol attachment call before launch export (split build) or boot IIFE (monolithic build)
   const entries = Object.entries(symbols).map(([k, v]) =>

@@ -92,6 +92,15 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
   };
   const isTowerRun = () => STATE?.run?.side === 'tower';
   const getTd = () => (isTowerRun() ? (TOWER?.now?.s || null) : null);
+  const getReadOnlyTd = () => (isTowerRun() ? (TOWER?.now?.s || STATE?.wv?.s || null) : null);
+  const getActiveModalRun = () => {
+    if (!Array.isArray(MODALS)) return null;
+    for (let i = MODALS.length - 1; i >= 0; i--) {
+      const p = MODALS[i]?.props;
+      if (p?.run && (p.stock || p.run.side === 'tower')) return p.run;
+    }
+    return null;
+  };
   const saveTd = () => {
     try { TOWER?.save?.(); } catch {}
   };
@@ -115,8 +124,9 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       return { name: top.view?.__name || '', props: top.props || null };
     },
     getDeckSnapshot: () => {
-      const inTower = isTowerRun();
-      return (STATE?.run?.deck || []).map(c => ({
+      const r = getActiveModalRun() || STATE?.run;
+      const inTower = isTowerRun() || r?.side === 'tower';
+      return (r?.deck || []).map(c => ({
         id: c.id,
         up: typeof c.up === 'number' ? c.up : !!c.up,
         n: c.n || 0,
@@ -214,7 +224,7 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
       const r = STATE?.run;
       const b = STATE?.bv?.b;
       const inTower = r?.side === 'tower';
-      const td = inTower ? (TOWER?.now?.s || null) : null;
+      const td = getReadOnlyTd();
       const inBattle = !!(b && !b.over);
       const isOnline = isOnlineMode(S);
       const spectating = isSpectating(S);
@@ -298,10 +308,11 @@ export function createActions(H, S, { applySpeed, syncDarkMode, stepAutoBattle, 
     },
 
     getShopStock() {
-      const r = STATE?.run;
-      const modalStock = Array.isArray(MODALS)
-        ? [...MODALS].reverse().find(m => m?.props?.stock)?.props?.stock || null
+      const modalWithStock = Array.isArray(MODALS)
+        ? [...MODALS].reverse().find(m => m?.props?.stock) || null
         : null;
+      const modalStock = modalWithStock?.props?.stock || null;
+      const r = modalWithStock?.props?.run || STATE?.run;
       const hookStock =
         typeof STATE?.wv?.hooks?.stock === 'function' ? STATE.wv.hooks.stock() : null;
       const stock =

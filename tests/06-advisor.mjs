@@ -2208,6 +2208,231 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
     ], { shop: true });
     assert.equal(dupSharedShop.best.id, 'ssd', 'TD Shop avoids buying duplicate teammate-owned shared relic cooler (120G for +60G loss)');
     assert.ok(dupSharedShop.results[0].reasons.includes('Owned (+60G Loss)'), 'TD Shop labels duplicate shared relic as Owned (+60G Loss)');
+
+    // 10b) V19 TD Strategy Audit Fixes (#1-#9):
+    // #1 `pr_halo` (fixed from misspelled `pr_zone`), #2 Co-op `STATE.wv.s` read-only state capture when `TOWER.now === null`,
+    // #3 live `MODALS` Vending `props.run` sync, #5 non-self-counting `blockCards`/`allySources` + `ci` barracks,
+    // #6 exact `PI(e)` upgrade breakpoints & soft caps, #7 multi-hit `td_compound` / `cargo_run` / `td_wipe` / HP-cost / refresh buffs,
+    // #8 `ssd`+`espresso`, `J7` relic pricing, `bareRun` relics, `bonus`x`lemon` Co-op, & God Mode free PickRelic!
+    const coopTdModals = [];
+    const coopTdState = {
+      run: {
+        side: 'tower',
+        wave: 5,
+        gold: 180,
+        hp: 30,
+        maxHp: 66,
+        relics: ['keyboard', 'ssd'],
+        deck: [
+          { id: 'println', up: 0 },
+          { id: 't_double', up: 0 },
+          { id: 'tk_share', up: 0 },
+          { id: 'pr_pair', up: 0 },
+          { id: 'td_compound', up: 0 },
+          { id: 'pr_smite', up: 0 },
+          { id: 'td_scale', up: 0 },
+          { id: 'td_scale', up: 0 },
+        ],
+      },
+      wv: {
+        s: {
+          n: 5,
+          gold: 180,
+          guns: true,
+          home: { hp: 320, max: 500 },
+          p: { role: 'priest', hp: 30, max: 66, energy: 4, block: 12, packs: ['keyboard', 'ssd'], sips: { lemon: 1 } },
+          all: [{ packs: ['keyboard', 'ssd'] }, { packs: ['cooler'] }],
+          builds: [
+            { kind: 'ci', hp: 90, max: 100 },
+            { kind: 'laser', hp: 60, max: 100 },
+            { kind: 'drill', hp: 60, max: 100 },
+          ],
+          ruins: [{ kind: 'printer' }],
+        },
+      },
+    };
+    const coopTdOnline = { room: { mode: 'tower', seats: [{ cls: 'priest' }, { cls: 'crab' }] }, me: 0, eye: null };
+    const coopTdCardStats = {
+      ...tdCardStats,
+      pr_halo: { cost: 2, zone: 10, care: 4, most: 99 },
+      tk_share: { cost: 1, cover: 30, most: 99 },
+      t_double: { cost: 1, double: 1, up: { cost: 0 }, lv: { block: 5 }, most: 99 },
+      p_deploy: { cost: 2, power: 'deploy', v: 5, up: { v: 4 }, lv: { cost: -1 }, most: 2 },
+      td_inc: { cost: 1, way: 'arc', hit: 5, grow: 1, up: { hit: 8 }, most: 99 },
+      tk_standby: { cost: 2, power: 'standby', v: 50, up: { v: 75 }, most: 99 },
+      tk_anchor: { cost: 2, power: 'anchor', v: 25, up: { v: 35 }, most: 99 },
+      td_temp: { cost: 2, temp: 20, up: { temp: 30 }, most: 99 },
+      tk_wall: { cost: 1, wall: 3, up: { wall: 5 }, most: 99 },
+      td_fib: { cost: 2, way: 'arc', hit: 22, half: 1, most: 99 },
+      cargo_run: { cost: 1, way: 'arc', hit: 5, calm: 1, most: 99 },
+      td_wipe: { cost: 1, way: 'wreck', hit: 90, most: 99 },
+      asm: { cost: 2, way: 'boom', hit: 38, hp: 6, most: 99 },
+      td_scale: { cost: 1, scale: 8, most: 99 },
+      td_rollback: { cost: 1, home: 15, block: 10, most: 99 },
+      pr_smite: { cost: 1, power: 'smite', most: 99 },
+    };
+    const coopTdRelics = {
+      ...advRelics,
+      cooler: { rarity: 'rare', price: 150 },
+      chair: { rarity: 'common', price: 130 },
+      intern: { rarity: 'common', price: 120 },
+      bonus: { rarity: 'common', price: 80 },
+      ssd: { rarity: 'epic', price: 150 },
+      coredump: { rarity: 'common', price: 80 },
+    };
+    let coopTdApi = null;
+    const coopTdH = {
+      _noAutoLoop: true,
+      cfg: { godMode: false, infEnergy: false, agi: true },
+      _bind(api) { coopTdApi = api; },
+    };
+    attachCrabHookBridge(
+      coopTdH,
+      {
+        CARDS: {
+          ...tdAdvCards,
+          pr_halo: { id: 'pr_halo', ch: 'tower', type: 'skill', rarity: 'rare', school: 'own' },
+          tk_share: { id: 'tk_share', ch: 'tower', type: 'skill', rarity: 'rare', school: 'own' },
+          t_double: { id: 't_double', type: 'skill', rarity: 'rare', school: 'own' },
+          p_deploy: { id: 'p_deploy', ch: 'tower', type: 'power', rarity: 'epic', school: 'own' },
+          td_inc: { id: 'td_inc', ch: 'tower', type: 'attack', rarity: 'rare', school: 'own' },
+          td_fib: { id: 'td_fib', ch: 'tower', type: 'attack', rarity: 'rare', school: 'own' },
+          cargo_run: { id: 'cargo_run', type: 'attack', rarity: 'common', school: 'neutral' },
+          asm: { id: 'asm', type: 'attack', rarity: 'rare', school: 'unsafe' },
+          td_scale: { id: 'td_scale', ch: 'tower', type: 'skill', rarity: 'rare', school: 'own' },
+          td_rollback: { id: 'td_rollback', ch: 'tower', type: 'skill', rarity: 'rare', school: 'own' },
+          pr_smite: { id: 'pr_smite', ch: 'tower', type: 'power', rarity: 'epic', school: 'own' },
+        },
+        RELICS: coopTdRelics,
+        STATE: coopTdState,
+        MODALS: coopTdModals,
+        TOWER: { now: null },
+        TD_CARD_STATS: coopTdCardStats,
+        ONLINE_STATE: coopTdOnline,
+        SPEEDS: [1],
+      },
+      {
+        doc: { querySelectorAll: () => [] },
+        storage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        loc: { reload: () => {} },
+      }
+    );
+
+    // #2 Co-op `STATE.wv.s`: watermark gets live `homeHp`, and AGI gets live board + teammate `cooler` dedup even with `TOWER.now === null`!
+    const coopSt = coopTdApi.getState();
+    assert.equal(coopSt.homeHp, 320, 'Co-op TD getState() reads live homeHp from STATE.wv.s when TOWER.now is null');
+    assert.equal(coopSt.homeMaxHp, 500, 'Co-op TD getState() reads live homeMaxHp from STATE.wv.s');
+    const coopDup = coopTdApi.evaluatePicks('relic', [
+      { id: 'cooler', price: 150, poor: false },
+      { id: 'bonus', price: 80, poor: false },
+      { id: 'chair', price: 130, poor: false },
+    ], { shop: true });
+    assert.equal(coopDup.profile.hasBoardState, true, 'Co-op TD AGI reads live board state via STATE.wv.s');
+    assert.equal(coopDup.profile.ciCount, 1, 'Co-op TD AGI counts CI/CD barracks on board');
+    assert.equal(coopDup.profile.factoryCount, 2, 'Co-op TD AGI includes ci in factoryCount alongside drill');
+    assert.equal(coopDup.best.id, 'bonus', 'Co-op TD Shop picks Co-op bonus (+xLemon Mult) over duplicate teammate cooler & overpriced chair');
+    assert.ok(coopDup.results[0].reasons.includes('Owned (+60G Loss)'), 'Co-op TD Shop triggers Owned (+60G Loss) on teammate cooler via STATE.wv.s');
+    assert.ok(coopDup.results[2].reasons.includes('Overpriced'), 'TD Shop applies Overpriced penalty to 130G chair');
+
+    // #1 `pr_halo`, #5 non-self-counting `blockCards`/`allySources`, #7 synergies (`td_fib` 5x Compound, `cargo_run` 0E Trigger, `td_wipe` Wastes 2x, `asm` Low HP Risk, 3rd `td_scale` No Stack, `td_rollback` Heal Server)
+    const coopCards = coopTdApi.evaluatePicks('card', [
+      { id: 'pr_halo' },
+      { id: 'td_fib' },
+      { id: 'cargo_run' },
+      { id: 'td_wipe' },
+      { id: 'asm' },
+      { id: 'td_scale' },
+      { id: 'td_rollback' },
+      { id: 'pr_pair' },
+    ]);
+    assert.equal(coopCards.profile.blockCards, 0, 'tk_share (building cover) & t_double do NOT inflate player blockCards');
+    assert.equal(coopCards.profile.allyCards, 0, 'pr_pair does NOT self-count in allyCards');
+    assert.equal(coopCards.profile.allySources, 1, 'CI barracks contributes to allySources for pr_pair');
+    assert.ok(coopCards.results[0].score >= 88 && coopCards.results[0].reasons.includes('Heal Builds'), 'pr_halo (fixed ID) scores high with Priest Support + Heal Builds');
+    assert.ok(coopCards.results[1].reasons.includes('5x Compound'), 'td_fib gets 5x Compound synergy with td_compound');
+    assert.ok(coopCards.results[2].reasons.includes('0E Trigger'), 'cargo_run gets 0E Trigger synergy instead of Basic Starter penalty');
+    assert.ok(coopCards.results[3].reasons.includes('Wastes 2x'), 'td_wipe gets Wastes 2x anti-synergy with keyboard relic');
+    assert.ok(coopCards.results[4].reasons.includes('Low HP Risk'), 'asm gets Low HP Risk penalty at 30/66 HP');
+    assert.ok(coopCards.results[5].reasons.includes('No Stack'), '3rd td_scale gets refresh-buff No Stack penalty');
+    assert.ok(coopCards.results[6].reasons.includes('Heal Server'), 'td_rollback gets Heal Server boost at 320/500 server HP');
+    assert.ok(coopCards.results[7].reasons.includes('CI Barracks'), 'pr_pair recognizes board CI barracks as ally source');
+
+    // #5 Unreachable-dead-code fix: `t_double` remove hits `No Block`, and `pr_pair` remove hits `No Allies` once `ci` is gone!
+    coopTdState.wv.s.builds = [];
+    const rmDead = coopTdApi.evaluatePicks('remove', [
+      { id: 't_double', up: 0 },
+      { id: 'pr_pair', up: 0 },
+      { id: 'cargo_run', up: 0 },
+    ]);
+    assert.ok(rmDead.results[0].reasons.includes('No Block'), 't_double Remove triggers No Block when player has 0 player-block cards (even with tk_share)');
+    assert.ok(rmDead.results[1].reasons.includes('No Allies'), 'pr_pair Remove triggers No Allies when deck/board have 0 actual ally generators');
+    assert.ok(!rmDead.results[2].reasons.includes('Basic Starter'), 'cargo_run is NOT misclassified as a Basic Starter in TD Remove');
+
+    // #6 Exact `PI(e)` Upgrade formulas: `td_inc` Lv0 vs Lv1, `tk_standby` Lv4 & `tk_anchor` Lv9 soft caps, `p_deploy`, `macro` Lv1, `td_temp`, `tk_wall`, `t_double` Lv1, `pr_holy` Lv0 vs Lv1
+    const upAudit = coopTdApi.evaluatePicks('upgrade', [
+      { id: 'td_inc', up: 0, n: 15 },
+      { id: 'td_inc', up: 1, n: 0 },
+      { id: 'tk_standby', up: 4 },
+      { id: 'tk_anchor', up: 9 },
+      { id: 'p_deploy', up: 0 },
+      { id: 'macro', up: 1 },
+      { id: 'td_temp', up: 0 },
+      { id: 'tk_wall', up: 0 },
+      { id: 't_double', up: 1 },
+      { id: 'pr_holy', up: 0 },
+      { id: 'pr_holy', up: 1 },
+    ]);
+    assert.ok(!upAudit.results[0].reasons.includes('+1 Perm Grow'), 'td_inc Lv0->1 does NOT falsely claim +1 Perm Grow');
+    assert.ok(upAudit.results[1].reasons.includes('+1 Perm Grow'), 'td_inc Lv1->2 correctly awards +1 Perm Grow');
+    assert.ok(upAudit.results[1].score > upAudit.results[0].score, 'td_inc Lv1->2 outscores Lv0->1 even when Lv0 has 15 stacks (stacks are added after 1.3x)');
+    assert.equal(upAudit.results[2].score, 5, 'tk_standby at soft cap Lv4 (100%) scores 5');
+    assert.equal(upAudit.results[2].tag, 'Cap Reached', 'tk_standby Lv4 labeled Cap Reached');
+    assert.equal(upAudit.results[3].score, 5, 'tk_anchor at soft cap Lv9 (75%) scores 5');
+    assert.ok(upAudit.results[4].reasons.includes('5 -> 4 Plays'), 'p_deploy Lv0->1 gets 5 -> 4 Plays breakpoint');
+    assert.ok(upAudit.results[5].reasons.includes('2x Double Atk'), 'macro Lv1->2 gets 2x Double Atk breakpoint');
+    assert.ok(upAudit.results[6].reasons.includes('1.45x Gun Dmg'), 'td_temp gets 1.45x Gun Dmg scaling bonus');
+    assert.ok(upAudit.results[7].reasons.includes('1.3x Wall HP'), 'tk_wall gets 1.3x Wall HP bonus');
+    assert.ok(upAudit.results[8].reasons.includes('+10 Free Blk'), 't_double Lv1->2 gets +10 Free Blk bonus');
+    assert.ok(upAudit.results[9].score > upAudit.results[10].score && upAudit.results[10].reasons.includes('+1s 3x Turret'), 'pr_holy Lv1->2 (+1s) properly diminishes vs Lv0->1 (+3s)');
+
+    // #8 Drinks `ssd`+`espresso` cap, `bareRun` `cooler` penalty, & God Mode free `PickRelic` keeps `worthIt = true`!
+    const ssdDrinks = coopTdApi.evaluatePicks('drink', [
+      { id: 'espresso', n: 0, price: 50, poor: false },
+      { id: 'volt', n: 0, price: 60, poor: false },
+    ], { shop: true });
+    assert.ok(ssdDrinks.results[0].reasons.includes('SSD Cap') && ssdDrinks.results[0].worthIt === false, 'espresso gets SSD Cap penalty when player already owns ssd');
+    coopTdState.wv.s.guns = false;
+    const bareRelics = coopTdApi.evaluatePicks('relic', ['cooler', 'psu']);
+    assert.ok(bareRelics.results[0].reasons.includes('No Turrets') && bareRelics.best.id === 'psu', 'bareRun (0 turrets) penalizes cooler with No Turrets');
+    coopTdOnline.room = null;
+    coopTdH.cfg.godMode = true;
+    const godFreeRelic = coopTdApi.evaluatePicks('relic', ['chair', 'coredump']);
+    assert.equal(godFreeRelic.best.worthIt, true, 'Free PickRelic in God Mode preserves worthIt=true for green BEST highlight');
+    coopTdH.cfg.godMode = false;
+
+    // #3 Live `MODALS` Vending `props.run` sync: post-purchase modal `gold`/`deck`/`relics` immediately update `getShopStock()` and `evaluatePicks()`!
+    const liveModalRun = {
+      ...coopTdState.run,
+      gold: 40,
+      relics: ['keyboard', 'ssd', 'bonus'],
+      deck: [...coopTdState.run.deck, { id: 'cr_flow', up: 1 }, { id: 'cr_flow', up: 0 }],
+    };
+    const liveModalStock = {
+      endless: true,
+      upgraded: 0,
+      removed: 0,
+      fee: { up: [30, 4], cut: [15, 5] },
+      cards: [{ id: 'cr_flow', up: 0, price: 60, sold: false }],
+      relics: ['bonus', 'cooler'],
+    };
+    coopTdModals.push({ view: { __name: 'Vending' }, props: { run: liveModalRun, stock: liveModalStock } });
+    const liveStock = coopTdApi.getShopStock();
+    assert.equal(liveStock.gold, 40, 'getShopStock() reads live post-purchase gold from Vending modal.props.run');
+    assert.equal(liveStock.slots.A1.poor, true, 'getShopStock() immediately marks 60G A1 poor after modal gold drops to 40G');
+    assert.equal(liveStock.slots.B1, undefined, 'getShopStock() hides newly purchased bonus relic via modal.props.run.relics');
+    const liveEval = coopTdApi.evaluatePicks('card', [{ id: 'cr_flow', price: 60, poor: true }], { shop: true });
+    assert.ok(liveEval.results[0].reasons.includes('Flow Capped'), 'TD AGI immediately reflects newly bought cr_flow cap from Vending modal.props.run.deck');
+    coopTdModals.length = 0;
   }
 
   // V19 Multi-select Vending inline bench (`.on` already-selected card skipped cleanly so `#1` moves to NEXT best card, preserving modalDeck index!)
@@ -2230,6 +2455,50 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   });
   assert.equal(msScan?.kind, 'remove', 'V19 multi-select Vending shredder matches 挑几张牌删掉');
   assert.deepEqual(msScan?.entries.map(e => `${e.id}:${e.up}:${e.n}:${e.slotIndex}`), ['td_inc:2:15:1'], 'V19 multi-select Vending skips .on selected card and preserves exact modalDeck index & n stacks');
+
+  // #4 Filtered `Vending` inline upgrade bench: max-level `cr_flow+2` at deck[0] is filtered out by `stock.full`, so DOM[0] `td_inc` aligns cleanly to deck[1] (`n: 14`)!
+  const upFilteredCard0 = { disabled: false, classList: mkClassList('card'), getAttribute: a => (a === 'data-id' ? 'td_inc' : ''), querySelector: () => null };
+  const upBenchModal = {
+    hidden: false, style: {}, classList: mkClassList('modal vend picking'),
+    querySelector: sel =>
+      sel === 'section.bench'
+        ? {
+            querySelector: s => (s === 'h3' ? { textContent: '升级一张牌' } : s === 'button.go' ? { textContent: '升级' } : null),
+            querySelectorAll: s => (s === 'button.card[data-id]' ? [upFilteredCard0] : []),
+          }
+        : null,
+    querySelectorAll: () => [],
+  };
+  const upFilteredScan = scanActiveChoices(mkDoc([upBenchModal]), new Map(), null, null, {
+    name: 'Vending',
+    props: {
+      stock: { full: c => c.id === 'cr_flow' && (+c.up || 0) >= 2 },
+      run: { deck: [{ id: 'cr_flow', up: 2, n: 0 }, { id: 'td_inc', up: 1, n: 14 }] },
+    },
+  }, true);
+  assert.equal(upFilteredScan?.kind, 'upgrade', 'V19 filtered Vending upgrade bench detected as upgrade');
+  assert.deepEqual(upFilteredScan?.entries.map(e => `${e.id}:${e.up}:${e.n}`), ['td_inc:1:14'], 'V19 filtered Vending upgrade bench aligns DOM index with stock.full()-filtered deck preserving n=14');
+
+  // #9 1-relic Gacha `PickRelic` in TD + 2D `Bench` upgrade allowing `+1` cards in TD!
+  const gachaRelicModal = {
+    hidden: false, style: {}, classList: mkClassList('modal'),
+    querySelector: () => null,
+    querySelectorAll: sel =>
+      sel === '.row > button.rcard'
+        ? [{ disabled: false, querySelector: () => ({ style: { backgroundImage: 'url(relics/cooler.png)' }, getAttribute: () => '' }) }]
+        : [],
+  };
+  const gachaScan = scanActiveChoices(mkDoc([gachaRelicModal]), new Map(), null, null, { name: 'PickRelic', props: { ids: ['cooler'] } }, true);
+  assert.deepEqual(gachaScan?.entries.map(e => e.id), ['cooler'], 'V19 1-relic TD Gacha PickRelic detected cleanly');
+
+  const td2dCard = { disabled: false, classList: mkClassList('card up'), getAttribute: a => (a === 'data-id' ? 'td_inc' : ''), querySelector: () => ({ textContent: '递增+1' }) };
+  const td2dBenchModal = {
+    hidden: false, style: {}, classList: mkClassList('modal scene'),
+    querySelector: sel => (sel === '.leaf' ? {} : sel === 'button.crank, i.roll' ? {} : null),
+    querySelectorAll: sel => (sel === '.leaf .pocket' ? [{ querySelector: () => td2dCard }] : []),
+  };
+  const td2dScan = scanActiveChoices(mkDoc([td2dBenchModal]), new Map(), null, null, { name: 'Bench', props: { job: 'up', list: [{ c: { id: 'td_inc', up: 1, n: 9 } }] } }, true);
+  assert.deepEqual(td2dScan?.entries.map(e => `${e.id}:${e.up}:${e.n}`), ['td_inc:1:9'], 'V19 2D Bench fallback in TD keeps +1 cards upgradeable and preserves numeric up & n stacks');
 
   const parcelLot = {
     disabled: false,
@@ -2266,6 +2535,6 @@ console.log('\n=== 6. AGI (Pick, Upgrade, Remove & Copy Recommendations) ===');
   advState.world.s.foes = [];
   advState.wv = null;
 
-  console.log('  [PASS] all 365 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / V18 / V19 Tower Defense / Anti-Bloat Skip) assertions passed!');
+  console.log('  [PASS] all 420 AGI (Pick / Upgrade / Remove / Copy / Forge / Route / Choices / Shop Services / Ch4 / V17 / V18 / V19 Tower Defense / Anti-Bloat Skip) assertions passed!');
 }
 }

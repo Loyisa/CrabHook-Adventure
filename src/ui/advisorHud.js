@@ -341,7 +341,7 @@ function hasBlockingOverlay(doc) {
   return false;
 }
 
-export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = null, topModalMeta = null) {
+export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = null, topModalMeta = null, inTower = false) {
   if (!doc) return null;
   if (hasBlockingOverlay(doc)) return null;
   const m = getLocalizedMatchers(localeTr);
@@ -383,11 +383,12 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
       };
     }
 
-    // 2. PickRelic modal (3-choose-1 relic reward): `.modal:not(.vend) .row > button.rcard`
+    // 2. PickRelic modal (3-choose-1 relic reward or 1-relic TD Gacha): `.modal:not(.vend) .row > button.rcard`
     const pickRelics = [...topModal.querySelectorAll('.row > button.rcard')].filter(
       el => !el.disabled
     );
-    if (pickRelics.length >= 2) {
+    const minRelics = inTower || modalName === 'PickRelic' ? 1 : 2;
+    if (pickRelics.length >= minRelics) {
       const propIds = modalName === 'PickRelic' && Array.isArray(modalProps?.ids) ? modalProps.ids : null;
       const entries = pickRelics
         .map((el, idx) => ({
@@ -398,7 +399,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
           poor: false,
         }))
         .filter(x => x.id);
-      if (entries.length >= 2) {
+      if (entries.length >= minRelics) {
         return {
           kind: 'relic',
           shop: false,
@@ -445,22 +446,22 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
         emptyIndices.add(slotIndex);
         continue;
       }
-      const isUpCard =
-        cardEl.classList.contains('up') ||
-        /\+/.test(cardEl.querySelector('.name, b, h4')?.textContent || '');
-      if (cardEl.disabled || cardEl.classList.contains('made') || (benchKind === 'upgrade' && isUpCard)) {
+      const domId = cardEl.getAttribute('data-id');
+      const mc = propList?.[slotIndex]?.c;
+      const matchMc = mc && mc.id === domId ? mc : null;
+      const upVal = parseCardUp(cardEl, matchMc);
+      if (cardEl.disabled || cardEl.classList.contains('made') || (!inTower && benchKind === 'upgrade' && upVal)) {
         doneIndices.add(slotIndex);
         madeIndices.add(slotIndex);
         continue;
       }
-      const domId = cardEl.getAttribute('data-id');
-      const mc = propList?.[slotIndex]?.c;
-      const bugs = mc && mc.id === domId && Array.isArray(mc.bugs) ? mc.bugs : extractCardBugs(cardEl, m);
+      const bugs = matchMc && Array.isArray(matchMc.bugs) ? matchMc.bugs : extractCardBugs(cardEl, m);
       entries.push({
         el: cardEl,
         kind: benchKind,
         id: domId,
-        up: isUpCard,
+        up: upVal,
+        n: matchMc?.n || 0,
         bugs,
         price: 0,
         poor: false,
@@ -597,11 +598,35 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
         if (el.disabled || el.classList?.contains?.('on')) continue;
         activeCards.push({ el, origIdx: i });
       }
-      const modalDeck = modalName === 'Vending' && Array.isArray(modalProps?.run?.deck)
-        ? modalProps.run.deck
-        : modalName === 'Rig' && Array.isArray(modalProps?.list)
-          ? modalProps.list.map(x => x?.c)
-          : null;
+      let modalDeck = null;
+      if (modalName === 'Vending' && Array.isArray(modalProps?.run?.deck)) {
+        const rawDeck = modalProps.run.deck;
+        if (benchKind === 'upgrade') {
+          const fullFn = typeof modalProps?.stock?.full === 'function' ? modalProps.stock.full : null;
+          modalDeck = fullFn
+            ? rawDeck.filter(c => c && !fullFn(c))
+            : rawDeck.filter(c => c && !c.up);
+        } else {
+          modalDeck = rawDeck;
+        }
+      } else if (modalName === 'Rig' && Array.isArray(modalProps?.list)) {
+        modalDeck = modalProps.list.map(x => x?.c);
+      }
+      let deckCursor = 0;
+      const alignedModalCards = allCardBtns.map((el, idx) => {
+        if (!modalDeck) return null;
+        const domId = el.getAttribute('data-id');
+        if (modalDeck.length === allCardBtns.length) {
+          return modalDeck[idx]?.id === domId ? modalDeck[idx] : null;
+        }
+        for (let j = deckCursor; j < modalDeck.length; j++) {
+          if (modalDeck[j]?.id === domId) {
+            deckCursor = j + 1;
+            return modalDeck[j];
+          }
+        }
+        return null;
+      });
       if (activeCards.length) {
         return {
           kind: benchKind,
@@ -611,7 +636,7 @@ export function scanActiveChoices(doc, nameToId, shopStock = null, localeTr = nu
           skipBtn: vendBench.querySelector('button.btn:not(.go), button.ghost') || null,
           entries: activeCards.map(({ el, origIdx }) => {
             const domId = el.getAttribute('data-id');
-            const mc = modalDeck?.[origIdx] && modalDeck[origIdx]?.id === domId ? modalDeck[origIdx] : null;
+            const mc = alignedModalCards[origIdx];
             return {
               el,
               kind: benchKind,
@@ -1144,7 +1169,8 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
       nameToId,
       api.getShopStock?.(),
       api.getLocaleTranslator?.(),
-      api.getTopModal?.()
+      api.getTopModal?.(),
+      !!st.inTower
     );
     if (!detected?.bench) {
       benchState.modalEl = null;
@@ -1271,7 +1297,7 @@ export function createAdvisorHud({ layerEl, cfg, getApi, isMobileRef }) {
         if (activePool.length) {
           evalRes = api.evaluatePicks(
             detected.kind,
-            activePool.map(c => ({ id: c.id, kind: detected.kind, up: c.up, bugs: c.bugs, wear: c.wear })),
+            activePool.map(c => ({ id: c.id, kind: detected.kind, up: c.up, n: c.n, bugs: c.bugs, wear: c.wear })),
             { shop: false }
           );
           visibleResults = visibleEntries.map(e => evalRes.results[slotToPoolIdx.get(e.slotIndex)]);
